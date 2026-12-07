@@ -1,0 +1,212 @@
+-- Same brand palette, logo and pixel font as Passenger display.
+local B=require('domination_bus')
+local palette={0xf9f7f2,0xe9a856,0x0096a9,0x00bcd4,0xd9d6d3,0x76d5b0,0x125461,0x24374b,0xa8bacb,0x00899a,0xc9c2bd,0x172637,0x596c78,0x143a45,0xe16e70,0x101c2c}
+local C={white=1,amber=2,accent=8,green=32,panel=128,muted=256,head=2048,dim=4096,done=8192,red=16384,navy=32768}
+local hex='0123456789abcdef'
+local function code(c)return hex:sub(math.floor(math.log(c)/math.log(2)+0.5)+1,math.floor(math.log(c)/math.log(2)+0.5)+1) end
+local LOGOS={
+ {w=10,h=4,rows={
+  {"\151\138  \144\159\135\143\129\148","b300a3333c","aa3334404b"},
+  {"\149\149\159\144\149\149\138\143\143\149","b430033332","304340404b"},
+  {"\149\143\133\154\159\138\138\143\144\149","b433403302","334033403b"},
+  {"\138\148\129\130\143\143\143\143\148\133","aa0033332c","b3332299ab"},
+ }},
+ {w=12,h=5,rows={
+  {"\151\149     \159\143\143\130\148","ba00000333cc","a3333330004b"},
+  {"\149\149\149  \149\149\151\131\131\129\149","b34000304442","30333443333b"},
+  {"\149\149\149\149 \149\149\159\143\143\133\149","b34400304442","30303443333b"},
+  {"\149\130\130\135\131\131\130\146\131\131\148\149","b03434433349","33430334443b"},
+  {"\130\149\130\143\131\143\143\143\143\143\142\133","4a43433333ac","b339299999cb"},
+ }},
+ {w=14,h=6,rows={
+  {"\135\149      \159\143\143\143\130\148","c40000003333bc","43333333a4444b"},
+  {" \131\148  \151\148\149\150\143\143\143\133\149","03a003030444a9","30333034a3333b"},
+  {"  \149\131\148\149\149\149\130\131\131\131\148\149","00a34303a33349","3034303000003b"},
+  {"  \149\149\149\149\149\149\149   \129\149","00a44a03000029","30303030a3333b"},
+  {"  \149\149\149\149  \139\143\143\143\149\149","0044a0004000a9","3303033333223b"},
+  {"\139\149\143\143\143\143\143\143\143\143\143\143\135\129","aa33333333334a","b29999999999cb"},
+ }},
+ {w=16,h=7,rows={
+  {"\143\149           \149\138\144","c4000000000003ba","4333333333333a4b"},
+  {"\131\131\148   \131\148\151\129\143\143\143\143\129\149","a3400034330000a9","3433334344a33a3b"},
+  {" \149\149\159\143 \149\149\149 \143\143\143\143 \149","0403304030333309","303a43034044443b"},
+  {" \149\149\149  \149\149\149 \143\143\143\143\129\149","04030040304444a9","303403034033333b"},
+  {" \143\154\133\143\143\159\133\138\143\143\143\143\143 \149","0433034040333309","330430333a00003b"},
+  {"\143\144\149\149 \143\149  \130\131\131\131\148\143\149","343000a00a00033c","430a34333333344b"},
+  {"\131\133\143\143\143\143\143\143\143\143\143\143\143\138\135\129","a033333333333aac","bc999999999999bb"},
+ }},
+ {w=18,h=8,rows={
+  {"\143\151              \138\143","b400000000000000cb","4a333333333333334a"},
+  {"\131\156\143    \143\143 \143\129\131\131\131\131\151\131","43300003303344444a","340333344300000032"},
+  {" \149     \149\149  \149\129   \129\149","0a0000040000200023","30033330a303333339"},
+  {" \149  \151\148 \149\149  \130\131\131\131\131\149\149","0300a0040004444443","30030430a300000039"},
+  {" \149  \149\149 \149\149  \149    \131\149","0300a0040000000023","30030430a303333339"},
+  {" \130\148\131\151\148\131\151\131 \143\150\131\131\131\131\148\149","00334334404a333303","334034033330000039"},
+  {"\143\139\138\143\133\138\143\133   \130\131\131\131\131\130\139","33a044040004444429","0a33333333333333aa"},
+  {"\131\143\143\143\143\143\143\143\143\143\143\143\143\143\143\143\135\131","c4333333333333334c","bc9999999999999ccb"},
+ }},
+ {w=20,h=9,rows={
+  {"\143\133               \149\138\144","ba0000000000000003ca","a4333333333333333a4b"},
+  {"\131\131\143     \143\144 \143\133\131\131\131\131\131\151\135","043000003a033aaaaa4a","33a33333a33440000032"},
+  {" \149 \149     \149 \149\151\131\131\131\131\131\129\149","030400000004044444a3","300333330a3043333339"},
+  {" \149 \149\151\131\148  \149 \149\130\131\131\131\131\131\144\149","030433400004433333a3","3003a4330a3004444439"},
+  {" \149 \149\149 \149  \149 \149\159\143\143\143\143\143\133\149","030a30000004044440a3","3003a0330a3042222239"},
+  {" \149 \149\149 \149\159 \149 \149\138\132     \149","03043003000442000003","3003a03a0a3003333339"},
+  {"   \149\151\134\149 \129\130 \130\148     \149\149","000402a0a20a300000a3","33304300333340000029"},
+  {"\131\131 \143\143 \139\143\144    \131\131\131\131\151\131\148","33044040200002222224","44332332333333333a4c"},
+  {" \143\143\143\143\143\143\143\143\143\143\143\143\143\143\143\143\138\133 ","04333333333333333a00","bccbbbbbbbbbbbbbb9cb"},
+ }},
+ {w=22,h=10,rows={
+  {"\143\133\149                \149\138\143","bca00000000000000003bb","c4333333333333333334ac"},
+  {"\143\143\133         \159\143\131\131\131\131\131\131\143\133","44a0000000003333333a44","333333333333aa0000003c"},
+  {" \149 \149    \149\130\149 \149 \135\131\131\131\131\131\132\149","030000003400a000000023","34033333a0a30033333339"},
+  {" \149 \149 \143\143 \149 \149 \149 \138\143\143\143\143\143 \149","030003303000a033333303","34033443a0a300a4444439"},
+  {" \149 \149 \149 \149\149 \149 \149 \143\143\143\143\143\143\144\149","0300040a3000a000000023","34033003a0a30044444439"},
+  {" \149 \149 \149 \149\149 \149 \149 \149\131\131\131\131\131\129\149","0300040a3000a0a2222223","34033003a0a30033333339"},
+  {" \130\143\146\131\159\143\131\129\143\135 \143\143\130\131\131\131\131\131 \149","0443344334404033333303","3330022042233240000039"},
+  {" \159 \149 \149  \138\148    \143\143\143\143\143\143\142\149","0303040042000044444423","3a30023003333322222239"},
+  {"\143\144\149\130\131\129 \131\131\129        \159\149\159\133","4caaaa0aa2000000003344","b4333333333333333324bc"},
+  {" \131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\129 ","0a33333333333333333a40","bbbbbbbbbbbbbbbbbbbbbb"},
+ }},
+ {w=24,h=11,rows={
+  {"\143\149\149                  \149\149\144","bc4000000000000000000aac","c433333333333333333334bb"},
+  {"\143\143\133            \131\131\131\131\131\131\143\143\133","444000000000000333333440","33333333333333340000003c"},
+  {" \151\131\131\144    \149\131\148 \149\131\159\143\143\143\143\143\143\149\149","03a3200003a00a4000000023","3a0033333403300322222239"},
+  {" \149  \149    \149 \149 \149 \149       \149","0300200003000a0000000003","3a003333300a300233333339"},
+  {" \149  \149\149\131\130\144\149 \149 \149 \130\131\131\131\131\131\131\144\149","0300234323000a0444444a23","3a003404300a300000000039"},
+  {" \149  \149\149 \149\149\149 \149 \149 \151\131\131\131\131\131\131\133\149","0300230023000a0000000023","3a003404300a300233333339"},
+  {" \149  \149\149 \149\149\149 \149 \149 \149       \149","0300230023000a0000000003","3a003404300a300233333339"},
+  {"  \131\148\130\148\131\148\130\151\131\129 \130\131\148     \130\148\149","00a340a340aa000400000423","333a04340a33333000000039"},
+  {"\143\143\144\149 \149\149\149 \149     \131\131\131\131\131\131\140\143\144","334300230000000400000224","443a04340a33333322222449"},
+  {"\143\144\149 \130\131\129 \130\131           \149\159\133","ac4022202200000000000aaa","b433333333333333333334bb"},
+  {" \130\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\131\129 ","04a3333333333333333334a0","bbbbbbbbbbbbbbbbbbbbbbbb"},
+ }},
+}
+-- Five-by-seven glyphs. Accented letters have their own upper rows, never
+-- share pixels with the letter body, and remain intact during width fitting.
+local F={
+ ['0']='0E11111111110E',['1']='040C040404040E',['2']='0E11010204081F',['3']='1E01010601111E',['4']='02060A121F0202',['5']='1F101E0101110E',['6']='0608101E11110E',['7']='1F010204080808',['8']='0E11110E11110E',['9']='0E11110F01020C',
+ A='0E11111F111111',B='1E11111E11111E',C='0E11101010110E',D='1E11111111111E',E='1F10101E10101F',F='1F10101E101010',G='0E11101711110F',H='1111111F111111',I='0E04040404040E',J='0702020212120C',K='11121418141211',L='1010101010101F',M='111B1515111111',N='11191513111111',O='0E11111111110E',P='1E11111E101010',Q='0E11111115120D',R='1E11111E141211',S='0F10100E01011E',T='1F040404040404',U='1111111111110E',V='11111111110A04',W='1111111515150A',X='11110A040A1111',Y='11110A04040404',Z='1F01020408101F',
+ ['-']='0000001F000000',['+']='0004041F040400',['/']='01010204081010',['%']='19190204081313',['?']='0E110102040004',
+}
+local compact={
+ ['0']='75557',['1']='26227',['2']='71747',['3']='71717',['4']='55711',['5']='74717',['6']='74757',['7']='71111',['8']='75757',['9']='75717',
+ A='25755',B='65656',C='74447',D='65556',E='74647',F='74644',G='74557',H='55755',I='72227',J='31156',K='55655',L='44447',M='57755',N='57775',O='75557',P='75744',Q='75573',R='75655',S='74717',T='72222',U='55557',V='55552',W='55577',X='55255',Y='55222',Z='71247',
+ ['-']='00700',['.']='00002',[',']='00026',[':']='02020',['/']='11244',[' ']='00000',['%']='51245',['+']='02720',['?']='71202'}
+local narrow={[' ']='0000000',['.']='0000002',[',']='0000224',[':']='0020200'}
+local accented={a={'04','0A','04','00'},b={'00','0A','00','00'},c={'00','0A','00','00'}}
+local base={a='A',b='A',c='O'}
+local screen
+local function clamp(n,a,b)return math.max(a,math.min(b,n))end
+local function finite(n)return type(n)=='number' and n==n and math.abs(n)<math.huge end
+local function rect(x,y,w,h,bg)
+ if w<=0 or h<=0 then return end
+ for yy=y,y+h-1 do B.write(screen,x,yy,string.rep(' ',w),C.white,bg)end
+end
+local function tokens(s)
+ -- Explicit UTF-8 conversion, including decomposed Scandinavian letters.
+ -- Do not use locale-dependent string.upper() on a multi-byte sequence.
+ s=tostring(s or '')
+ s=s:gsub('A\204\138','Å'):gsub('a\204\138','å'):gsub('A\204\136','Ä'):gsub('a\204\136','ä'):gsub('O\204\136','Ö'):gsub('o\204\136','ö')
+ s=s:gsub('Å','\1'):gsub('å','\1'):gsub('Ä','\2'):gsub('ä','\2'):gsub('Ö','\3'):gsub('ö','\3')
+ return s:upper():gsub('\1','a'):gsub('\2','b'):gsub('\3','c'):gsub('[^A-Z0-9abc ,.:/%%+?%-]','?')
+end
+local function number(n,decimals)
+ if not finite(n) then return '--' end
+ local str=string.format('%.'..decimals..'f',n)
+ if tonumber(str)==0 then str=str:gsub('^-','') end
+ return str:gsub('%.',',')
+end
+local function grouped(n,decimals)
+ if not finite(n) then return '--' end
+ local str=number(n,decimals or 0)
+ local sign=str:sub(1,1)=='-' and '-' or ''
+ if sign~='' then str=str:sub(2) end
+ local i,f=str:match('^(%d+)(,%d+)$');if not i then i,f=str,'' end
+ return sign..i:reverse():gsub('(%d%d%d)','%1 '):reverse():gsub('^ ','')..f
+end
+local function eta(n)
+ if not finite(n) or n<0 then return '--:--' end
+ n=math.floor(n+0.5)
+ if n>=86400 then return string.format('%d D %02d:%02d',math.floor(n/86400),math.floor(n/3600)%24,math.floor(n/60)%60) end
+ if n>=3600 then return string.format('%d:%02d:%02d',math.floor(n/3600),math.floor(n/60)%60,n%60) end
+ return string.format('%02d:%02d',math.floor(n/60),n%60)
+end
+local function bitmap(s)
+ local height=s:find('[abc]') and 11 or 7
+ local rows={};for y=1,height do rows[y]='' end
+ for i=1,#s do
+  local ch=s:sub(i,i);local narrowGlyph=narrow[ch];local width=narrowGlyph and 3 or 5
+  local f=F[base[ch] or ch] or F['?'];local pad=height-7
+  for y=1,height do
+   local r=y-pad;local n=0
+   if r>0 then n=narrowGlyph and tonumber(narrowGlyph:sub(r,r)) or tonumber(f:sub(r*2-1,r*2),16)
+   elseif accented[ch] then n=tonumber(accented[ch][y],16) end
+   local bits={};for j=width-1,0,-1 do bits[#bits+1]=math.floor(n/2^j)%2==1 and '1' or '0' end
+   rows[y]=rows[y]..(i>1 and '0' or '')..table.concat(bits)
+  end
+ end
+ return rows,#rows[1],height
+end
+local function compactBitmap(s)
+ local height=s:find('[abc]') and 9 or 5
+ local rows={};for y=1,height do rows[y]='' end
+ for i=1,#s do
+  local ch=s:sub(i,i);local f=compact[base[ch] or ch] or compact['?']
+  for y=1,height do
+   local r=y-(height-5);local n=0
+   if r>0 then n=tonumber(f:sub(r,r))
+   elseif ch=='a' then n=({2,5,2,0})[y]
+   elseif ch=='b' or ch=='c' then n=({0,5,0,0})[y] end
+   local b='';for j=2,0,-1 do b=b..(math.floor(n/2^j)%2==1 and '1' or '0') end
+   rows[y]=rows[y]..(i>1 and '0' or '')..b
+  end
+ end
+ return rows,#rows[1],height
+end
+-- All text is centred INSIDE its own bounding box, with one physical pixel
+-- minimum padding at every edge. No independently scaled text can collide.
+local function big(x,y,w,h,s,fg,bg,maxScale,small)
+ if w<1 or h<1 then return false end
+ s=tokens(s);if #s==0 then return true end
+ local rows,pw,ph=bitmap(s)
+ local pxW,pxH=w*2,h*3
+ local scale=math.min(maxScale or 5,math.floor((pxW-2)/pw),math.floor((pxH-1)/ph))
+ if small or scale<1 then
+  rows,pw,ph=compactBitmap(s)
+  scale=math.min(maxScale or 5,math.floor((pxW-2)/pw),math.floor((pxH-1)/ph))
+ end
+ if scale<1 then
+  -- Small monitors: use the native terminal font as a fallback. Preserve
+  -- large numeric values in full whenever they fit; never cut off digits.
+  local t=s:gsub('a',string.char(197)):gsub('b',string.char(196)):gsub('c',string.char(214))
+  if #t>w or h<1 then return false end
+  B.write(screen,x+math.floor((w-#t)/2),y+math.floor((h-1)/2),t,fg,bg);return true
+ end
+ local ox=math.floor((pxW-pw*scale)/2);local oy=math.ceil((pxH-ph*scale)/2)
+ local function pixel(px,py)
+  px=math.floor((px-ox)/scale);py=math.floor((py-oy)/scale)
+  return px>=0 and py>=0 and px<pw and py<ph and rows[py+1]:sub(px+1,px+1)=='1'
+ end
+ for r=0,h-1 do
+  local a,b,c={},{},{}
+  for col=0,w-1 do
+   local mask=0;for i=0,5 do if pixel(col*2+i%2,r*3+math.floor(i/2)) then mask=mask+2^i end end
+   local f,g=fg,bg;if mask>=32 then mask=63-mask;f,g=g,f end
+   a[#a+1]=mask==0 and ' ' or string.char(128+mask);b[#b+1]=code(f);c[#c+1]=code(g)
+  end
+  screen.setCursorPos(x,y+r);screen.blit(table.concat(a),table.concat(b),table.concat(c))
+ end
+ return true
+end
+local function logo(x,y,maxW,maxH)
+ local l;for _,v in ipairs(LOGOS)do if v.w<=maxW and v.h<=maxH then l=v end end
+ if not l then return 0 end
+ for i,r in ipairs(l.rows)do screen.setCursorPos(x,y+i-1);screen.blit(r[1],r[2],r[3])end
+ return l.w
+end
+
+local G={C=C,rect=rect,big=big,logo=logo,number=number,grouped=grouped,eta=eta}
+function G.target(t) screen=t end
+function G.palette(t) if t.setPaletteColor and t.isColor and t.isColor() then for i,v in ipairs(palette) do t.setPaletteColor(2^(i-1),v) end end end
+return G

@@ -100,10 +100,11 @@ check(math.abs(A.angle(yawAngle,0))<1 and math.abs(yawRate)<0.2 and maxRate>1,'s
 local mission=M.new();s=sample();check(M.start(mission,{x=0,z=100,clearance=1},s),'valid flight')
 local gas={ready=true};local goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.z==0 and goal.y==20,'wait for radar')
 s.radar={ready=true,kind='terrain',clearance=1,surfaceRefY=19,measured=1};goal=M.step(mission,s,gas);check(goal.y>=25 and mission.phase=='DEPART','climb before cruise')
-s.y=26;s.radar.clearance=7;goal=M.step(mission,s,gas);check(mission.phase=='CRUISE' and goal.fullCruise,'departure clearance')
+s.y=26;s.radar.clearance=7;goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.heading==s.heading and goal.y==C.cruiseY and not goal.travel,'clearance alone does not release climb')
+s.y=C.cruiseY;s.radar.clearance=s.y-19;M.step(mission,s,gas);s.time=s.time+2.1;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'departure at settled cruise altitude')
 s.y=C.cruiseY-2;s.vyWorld=0.6;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise and not goal.preferGas500,'predict ceiling, preserve cruise')
 s.z=100;s.y=20;s.vyWorld=0;s.radar=nil;goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'no descent without radar')
-s.radar={ready=true,kind='terrain',clearance=10,surfaceRefY=10,measured=10};goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell;goal=M.step(mission,s,gas);check(mission.phase=='DESCEND' and goal.y==11,'descend to requested AGL')
+s.radar={ready=true,kind='terrain',clearance=10,surfaceRefY=10,measured=10};goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell+0.01;goal=M.step(mission,s,gas);check(mission.phase=='DESCEND' and goal.y==11,'descend to requested AGL')
 s.y=100;s.radar.clearance=90;s.radar.measured=90;goal=M.step(mission,s,gas);check(near(goal.vlimit,C.descentMax),'high altitude faster descent')
 s.y=12;s.radar.clearance=2;s.radar.measured=2;goal=M.step(mission,s,gas);check(near(goal.vlimit,C.descentFinal),'slow final descent')
 s.radar=nil;goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'lost radar stops descent')
@@ -113,11 +114,11 @@ M.hold(mission,s);check(mission.phase=='HOLD' and not mission.dest,'hold cancels
 -- Misaligned departure must align before acceleration, with dwell and hysteretic re-entry.
 mission=M.new();s=sample(0,0,180);s.y=40;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=19,measured=21}
 check(M.start(mission,{x=0,z=500,clearance=1},s),'opposite heading route')
-goal=M.step(mission,s,gas);check(mission.phase=='REALIGN' and goal.alignTurn and goal.brakeOnly and not goal.fullCruise,'align before accelerating')
-s=sample(0,0,4);s.y=40;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=19,measured=21};s.time=1
+goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.heading==180 and not goal.alignTurn,'opposite heading stays fixed while climbing');s.y=C.cruiseY;s.radar.clearance=s.y-19;M.step(mission,s,gas);s.time=2.1;goal=M.step(mission,s,gas);check(mission.phase=='REALIGN' and goal.alignTurn and goal.brakeOnly and not goal.fullCruise,'align before accelerating')
+s=sample(0,0,4);s.y=C.cruiseY;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=19,measured=21};s.time=3
 M.step(mission,s,gas);check(mission.phase=='REALIGN','alignment settle required')
-s.time=2.1;goal=M.step(mission,s,gas);check(mission.phase=='CRUISE' and goal.fullCruise,'aligned cruise released')
-s=sample(0,0,45);s.y=40;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=19,measured=21};s.time=3
+s.time=4.1;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'aligned cruise released')
+s=sample(0,0,45);s.y=40;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=19,measured=21};s.time=5
 check(M.step(mission,s,gas).alignTurn and mission.phase=='REALIGN','large course error reacquires heading')
 -- Sensor wrap, direct rate unit detection and fallback.
 local clock=0;os.clock=function()return clock end

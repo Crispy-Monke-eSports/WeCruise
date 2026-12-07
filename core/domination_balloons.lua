@@ -1,5 +1,5 @@
 -- Geometry-specific zone map from the 42-burner survey. MID chambers share commands,
--- but are kept as two candidate sensor groups; never assume which one is forward.
+-- with MID_A forward and MID_B aft, identified by the real-world marked survey.
 local A=require('domination_math');local C=require('domination_config');local V=require('domination_vertical')
 local Z={order={'FORE','MID_A','MID_B','AFT'},zones={},lookup={}}
 local function group(key,cap,suffixes)
@@ -10,7 +10,7 @@ group('FORE',5147,{'6','7','fore_0','fore_1','fore_port_0','fore_port_1','fore_s
 group('AFT',5147,{'aft_0','aft_1','aft_2','aft_3','aft_port_0','aft_port_1','aft_port_2','aft_port_3','aft_starboard_0','aft_starboard_1','aft_starboard_2','aft_starboard_3'})
 for j=0,1 do
  local suffixes={};for i=j*3,j*3+2 do for _,prefix in ipairs({'','port_','starboard_'}) do suffixes[#suffixes+1]=prefix..i end end
- group(j==0 and 'MID_A' or 'MID_B',1603,suffixes)
+ group(j==0 and 'MID_B' or 'MID_A',1603,suffixes)
 end
 Z.capacity=13500
 -- Equal fractional fill baseline; transfer volume from one end to the other.
