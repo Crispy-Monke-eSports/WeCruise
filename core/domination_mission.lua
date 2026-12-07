@@ -1,0 +1,148 @@
+local A=require('domination_math');local C=require('domination_config')
+local M={guard=C.guardY,minY=C.minY,minClearance=1,maxClearance=255,clearanceTolerance=0.25}
+local finite,clamp=A.finite,A.clamp
+local V=require('domination_vertical')
+local headings={north=180,south=0,west=270,east=90}
+local function profile(s,g,arrival)
+ g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
+end
+function M.new() return {phase='STANDBY',message='Attitude hold - awaiting destination'} end
+function M.validate(d)
+ if type(d)~='table' or not finite(d.x) or not finite(d.z) or not finite(d.clearance) then return nil,'Enter finite X Z and clearance' end
+ if math.abs(d.x)>29999984 or math.abs(d.z)>29999984 then return nil,'Destination outside operating bounds' end
+ if d.clearance<1 or d.clearance>255 then return nil,'Clearance must be 1..255 blocks' end
+ local h=d.heading
+ if type(h)=='string' then h=h:match('^%s*(.-)%s*$'):lower();h=headings[h] or tonumber(h) end
+ if d.heading~=nil and not finite(h) then return nil,'Invalid heading (north/south/west/east)' end
+ return {x=d.x,z=d.z,clearance=d.clearance,label=tostring(d.label or 'Destination'):sub(1,48),heading=h and h%360 or nil}
+end
+function M.start(m,d,s)
+ local dest,err=M.validate(d);if not dest then return false,err end
+ local dx,dz=dest.x-s.x,dest.z-s.z
+ m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
+ m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
+ m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.phase,m.message='DEPART','Climb before translation';return true
+end
+function M.hold(m,s,reason)
+ m.dest=nil;m.started=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
+ m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
+end
+local function terrain(s)
+ local r=s.radar
+ return r and r.kind=='terrain' and r.ready and finite(r.clearance) and finite(r.surfaceRefY) and s.tilt<8
+end
+function M.step(m,s,gas)
+ if not m.dest then
+  if (m.phase=='HOLD' or m.phase=='FAULT') and not m.hold then m.hold={x=s.x,y=s.y,z=s.z,heading=s.heading} end
+  if m.hold then return {x=m.hold.x,z=m.hold.z,y=m.hold.y,heading=m.hold.heading,vlimit=0.3,noTranslate=m.phase=='FAULT',brakeOnly=m.phase=='HOLD' and s.speed>0.6} end
+  return nil -- initial standby: attitude and heading only, leave gas settings intact
+ end
+ local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
+ local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed}
+ local radar=s.radar;local ground=terrain(s)
+ local target=ground and radar.surfaceRefY+d.clearance or nil
+ local validTarget=target and target<=M.guard and target>=M.minY
+ if m.phase=='DEPART' then
+  local clearance=ground and radar.clearance>=C.takeoffClearance
+  local canDepart=clearance or (radar and radar.ready and radar.kind=='NO RETURN' and s.y-m.depart.y>=C.takeoffRise)
+  if not C.requireRadarDeparture and s.y-m.depart.y>=C.takeoffRise then canDepart=true end
+  -- If already well above terrain, don't require an extra climb just to leave.
+  local altitudeOK=s.y>=math.min(C.cruiseY,m.depart.y+C.takeoffRise) or (ground and radar.clearance>=C.takeoffClearance*2)
+  if dist<=1 and s.speed<0.3 then m.phase='ALIGN'
+  elseif canDepart and altitudeOK and s.tilt<2 and math.abs(s.vyWorld)<1 and gas and gas.ready then
+   m.phase='REALIGN';m.message='Aligning for cruise'
+  else
+   g.x,g.z,g.heading=m.depart.x,m.depart.z,m.depart.heading
+   g.y=math.min(C.cruiseY,math.max(m.depart.y+C.takeoffRise,ground and radar.surfaceRefY+C.takeoffClearance or m.depart.y+C.takeoffRise))
+   if C.requireRadarDeparture and not (radar and radar.ready) then g.y=m.depart.y;m.message='Waiting for downward radar' else m.message='Climbing to departure clearance' end
+   g.preferGas500=false;return profile(s,g,false)
+  end
+ end
+ -- REALIGN is departure/reacquisition, distinct from arrival ALIGN.
+ local course=dist>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
+ local courseError=math.abs(A.angle(course,s.heading))
+ if (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and dist>18 and courseError>C.alignEnter then
+  m.phase='REALIGN';m.alignSince=nil;m.aligned=false
+ end
+ if m.phase=='REALIGN' then
+  if dist<=1 and s.speed<0.3 then m.phase='ALIGN';m.alignSince=nil
+  else
+   local safe=courseError<=C.alignExit and math.abs(s.yawRate)<=0.5 and s.tilt<2
+   -- Already aligned departure can start without an unnecessary stationary dwell.
+   if safe then m.alignSince=m.alignSince or s.time else m.alignSince=nil end
+   if safe and (m.alignSince and s.time-m.alignSince>=C.alignSettle or (not m.aligned and courseError<0.1 and math.abs(s.yawRate)<0.1)) then
+    m.phase='CRUISE';m.aligned=true;m.alignSince=nil
+   else
+    g.heading=course;g.y=C.cruiseY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
+    m.message='Aligning for cruise - braking translation'
+    if ground and radar.clearance<C.minTravelClearance then
+     g.heading=s.heading;g.alignTurn=false;g.y=math.min(C.cruiseY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
+     m.message='Low clearance - climb before turning'
+    end
+    return profile(s,g,false)
+   end
+  end
+ end
+ if m.phase=='CRUISE' or m.phase=='ALT_HOLD' then
+  if dist>1 or s.speed>0.3 then
+   local approachingCeiling=s.y+math.max(0,s.vyWorld)*C.ceilingBrake>=C.cruiseY-1
+   m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
+   m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
+   g.y=C.cruiseY;g.travel=true;g.fullCruise=true;g.preferGas500=false
+   if ground and radar.clearance<C.minTravelClearance then
+    g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
+    g.y=math.min(C.cruiseY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
+   end
+   return profile(s,g,false)
+  end
+  m.phase='ALIGN'
+ end
+ local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
+ local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+ if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and math.abs(radar.clearance-d.clearance)<=0.6 then
+  m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true
+  m.message='Holding arrival position';return g
+ end
+ -- Gate descent on continuous final heading and stationary horizontal position. A loss
+ -- of heading/radar/position invalidates the permission, including after ARRIVED.
+ if not headingOK or not poseOK then m.arrivalAligned=false;m.arrivalAlignSince=nil end
+ if not m.arrivalAligned and headingOK and poseOK and math.abs(s.vyWorld)<=C.arrivalAlignVertical then
+  m.arrivalAlignSince=m.arrivalAlignSince or s.time
+  if s.time-m.arrivalAlignSince>=C.arrivalAlignDwell then m.arrivalAligned=true end
+ elseif not m.arrivalAligned then m.arrivalAlignSince=nil end
+ if not m.arrivalAligned then
+  m.phase='ALIGN';m.dwell=nil
+  m.holdY=m.holdY or (s.y+math.max(0,-s.vyWorld)*2)
+  -- Never send a downward command during alignment, including a resumed landing.
+  g.y=clamp(math.max(m.holdY,s.y),C.minY,C.guardY);g.vlimit=0.35;g.climbLimit=0.35;g.descentLimit=0
+  g.travel=false;g.alignTurn=ground and radar.clearance>=C.takeoffClearance or false
+  g.arrivalAligned=false
+  m.message=not validTarget and 'Waiting for valid terrain radar' or not headingOK and 'Aligning final heading - descent inhibited' or 'Holding for stable arrival alignment'
+  return g
+ end
+ m.phase,m.message='DESCEND','Controlled arrival';m.holdY=nil;m.arrivalY=target
+ local gap=radar.clearance-d.clearance
+ g.y=target;g.arrivalAligned=true
+ profile(s,g,true)
+ -- Slow correction upwards when below requested arrival height.
+ g.climbLimit=math.min(g.climbLimit,C.descentNear)
+ g.vlimit=math.max(g.climbLimit,g.descentLimit)
+ local settled=math.abs(gap)<=M.clearanceTolerance and finite(radar.measured) and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance
+  and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
+  and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate
+ m.dwell=settled and (m.dwell or s.time) or nil
+ if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED','Holding arrival position' end
+ return g
+end
+function M.status(m,s,radar)
+ radar=radar or s.radar;local d=m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
+ local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
+ if m.phase=='ARRIVED' then progress=1 end
+ return {phase=m.phase,message=m.message,destination=d,cruiseY=C.cruiseY,distanceRemaining=rem,totalDistance=m.distanceTotal,progress=progress,
+ etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
+ elapsed=m.started and s.time-m.started or 0,arrivalHeading=m.arrivalHeading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
+ radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}
+end
+return M

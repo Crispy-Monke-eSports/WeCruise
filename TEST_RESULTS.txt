@@ -1,0 +1,12 @@
+WeCruise FCS v1.4.0 – software verification
+PASS: 21 Lua files compile (texlua loadfile).
+PASS: 63 control, mission and sensor assertions; 1000-tick synthetic dynamics.
+PASS: 130 zone allocation and logging assertions.
+PASS: 46 Core integration assertions (mock scheduler/peripherals).
+PASS: 46 Core integration assertions (mock scheduler/peripherals, yielding writes).
+PASS: 35 v1.4.0 vertical/arrival/trim/envelope assertions.
+Total: 320 assertions across five test runs.
+
+New checks: cardinal direction parsing, invalid headings, adaptive climb and sink limits, stopping distance and radar availability, rate ramp, compulsory final heading and continuous dwell, lost alignment and radar, fast-loop vertical inhibition, gas feedforward and release, lag-aware trim, pitch envelope and hard-stop precedence. Existing flight and hardware regression suites retained; arrival test expectations updated for the intentional new alignment dwell and vertical acceleration ramp.
+
+Tests run with mocked peripherals and synthetic dynamics, not actual Create Aeronautics physics. Floppy support retained from v1.3.0 Floppy Edition; physical mount switching not verified by this run. Actual vertical speed, stopping distance, trim gains and arrival hold need in-game verification.

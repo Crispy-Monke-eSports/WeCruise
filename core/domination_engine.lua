@@ -1,0 +1,252 @@
+-- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
+local A=require('domination_math');local C=require('domination_config')
+local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
+local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
+local names={'S1','S2','S3','S4','M1','M2','T1'}
+local function name(n)return C.motorPrefix..C.motors[n] end
+local function validConfig()
+ local seen={}
+ for _,n in ipairs(names) do local id=C.motors[n];assert(A.finite(id) and id>=0 and id==math.floor(id) and not seen[id],'Invalid/duplicate motor ID '..n);seen[id]=true end
+ for _,n in ipairs({'S1','S2','S3','S4'}) do assert(math.abs(C.liftSign[n])==1,'Invalid lift sign '..n) end
+ assert(C.liftMin>=0 and C.liftMin<C.liftLow and C.liftLow<=C.liftNeutral and C.liftNeutral<=C.liftHigh and C.liftHigh<=C.liftMax and C.liftMax<=256,'Invalid lift limits')
+ assert(C.motorTolerance>=0 and C.motorSettle>=0 and C.motorMismatchDwell>0 and C.motorMismatchPolls>=2 and C.driveLossDwell>0,'Invalid motor verification limits')
+ assert(C.mainMax>0 and C.mainMax<=256 and C.yawMax>=0 and C.alignYawMax>=0 and C.alignYawMax<=256 and C.sideMax<=256 and C.thrustExponent>0,'Invalid motor limits')
+end
+validConfig()
+local function optional(dev,k)
+ if not dev or type(dev[k])~='function' then return nil,'unsupported' end
+ local ok,v=pcall(dev[k]);if not ok then return nil,tostring(v) end;return v
+end
+local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
+local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
+local zeroSince,discrepancies,stallSince={},{},{}
+local function apply(out,refresh)
+ local jobs,errors={},{}
+ for _,n in ipairs(names) do
+  local motor=n;local target=out[motor]
+  if target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
+   jobs[#jobs+1]=function()
+    local prior=E.cmd[motor]
+    revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
+    local ok,err=pcall(function()
+     peripheral.call(name(motor),'setTargetSpeed',target)
+     E.cmd[motor]=target
+    end)
+    writing[motor]=nil;changedAt[motor]=os.clock();rewrite[motor]=nil
+    if not ok or math.abs(target)<=5 then driveSince[motor]=nil;zeroSince[motor]=nil
+    elseif not prior or math.abs(prior)<=5 or prior*target<0 then driveSince[motor]=changedAt[motor];zeroSince[motor]=nil end
+    if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
+    elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
+    if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
+   end
+  end
+ end
+ parallelJobs(jobs)
+ return #errors==0,table.concat(errors,'; ')
+end
+function E.stopDrive()
+ E.controller.main,E.controller.side,E.controller.yaw,E.controller.limit,E.controller.stable=0,0,0,0,0
+ E.controller.appliedMain=0
+ return apply({M1=0,M2=0,T1=0},true)
+end
+function E.sample() return S.sample() end
+-- Poll target AND network state. RSC getSpeed is network RPM, not actual propeller RPM.
+-- Never equate it with the requested shaft target. Optional bearing mapping logs actual rotation/thrust.
+function E.pollHealth()
+ local snapshot={time=os.clock(),motors={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
+ local jobs={}
+ for _,n in ipairs(names) do
+  local motor=n
+  jobs[#jobs+1]=function()
+   local m={};snapshot.motors[motor]=m
+   local expected,revision=E.cmd[motor],revisions[motor]
+   local started=os.clock();local inFlight=writing[motor]
+   local ok,err=pcall(function()
+    local dev=assert(peripheral.wrap(name(motor)),'not connected')
+    m.expected=expected
+    -- These independent read-only calls can share a tick. Capture revision around the whole snapshot.
+    parallelJobs({function() m.target,m.targetError=optional(dev,'getTargetSpeed') end,
+     function() m.speed=optional(dev,'getSpeed') end,
+     function() m.overstress=optional(dev,'isOverstressed') end,
+     function() m.hasSource=optional(dev,'hasSource') end,
+     function() m.network=optional(dev,'getNetworkId') end,
+     function() m.anchor=optional(dev,'getSubnetworkAnchorId') end})
+    if m.overstress==true then error('overstressed network') end
+    assert(A.finite(m.target),m.targetError or 'invalid target')
+    local now=os.clock();local stable=expected~=nil and not inFlight and not writing[motor] and revision==revisions[motor]
+     and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
+    if stable and math.abs(m.target-expected)>C.motorTolerance then
+     local d=discrepancies[motor]
+     if not d or d.revision~=revision then d={revision=revision,since=now,count=0};discrepancies[motor]=d end
+     d.count=d.count+1
+     if d.count>=C.motorMismatchPolls and now-d.since>=C.motorMismatchDwell then
+      rewrite[motor]=true;discrepancies[motor]=nil;error('persistent target control failure (expected '..expected..', got '..m.target..')')
+     end
+    else discrepancies[motor]=nil end
+    if not A.finite(m.speed) or type(m.overstress)~='boolean' or type(m.hasSource)~='boolean' then snapshot.degraded=true end
+    -- Never infer propeller RPM from RSC network speed. An idle/transitioning motor may have no source.
+    local current=E.cmd[motor]
+    if current and math.abs(current)>5 and driveSince[motor] and driveSince[motor]<=started and (m.hasSource==false or (A.finite(m.speed) and math.abs(m.speed)<0.1)) then
+     zeroSince[motor]=zeroSince[motor] or now
+     if now-zeroSince[motor]>=C.driveLossDwell then error('no kinetic drive') end
+    else zeroSince[motor]=nil end
+    local bearing=C.bearings[motor]
+    if bearing then
+     local b=assert(peripheral.wrap(bearing),'configured bearing missing')
+     m.rotation=optional(b,'getRotationSpeed');m.thrust=optional(b,'getThrust')
+    end
+   end)
+   if not ok then
+    m.error=tostring(err);snapshot.issues[#snapshot.issues+1]=motor..': '..m.error
+    snapshot.blockDrive=true;if motor:sub(1,1)=='S' then snapshot.gyroFault=true end
+   end
+  end
+ end
+ parallelJobs(jobs)
+ snapshot.time=os.clock();E.health=snapshot;return snapshot
+end
+function E.healthForFlight(now,g)
+ local h=E.health
+ local stale=not h.time or now-h.time>C.healthTimeout
+ local gas=E.gas
+ local bearing=E.bearingState
+ local bearingLimited=bearing and now-bearing.time<C.bearingMaxAge and bearing.limited
+ local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
+ return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
+  blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
+  gyroFault=h.gyroFault or stale}
+end
+function E.update(s,g)
+ local h=E.healthForFlight(s.time,g)
+ if not s.pressure then h.degraded=true end
+ local out,diag=F.step(E.controller,s,g,h)
+ -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
+ local ok,err=apply(out,false)
+ E.diag=diag;E.collective=diag.collective;E.goal=g;E.lastMotorOK=ok and not h.gyroFault
+ if not ok then E.stopDrive() end
+ return ok,err,h
+end
+-- Separate slow hardware sampling, one reading per known chamber for volume accounting.
+local pendingGas={}
+local function discoverBurners()
+ local found={};for _,n in ipairs(peripheral.getNames()) do if n:match(C.burnerPrefix) then found[#found+1]=n end end
+ table.sort(found);return found
+end
+function E.pollBearings()
+ local started=os.clock();local jobs,rows={},{}
+ for _,n in ipairs(peripheral.getNames()) do if n:match('^ship_propeller_bearing_') then
+  local bn=n;jobs[#jobs+1]=function()
+   local b=peripheral.wrap(bn);local r={};rows[bn]=r
+   parallelJobs({function() r.rotation=optional(b,'getRotationSpeed') end,
+    function() r.thrust=optional(b,'getThrust') end,function() r.anchor=optional(b,'getSubnetworkAnchorId') end})
+  end
+ end end
+ parallelJobs(jobs)
+ local now=os.clock();local stalled,missing={},{}
+ for _,motor in ipairs(names) do
+  for _,suffix in ipairs(C.bearingGroups[motor] or {}) do
+   local bn='ship_propeller_bearing_'..suffix;local r=rows[bn];local active=bearingSince[motor]
+   if not r or not A.finite(r.rotation) then missing[#missing+1]=bn;stallSince[bn]=nil
+   elseif active and active<=started-C.bearingGrace and math.abs(r.rotation)<C.bearingStopDegPerTick then
+    local prior=stallSince[bn]
+    if not prior or prior.active~=active then prior={active=active,since=now};stallSince[bn]=prior end
+    if now-prior.since>=C.bearingStallDwell then stalled[#stalled+1]=motor..'/'..suffix end
+   else stallSince[bn]=nil end
+  end
+ end
+ E.bearingState={time=now,rows=rows,stalled=stalled,missing=missing,limited=#stalled>0}
+ return E.bearingState
+end
+function E.setGas(g,s,stillValid)
+ local list=discoverBurners();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
+ local jobs={}
+ local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
+ if #list~=C.burnerCount then issue('Burners',#list..'/'..C.burnerCount..' connected') end
+ for _,key in ipairs(Z.order) do state.zones[key]={commanded=0,count=0,capacity=Z.zones[key].capacity} end
+ for _,n in ipairs(list) do
+  local bn=n;jobs[#jobs+1]=function()
+   local row={name=bn};state.rows[bn]=row
+   local ok,err=pcall(function()
+    local key=assert(Z.lookup[bn],'unexpected burner name');row.zone=key
+    local b=assert(peripheral.wrap(bn),'missing');row.target=b.getTargetAmount();assert(A.finite(row.target) and row.target>=0 and row.target<=C.gasMax,'invalid target')
+    local pending=pendingGas[bn]
+    if pending then
+     row.expected=pending.target
+     if row.target==pending.target then pendingGas[bn]=nil
+     else
+      pending.misses=pending.misses+1;row.mismatch=pending.misses
+      if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..row.target);pendingGas[bn]=nil end
+     end
+    end
+    row.active=optional(b,'isActive');row.attached=optional(b,'hasBalloon');row.signal=optional(b,'getSignalStrength')
+    row.volume=optional(b,'getBalloonFilledVolume');row.volumeTarget=optional(b,'getBalloonTargetVolume');row.capacity=optional(b,'getBalloonCapacity')
+    row.output=optional(b,'getGasOutput');row.lift=optional(b,'getBalloonLift');row.change=optional(b,'getBalloonVolumeChange')
+    assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey')
+    assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
+    assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
+    if row.signal~=15 or type(row.attached)~='boolean' or type(row.active)~='boolean' or not A.finite(row.volume) or not A.finite(row.volumeTarget) then state.degraded=true end
+   end)
+   if not ok then row.error=tostring(err);issue(bn,row.error) end
+  end
+ end
+ parallelJobs(jobs)
+ -- Validate exact mapping, not just total count. MID_A/B are candidate identities only.
+ local total=0
+ for _,key in ipairs(Z.order) do
+  local zone=state.zones[key];local spec=Z.zones[key]
+  local sum=0;local count=0
+  for _,n in ipairs(spec.names) do
+   local row=state.rows[n]
+   if row and A.finite(row.target) then
+    sum=sum+row.target;count=count+1
+    if A.finite(row.volume) and A.finite(row.volumeTarget) then
+     state.knownFill=state.knownFill+1
+     if math.abs(row.volume-row.volumeTarget)<=math.max(2,0.10*row.volumeTarget) then state.tracking=state.tracking+1 end
+     if math.abs(row.volume-row.volumeTarget)<=math.max(1,0.02*row.volumeTarget) then state.filled=state.filled+1 end
+     if not zone.volume then zone.volume=row.volume;zone.targetVolume=row.volumeTarget;zone.lift=row.lift;zone.change=row.change end
+    end
+   else issue(n,'mapped burner missing') end
+  end
+  zone.count=count;zone.commanded=math.min(sum,spec.capacity);total=total+zone.commanded
+  if count~=#spec.names then state.degraded=true end
+ end
+ state.totalTarget=total
+ -- Actual volume for MID_A/B is provisional until independent chamber identity verified.
+ local volume=0;local volumeKnown=true
+ for _,key in ipairs(Z.order) do local z=state.zones[key];if z.volume then volume=volume+z.volume else volumeKnown=false end end
+ state.volume=volumeKnown and volume or nil
+ local now=os.clock();local dt=A.clamp(now-(E.lastGasTime or (now-C.gasInterval)),0.05,3);E.lastGasTime=now
+ if g and g.y and not state.fault and (not stillValid or stillValid()) then
+  local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt);E.gasPlan=plan
+  if targets then
+   jobs={}
+   for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
+    local ok,err=pcall(function()
+     if stillValid and not stillValid() then return end
+     local b=assert(peripheral.wrap(r.name),'missing')
+     local target=A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     if target~=r.target and not pendingGas[r.name] then
+      b.setTargetAmount(target);pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
+     end
+    end)
+    if not ok then r.error=tostring(err);issue(r.name,r.error) end
+   end end
+   parallelJobs(jobs)
+  end
+ end
+ state.totalTarget=0
+ for _,key in ipairs(Z.order) do
+  local z=state.zones[key];local sum=0
+  for _,n in ipairs(Z.zones[key].names) do local r=state.rows[n];if r and A.finite(r.target) then
+   sum=sum+r.target;state.min=math.min(state.min or r.target,r.target);state.max=math.max(state.max or r.target,r.target)
+   if r.target==C.gasMax then state.targetsAt500=state.targetsAt500+1 end
+  end end
+  z.commanded=math.min(sum,z.capacity);state.totalTarget=state.totalTarget+z.commanded
+ end
+ state.ready=not state.fault and state.knownFill==C.burnerCount and not state.degraded
+ state.full=state.ready and state.volume~=nil and state.volume>=Z.capacity*0.98
+ state.time=os.clock();E.gas=state;E.gasMin,E.gasMax,E.burnersAt500=state.min,state.max,state.targetsAt500
+ E.cruiseReady=state.full==true
+ return state
+end
+return E
