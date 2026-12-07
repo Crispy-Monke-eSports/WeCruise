@@ -13,12 +13,14 @@ function B.open()
  end
  local chosen=#wireless>0 and wireless or wired
  assert(#chosen>0,'Attach a modem directly to this computer')
- if #wireless>0 then for _,side in ipairs(wired) do if rednet.isOpen(side) then rednet.close(side) end end end
+ -- Rednet telemetry must reach both wireless clients and the wired audio PC.
+ for _,side in ipairs(wireless) do rednet.open(side) end
+ for _,side in ipairs(wired) do rednet.open(side) end
  links={}
  for _,side in ipairs(chosen) do
-  rednet.open(side)
   local m=peripheral.wrap(side);m.open(CHANNEL);links[side]=m
  end
+ if #wireless>0 and #wired>0 then return 'MIXED' end
  return #wireless>0 and 'WIRELESS' or 'WIRED'
 end
 function B.packet(kind,body,to)return {system='LZ01_DOMINATION',version=2,kind=kind,body=body,to=to} end

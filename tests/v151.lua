@@ -24,6 +24,7 @@ check(P.auto({phase='ARRIVED'})[1]=='arrival' and not P.progress({phase='ARRIVED
 check(P.auto({phase='DEPART'})[1]=='altitude' and P.auto({phase='DESCEND'})[1]=='clearance','vertical phases show relevant data')
 check(P.auto({phase='CRUISE'})[1]=='distance' and P.progress({phase='CRUISE',destination={}}),'cruise progress visible')
 check(P.auto({phase='FAULT',departurePending=true})[1]=='overview','fault takes precedence')
+check(P.auto({phase='SENSOR_RECOVERY',recovering=true,departurePending=true})[1]=='overview' and not P.progress({phase='SENSOR_RECOVERY',destination={}}),'recovery display takes precedence and hides progress')
 check(P.auto({phase='WAIT_CLEARANCE'})[1]=='distance','waiting destination prioritized')
 local status={phase='WAIT_CLEARANCE',departurePending=true,flightId='test',destination={label='World Border',x=29999984,z=0,clearance=1},x=-29999984,y=226,z=12345678,heading=90,arrivalHeading=270,speed=0,vy=0,groundClearance=35,distanceRemaining=29999984,elapsed=123,etaSeconds=4000,cruiseY=226,departureY=226,gasVolume=9000,gasZones={FORE={volume=4000,capacity=5147},AFT={volume=3000,capacity=5147},MID_A={volume=1000,capacity=1603},MID_B={volume=1000,capacity=1603}},motors={M1=-256,M2=-250,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},captainId=0,leveling=true,radarKind='terrain',driveLimit=256,progress=.5}
 colors={black=32768,white=1,gray=128,lightGray=256,blue=2048,cyan=512,lime=32,orange=2,yellow=16}
@@ -55,6 +56,23 @@ for _,size in ipairs({{26,12},{51,19},{57,26},{82,37},{112,49}}) do
  b=V.draw(t,model(status,{kind='busy'}));check(#b==0,'busy cannot resend')
  b=V.draw(t,model(status,{kind='info'}));check(has(b,'cancel'),'info return')
 end
+-- Native 51x19 dashboard: uniform labels, no overlapping click regions, recovery and fault details.
+local screen=makeScreen(51,19)
+local rs={phase='SENSOR_RECOVERY',recovering=true,sensorReason='Pose timing discontinuity (0.850s)',sensorStable=1.5,sensorStableRequired=3,
+ departurePending=true,flightId='test',destination={label='World Border',x=29999984,z=29999984},x=29999984,z=-29999984,y=69,speed=0,groundClearance=3.3,heading=14,leveling=true,driveLimit=256,
+ sensorStats={interruptions=12,recoveries=11,timeouts=0,lastSeconds=3.8,totalSeconds=44}}
+local b=V.draw(screen,model(rs));local function contains(t,needle)for _,row in pairs(t.rows)do if row:find(needle,1,true)then return true end end end
+check(not has(b,'depart') and not has(b,'plan') and has(b,'hold'),'recovery disables both plan and clearance, hold remains accessible')
+check(contains(screen,'Pose timing discontinuity') and contains(screen,'1,5 / 3 s'),'recovery reason and stable dwell visible')
+for _,id in ipairs({'hold','ping','info','quit'}) do local a=has(b,id);check(a.h==2 and a.y+a.h-1<=17,'button wholly above footer: '..id) end
+for i,a in ipairs(b)do for j=i+1,#b do local q=b[j];check(a.x+a.w<=q.x or q.x+q.w<=a.x or a.y+a.h<=q.y or q.y+q.h<=a.y,'nonoverlapping click regions')end end
+check(contains(screen,'PLANERA') and contains(screen,'DATA') and contains(screen,'ST'..string.char(196)..'NG'),'uniform native labels are readable as text')
+check(contains(screen,'FART') and contains(screen,'H'..string.char(214)..'JD Y') and contains(screen,'MARKFRIG'..string.char(197)..'NG') and contains(screen,'BLOCK KVAR'),'four metric tiles fit screen')
+rs.phase='FAULT';rs.faultReason='Sensor recovery timeout: Pose timing discontinuity';rs.issue='Level OK';rs.recovering=false;rs.departurePending=false
+V.draw(screen,model(rs));check(contains(screen,'Sensor recovery timeout') and contains(screen,'Pose timing discontinuity'),'latched fault detail takes precedence over current issue')
+V.draw(screen,model(rs,{kind='info',page=1}));check(contains(screen,'29 999 984,0') and contains(screen,'-29 999 984,0'),'world-border coordinates fit in separate data tiles')
+V.draw(screen,model(rs,{kind='info',page=2}));check(contains(screen,'SENSORAVBROTT') and contains(screen,'12'),'sensor counters accessible in system data')
+V.draw(screen,model(rs,{kind='info',page=3}));check(contains(screen,'FELDIAGNOSTIK') and contains(screen,'Pose timing discontinuity'),'fault diagnostic view readable')
 -- Exercise real passenger UI coroutines with monitor-touch and Rednet mocks.
 local time=0;os.clock=function()return time end;os.getComputerID=function()return 1 end
 local mon,canvas,threads
@@ -71,7 +89,7 @@ for _,size in ipairs({{20,12},{39,20},{57,26},{82,37},{112,49}}) do
  mon=makeScreen(size[1],size[2]);time=0
  -- Use the passenger bus API from real script, with test transport.
  assert(loadfile('passenger/domination_display.lua'))('2')
- for _,phase in ipairs({'STANDBY','WAIT_CLEARANCE','DEPART','REALIGN','CRUISE','ALT_HOLD','ALIGN','DESCEND','ARRIVED','HOLD','FAULT'}) do
+ for _,phase in ipairs({'STANDBY','WAIT_CLEARANCE','DEPART','REALIGN','CRUISE','ALT_HOLD','ALIGN','DESCEND','ARRIVED','HOLD','SENSOR_RECOVERY','FAULT'}) do
   status.phase=phase;status.departurePending=phase=='WAIT_CLEARANCE';resume(1,2,B.packet('status',status));frame(.5)
   for i=1,5 do resume(1,2,B.packet('status',status));frame(5) end
  end
@@ -149,7 +167,19 @@ ui('timer',timer);tap('depart');tap('cancel',{kind='depart',destination=d,planId
 tap('depart');tap('confirm',{kind='depart',destination=d,planId='plan-b'});check(#commands==2 and commands[2].command=='depart' and commands[2].data.planId=='plan-b','only confirmed matching plan departs');ack()
 noKeys();check(#commands==2,'old keyboard controls remain disabled after departure')
 tap('hold');check(#commands==3 and commands[3].command=='hold','click hold remains immediate');ack()
-tap('info');noKeys();check(#commands==3,'keyboard ignored in telemetry');tap('cancel',{kind='info'});tap('ping');check(#commands==4 and commands[4].command=='ping','click link test');ack()
+tap('info');noKeys();check(#commands==3,'keyboard ignored in telemetry');tap('nextinfo',{kind='info'});check(rowHas('SYSTEMDATA'),'mouse changes info page');tap('nextinfo',{kind='info',page=2});check(rowHas('FELDIAGNOSTIK'),'mouse reaches diagnostics');tap('cancel',{kind='info'});tap('ping');check(#commands==4 and commands[4].command=='ping','click link test');ack()
+-- Audio control is native mouse only; status comes from Core.
+status.announcementsEnabled=true;tele();ui('timer',timer)
+local allButtons=V.draw(makeScreen(51,19),model(status))
+for i,a in ipairs(allButtons)do for j=i+1,#allButtons do local q=allButtons[j];check(a.x+a.w<=q.x or q.x+q.w<=a.x or a.y+a.h<=q.y or q.y+q.h<=a.y,'audio dashboard nonoverlap')end end
+local audioButton=buttonAt('audio');check(audioButton.w>=8 and audioButton.h==2 and rowHas('UTROP P'..string.char(197)),'audio control fits native screen')
+noKeys();check(#commands==4,'keyboard cannot toggle announcements')
+ui('mouse_click',2,audioButton.x,audioButton.y);check(#commands==4,'right click cannot toggle announcements')
+tap('audio');check(#commands==5 and commands[5].command=='set_announcements' and commands[5].data.enabled==false,'click sends explicit mute');ack()
+status.announcementsEnabled=false;tele();ui('timer',timer);check(rowHas('UTROP AV'),'muted label follows Core')
+tap('audio');check(#commands==6 and commands[6].command=='set_announcements' and commands[6].data.enabled==true,'click sends explicit enable');ack()
+check(not has(V.draw(makeScreen(51,19),model(status,nil,false)),'audio'),'offline toggle disabled')
+status.announcementsEnabled=nil;tele();ui('timer',timer);check(not has(V.draw(makeScreen(51,19),model(status)),'audio'),'old Core toggle disabled')
 ui('term_resize');check(canvas.visible,'terminal resize redraws')
 tap('quit');check(coroutine.status(threads[2])=='dead','click closes console')
 terminal.isColor=function()return false end

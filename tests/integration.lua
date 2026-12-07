@@ -38,8 +38,9 @@ peripheral={getNames=function()local list={radarName};for i=1,connected do list[
  wrap=function(n)return devices[n]end,call=function(n,m,...)return assert(devices[n],n)[m](...)end,
  getType=function(n)return n==radarName and 'radar' or 'mock'end,isPresent=function(n)return devices[n]~=nil end}
 local B=require('domination_bus');local status,acks=nil,{}
+local disk=dofile('tests/mock_blackbox_fs.lua')
 B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)assert(k=='ack');acks[b.id]=b end
-fs={getFreeSpace=function()return 0 end};term={clear=function()end,setCursorPos=function()end}
+term={clear=function()end,setCursorPos=function()end}
 local console=print;print=function()end;os.clock=function()return clock end;os.getComputerID=function()return 2 end
 sleep=function(t)coroutine.yield(math.max(0.05,t))end;os.pullEvent=function()return coroutine.yield('event')end
 local tasks={};parallel={waitForAll=function(...)
@@ -100,12 +101,102 @@ stallBearing='ship_propeller_bearing_aft_port_1';run(12);check((status.phase=='C
 stallBearing=nil;run(30);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'rotation recovery restores envelope')
 -- Hardware fault: propulsion stopped, gyro remains best effort, no automatic route resume.
 stress=true;run(1.5);check(status.phase=='FAULT' and noDrive(),'overstress latches fault');stress=false;run(2);check(status.phase=='FAULT' and status.leveling and noDrive(),'recovered gyro but no route resume')
-check(flight('go2',d),'re-arm after health recovery');run(1);badPose=true;run(1.2);check(status.phase=='FAULT' and not status.leveling and noDrive(),'pose failure stops propulsion');badPose=false;run(1.5);check(status.phase=='FAULT' and status.leveling,'pose recovers without route resume')
+check(flight('go2',d),'re-arm after health recovery');run(45)
+local priorEvents=table.concat(status.announcements,',');local priorId=status.flightId
+clock=clock+0.8;run(0.7)
+check(status.phase=='SENSOR_RECOVERY' and status.recovering and noDrive(),'actual timing gap pauses all drive')
+check(status.destination.z==50000 and status.flightId==priorId and table.concat(status.announcements,',')==priorEvents,'timing gap retains route and audio history')
+check(status.sensorReason:find('Pose timing discontinuity',1,true)~=nil,'timing reason exported to Bridge')
+check(not command('during-recovery','plan',d),'plan blocked while sensor data recovering')
+run(1);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'three second dwell not shortened')
+run(3);check((status.phase=='REALIGN' or status.phase=='ALT_HOLD' or status.phase=='CRUISE') and not status.faultLatched and status.sensorStats.recoveries==1,'timing gap automatically resumes route')
+run(45);check(targets.M1==-256 and targets.M2==-256,'automatic recovery ramps back to cruise')
+local function snapshotGas()return table.concat(gas,',')end
+badPose=true;run(1);check(status.phase=='SENSOR_RECOVERY' and not status.leveling and noDrive(),'short sensor failure pauses route');local gasBefore=snapshotGas()
+run(.8);check(snapshotGas()==gasBefore,'gas commands frozen with missing pose')
+badPose=false;run(1.2);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'stable samples required before resuming');check(snapshotGas()==gasBefore,'gas remains frozen through stable dwell')
+badPose=true;run(.6);badPose=false;run(1.4);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'repeated invalid pose resets stable dwell')
+run(3);check(not status.recovering and status.flightId==priorId and status.sensorStats.recoveries==2,'transient read failures recover without new clearance')
+run(20);badPose=true;run(10.8);check(status.phase=='FAULT' and not status.leveling and noDrive() and not status.destination and status.sensorStats.timeouts==1,'persistent sensor failure latches fault')
+check(status.faultReason:find('Sensor recovery timeout',1,true)~=nil,'persistent reason exported')
+badPose=false;run(4);check(status.phase=='FAULT' and status.leveling and not status.destination and noDrive() and not status.recovering,'after timeout valid pose cannot resume cancelled route')
+check(status.sensorStats.interruptions==3 and status.sensorStats.recoveries==2,'recovery counters separate successes and timeout')
+local seenRecovery,seenFault=false,false;for _,snap in ipairs(disk.history) do seenRecovery=seenRecovery or snap.phase=='SENSOR_RECOVERY';seenFault=seenFault or (snap.phase=='FAULT' and (snap.faultReason or ''):find('Sensor recovery timeout',1,true)~=nil) end;check(seenRecovery and seenFault,'blackbox contains recovery and timeout checkpoints')
 check(flight('go3',d),'re-arm');run(1);badMotor='S1';run(2);check(status.phase=='FAULT' and noDrive() and not status.leveling,'missing gyro controller');badMotor=nil;run(2);check(status.leveling,'gyro recovers')
 check(flight('go4',d),'re-arm');run(1);badGas=true;run(2);check(status.phase=='FAULT' and noDrive(),'burner failure faults route');badGas=false;run(2)
 check(command('hold','hold'),'hold accepted');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination,'hold retains attitude')
 connected=41;run(2);check(not flight('reject',d),'missing burner prevents new flight');connected=42;run(2)
+-- Pending route never becomes cleared automatically; HÅLL can cancel recovery safely.
+check(command('pending-recovery','plan',d),'pending route before recovery');run(.6);badPose=true;run(.9);check(status.phase=='SENSOR_RECOVERY' and status.departurePending,'pending plan retained');check(not command('recover-depart','depart',{planId='pending-recovery'}),'clearance refused during recovery');badPose=false;run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive(),'restored pending plan does not auto-depart')
+check(command('pending-recovery-hold','hold'),'cancel pending route');run(.6)
+check(flight('cancel-recovery',d),'armed route before recovery cancellation');run(2);badPose=true;run(.8);check(command('cancel-during-recovery','hold'),'hold cancels in recovery');badPose=false;run(4);check(status.phase=='HOLD' and not status.destination and not status.recovering and noDrive(),'no auto-resume after captain hold')
+check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(1.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
 -- Arrival on a separate short mission, with radar loss during descent.
-check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(8);check(status.phase=='DESCEND','descent entered');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
+check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(8);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
 pose.position.y=20;contact={kind='terrain',distance=0.99};run(8);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
+-- A multi-second scheduler stall also makes health timestamps stale. Do not confuse stale with a confirmed hardware fault.
+check(command('hold-after-arrival','hold'),'hold after arrival');run(1)
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+check(flight('long-gap',d),'new route after arrival');run(45);clock=clock+4;run(.8)
+check(status.phase=='SENSOR_RECOVERY' and not status.faultLatched and noDrive(),'four-second scheduler gap enters recovery, not hardware fault')
+run(3.8);check(not status.recovering and not status.faultLatched and status.flightId=='long-gap','four-second gap recovers within total ten-second budget')
+-- Captain audio preference is independent of route, fault handling and motor control.
+local savedId=status.flightId;local savedPhase=status.phase;local initialRevision=status.audioRevision
+check(status.announcementsEnabled==true,'audio on by default')
+check(not command('bad-audio','set_announcements',{enabled='false'}),'nonboolean audio command rejected')
+local function outsider()
+ local p=B.packet('command',{id='outsider-audio',command='set_announcements',data={enabled=false}},2)
+ for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',99,p,B.protocol) end end
+end
+outsider();run(.6);check(status.announcementsEnabled and not acks['outsider-audio'],'noncaptain audio command ignored')
+check(command('mute','set_announcements',{enabled=false}),'captain can mute during active flight');run(.6)
+check(status.announcementsEnabled==false and status.audioRevision==initialRevision+1,'mute propagated in status')
+check(status.flightId==savedId and status.phase==savedPhase,'mute does not modify flight')
+check(command('mute-again','set_announcements',{enabled=false}),'explicit repeated mute accepted');run(.6)
+check(status.audioRevision==initialRevision+1,'same setting does not increment revision')
+check(command('unmute','set_announcements',{enabled=true}),'captain can unmute');run(.6)
+check(status.announcementsEnabled and status.audioRevision==initialRevision+2,'unmute propagated')
+check(status.audioSkipFlightId==savedId and #status.audioSkipEvents==#status.announcements,'unmute snapshot covers historical ledger')
+check(command('mute','set_announcements',{enabled=false}),'duplicate original command returns saved ack');run(.6)
+check(status.announcementsEnabled,'old duplicate cannot mute again')
+check(command('mute-next','set_announcements',{enabled=false}),'mute again');check(command('hold-muted','hold'),'hold while muted');run(.6)
+check(status.announcementsEnabled==false and not status.flightId,'mute survives hold')
+check(command('plan-muted','plan',d),'new flight while muted');run(.6)
+check(status.announcementsEnabled==false and status.departurePending,'mute survives new plan')
+local function reboot()
+ tasks={};status=nil;acks={};clock=0
+ for _,module in ipairs({'domination_engine','domination_sensors','domination_radar','domination_control','domination_blackbox','domination_mission'}) do package.loaded[module]=nil end
+ assert(loadfile('core/domination_core.lua'))('0');run(1)
+end
+local function saved()return assert(textutils.unserialize(disk.files['/blackbox.txt']))end
+local writes=disk.writes;run(3);check(disk.writes==writes,'no periodic disk writes in unchanged phase')
+check(saved().phase=='WAIT_CLEARANCE' and saved().pending and not saved().authorized,'pending checkpoint not authorized')
+reboot();run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive() and not status.announcementsEnabled,'pending and mute survive reboot without departure')
+check(not command('wrong-after-boot','depart',{planId='wrong'}),'old wrong clearance rejected after reboot')
+check(command('unmute-after-boot','set_announcements',{enabled=true}),'unmute')
+check(command('hold-before-new','hold'),'hold pending')
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+check(flight('reboot-cruise',d),'route authorized before reboot');run(45)
+check(saved().authorized and saved().destination.z==50000,'active destination stored')
+reboot();check(status.audioSilent and noDrive(),'startup revalidation silent and stops propulsion');run(45)
+check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.flightId=='reboot-cruise' and status.destination.z==50000,'active flight resumes after reboot')
+check(status.audioSkipFlightId=='reboot-cruise' and #status.audioSkipEvents>=2,'prior calls suppressed on restart')
+check(command('hold-before-arrival','hold'),'cancel active route')
+pose.position.x=0;pose.position.z=0;pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+check(flight('restore-arrival',{x=0,z=0,clearance=1,heading=0}),'new arrival route');run(8)
+pose.position.y=20;contact.distance=.99;run(9);check(status.phase=='ARRIVED' and saved().phase=='ARRIVED','arrival checkpoint')
+local ledger=table.concat(saved().announcements,',')
+reboot();run(9);check(status.phase=='ARRIVED' and noDrive() and table.concat(status.announcements,',')==ledger,'restart at arrival retains position and events')
+pose.position.z=-100;pose.position.y=20;contact.distance=.99;reboot();run(5)
+check(status.phase=='DEPART' and status.returning and status.audioSilent and status.destination.z==0,'displaced arrival reacquires original position silently')
+check(saved().returning and saved().arrived,'return intent persisted')
+reboot();run(5);check(status.returning and status.audioSilent and status.destination.z==0,'reboot during return remains silent')
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01;run(12)
+pose.position.z=0;run(12);pose.position.y=20;contact.distance=.99;run(12)
+check(status.phase=='ARRIVED' and not status.returning and table.concat(status.announcements,',')==ledger,'return completes without adding announcements')
+check(command('hold-final','hold'),'captain cancels restored arrival');reboot();run(5);check(status.phase=='HOLD' and not status.destination and noDrive(),'hold survives reboot without resuming')
+-- No disk I/O failure may authorize motion.
+check(command('disk-fault-plan','plan',d),'stage disk failure test');disk.failMove=true
+check(not command('disk-fault-depart','depart',{planId='disk-fault-plan'}),'failed durable clearance refused');run(1);check(status.phase=='FAULT' and noDrive(),'storage failure faults and stops drive');disk.failMove=false
+reboot();run(4);check(status.phase=='FAULT' and noDrive(),'interrupted save fails closed on reboot')
 console('PASS: '..checks..' Core integration assertions (mock scheduler/peripherals'..(yielding and ', yielding writes' or '')..').')

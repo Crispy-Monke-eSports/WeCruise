@@ -11,6 +11,10 @@ local function validConfig()
  assert(C.liftMin>=0 and C.liftMin<C.liftLow and C.liftLow<=C.liftNeutral and C.liftNeutral<=C.liftHigh and C.liftHigh<=C.liftMax and C.liftMax<=256,'Invalid lift limits')
  assert(C.motorTolerance>=0 and C.motorSettle>=0 and C.motorMismatchDwell>0 and C.motorMismatchPolls>=2 and C.driveLossDwell>0,'Invalid motor verification limits')
  assert(C.mainMax>0 and C.mainMax<=256 and C.yawMax>=0 and C.alignYawMax>=0 and C.alignYawMax<=256 and C.sideMax<=256 and C.thrustExponent>0,'Invalid motor limits')
+ if C.gasIndependentZones then
+  assert(A.finite(C.gasMidLever) and C.gasMidLever>=0.05 and C.gasMidLever<=0.95 and A.finite(C.gasMidShare) and C.gasMidShare>=0 and C.gasMidShare<=1,'Invalid independent balloon lever or share')
+  assert(A.finite(C.gasMidTrimMax) and C.gasMidTrimMax>=0 and C.gasMidTrimMax<=Z.zones.MID_A.capacity/2 and A.finite(C.gasMidLagMax) and C.gasMidLagMax>0,'Invalid independent balloon trim limits')
+ end
 end
 validConfig()
 local function optional(dev,k)
@@ -190,7 +194,7 @@ function E.setGas(g,s,stillValid)
   end
  end
  parallelJobs(jobs)
- -- Validate exact mapping, not just total count. MID_A/B are candidate identities only.
+ -- Validate exact mapped burner names and surveyed chamber capacities.
  local total=0
  for _,key in ipairs(Z.order) do
   local zone=state.zones[key];local spec=Z.zones[key]
@@ -211,7 +215,7 @@ function E.setGas(g,s,stillValid)
   if count~=#spec.names then state.degraded=true end
  end
  state.totalTarget=total
- -- Actual volume for MID_A/B is provisional until independent chamber identity verified.
+ -- Count each surveyed chamber once, not once per burner.
  local volume=0;local volumeKnown=true
  for _,key in ipairs(Z.order) do local z=state.zones[key];if z.volume then volume=volume+z.volume else volumeKnown=false end end
  state.volume=volumeKnown and volume or nil

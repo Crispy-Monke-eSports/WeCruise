@@ -1,12 +1,62 @@
-# WeCruise – LZ 01 Domination, v1.5.1 Computer UI – nya skeppet (lokal testversion)
+# WeCruise – LZ 01 Domination, v1.6.0 – Blackbox Recovery (lokal testversion)
 
-Baserad på slutpaketet v1.5.0 (PR #2, commit `07ee54c3f8cfd18ae6b74af5beeb2ccabd856cba`). Ingen ny PR eller ändring på GitHub. Separat avgångsklartecken och passagerarutrop behålls. Nytt: vertikal stigning före kursändring, fasberoende bildspel, manuella touchvyer och grafisk brygga.
+Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real World Test v1.5.1 (PR #3, commit `94af58c5865ce60720eaa16b1b45b43ee46eeac1`). v1.5.2 och v1.5.3 ingår inte i PR #3 och är lokala testversioner. Separat avgångsklartecken och passagerarutrop behålls. Nytt: vertikal stigning före kursändring, fasberoende bildspel, manuella touchvyer och grafisk brygga.
 
-## Nytt i v1.5.1
+## Nytt i v1.6.0: blackbox och återupptagning
+
+- Core skapar `/blackbox.txt` automatiskt. Filen är ett läsbart serialiserat Lua-dataobjekt (schema 1), inte en programfil. Den ersätts när fas, plan, klartecken, utropshistorik, ljudinställning, hållposition eller felstatus ändras. Ingen periodisk CSV-, motor-, brännar- eller händelseloggning. Tidigare `domination_logs/` raderas inte; exportera eller radera dem själv när de inte behövs. Live-telemetri till bryggan, Passenger och Audio fortsätter som tidigare.
+- Sparar aktuell och underliggande flygfas, flygplan, uttrycklig avgångsbehörighet, plan-ID, X/Z, begärd markfrigång, slutkurs, senaste beräknade ankomsthöjd, senaste pose vid skrivning, färdtid vid checkpoint, felorsak, utropshistorik och ljudpreferens. PID-integratorer, motorbörvärden och tidigare nedstigningsbehörighet återställs **inte**.
+- Vid omstart av en godkänd färd väntar Core på minst 3 sekunder stabil pose, fungerande motor-/brännarhälsa och en giltig nedåtradar. Färden återupptas via ny stabil stigning/kursinriktning eller ny ankomstprövning. Inget gammalt klartecken utfärdas för en väntande plan; WAIT_CLEARANCE bevaras, HÅLL och FAULT får inte återuppta färden. Oklara eller avbrutna planer håller aktuell pose vid uppstart i stället för att söka en gammal hållposition. Kaptenen kan avbryta återhämtningen med HÅLL.
+- ARRIVED sparar fortsatt den beordrade destinationen. Om skeppet är kvar inom 0,35 block horisontellt och slutkursen är korrekt, prövas ankomstläge och höjd på nytt utan en onödig full stigning. Vid större förflyttning eller fel slutkurs återtar det positionen via normal DEPART, stabil krysshöjd, kursinriktning och kontrollerad nedstigning. Markfrigången valideras mot aktuell terräng; om terrängen ändrats kan ankomsthöjden därför ändras. Display/brygga visar ÅTERTAR POSITION; blackbox behåller den underliggande faktiska fasen och återvändningsflaggan. Ursprunglig ankomsttid fryses, och återvändning lägger inte till någon utropshändelse.
+- Återhämtning är tyst. `audioSilent` stoppar pågående musik/tal och tömmer ljudkö vid nästa mottagna status. Tidigare utrop från en återläst plan hoppas över. När en tidigare godkänd men ännu inte avslutad resa fortsätter i normal flygfas får nya ordinarie händelser fortfarande spelas; vid återtagning efter ARRIVED spelas inga utrop under hela återfärden, även över en ytterligare omstart. Kaptenens UTROP PÅ/AV sparas över omstart.
+- Blackbox skrivs med temporär fil, validering och transaktionsmarkör. En korrupt, ogiltig eller avbruten checkpoint spärrar avgång och automatisk återstart. Vid skrivfel försöker Core isolera gammal checkpoint så den inte kan råka återställa ett gammalt klartecken. Vid fullständigt filsystemfel där även isolering misslyckas måste operatören säkra skeppet och reparera lagringen innan omstart. Om en transaktion behöver återställas manuellt: säkra skeppet, avsluta Core, kopiera bort blackbox.txt och eventuella `.pending`, `.tmp`, `.bak`, `.invalid` från roten för granskning, och starta om till STANDBY. Registrera och godkänn därefter ny plan.
+- Första installationen från en äldre version saknar tidigare checkpoint: Core börjar i STANDBY. Den kan inte gissa en tidigare destination eller ankomst. En ny flygplan och ett klartecken krävs första gången. Vid framtida uppdateringar måste `/blackbox.txt` behållas.
+- Färdtid återställs från senaste checkpoint (inte varje sekund); tiden i oförändrad fas före omstart kan saknas. Sensorstatistik i RAM nollställs vid omstart. Blackbox är avsedd för tillståndsåterställning, inte fullständig haveriutredning.
+- Blandad modemkorrigering ingår: Core öppnar Rednet på både trådlösa och direkt anslutna trådbundna modem. Kapten och passagerare kan använda endermodem samtidigt som ljuddatorn använder kabel.
+
+Uppdatera samtliga fyra datorer enligt installationsavsnittet. Inga ändringar på hårdvarumappning, PID, ballongtrim, ljudfiler eller startup.lua behövs. Testa omstart och återtagning med fri flygkorridor. Ingen docknings- eller framåtriktad hinderidentifiering har lagts till.
+
+## Passagerarutrop PÅ/AV
+
+- På bryggans huvudmeny klickar kaptenen på **UTROP PÅ** eller **UTROP AV** för att växla. Knappen visar det läge som Core rapporterat; den bekräftar inte att ljuddatorn är ansluten. Knappen är spärrad utan aktuell Core-status eller om Core är av äldre version.
+- När ljudet stängs av stoppas det pågående utropet inklusive musik och buffrat ljud när ljuddatorn tar emot nästa status. Kön töms och nya händelser under avstängningen hoppas över. När ljudet aktiveras igen spelas endast nya händelser; tidigare utrop startas inte om. Core inkluderar en revisionsräknare och en historikgräns så att missade statuspaket inte köar gamla utrop igen.
+- Inställningen gäller även nya flygplan, HÅLL och sensoråterhämtning. I v1.6.0 bevaras inställningen vid omstart av **Core** i blackbox. Om enbart bryggan eller ljuddatorn startas om hämtas läget från Core. Utropen påverkar inte flygkontrollen. Manuell uppspelning med `wecruise_announcement` är ett separat testkommando och styrs inte av knappen.
+- Uppdatera Core, Bridge och Audio från detta paket samtidigt. Passenger är oförändrad från Display Fix. Inga ändringar på ljudfiler eller startup.lua behövs. Stäng av programmen och säkra skeppet före byte av filer.
+
+## Passagerarskärm 0.3.6 (displayfix till v1.5.3)
+
+- Svenska Å, Ä och Ö hanteras både som UTF-8 (inklusive sammansatta accenter) och som CraftOS enbyteskodning. Redan förlorade tecken (`?`) i flygplanen kan inte återskapas; ange i så fall destinationsnamnet igen.
+- KOORDINATER visar X och Z i samma vy, bredvid varandra på breda monitorer och staplade på smalare. Värdena visas med gemensamt vald teckenstorlek.
+- BALLONGER visar en schematisk längsgående skeppsvy med de fyra zonerna i fysisk ordning (FÖR, MITT A, MITT B, AKTER). Fyllnad beräknas från uppmätt volym och zonkapacitet; okänd volym visas som `--`. På smalare monitorer förenklas diagrammet till rader. Literala värden i m3 visas när utrymmet räcker.
+- Menyalternativen har en gemensam teckenstorlek och ett gemensamt typsnitt; vid otillräckligt utrymme används det inbyggda teckensnittet för hela knappgruppen.
+- Färdprogression i procent visas endast under kryssning/ALT_HOLD, inte under kursinriktning.
+- Displayfixen är inkluderad i v1.6.0.
+
+## Nytt i v1.5.3
+
+- `SENSOR_RECOVERY`: ogiltigt pose-anrop, för gammal pose eller ett intervall utanför 20–600 ms spärrar navigation, nollställer M1/M2/T1 och upphäver tidigare nedstigningsbehörighet. Flygplanens ID, planerade destination och utropshistorik bevaras. Första nya posen etablerar en ny derivatreferens; därefter krävs minst 3 sammanhängande sekunder med giltiga poseintervall och tillräckligt aktuell, felfri motor-/brännarhälsa för en aktiv färd. Nya fel nollställer den stabila väntetiden. Inga nya flygorder eller klartecken accepteras under återhämtningen, men HÅLL kan avbryta flygningen.
+- Vid fortsatt sensorfel eller utebliven återhämtning inom 10 sekunder från avbrottets början (inklusive stabilitetsintervallet) låses FAULT. Verifierade hårdvarufel förblir omedelbara enligt befintliga hälsokontroller. Ett föråldrat hälsovärde under återhämtning räknas inte i sig som ett bekräftat hårdvarufel; aktuell hälsa krävs innan återgång. Efter timeout krävs nytt klartecken för ny färd, även om sensorvärdena återkommer. HÅLL kan återställa felstatus när återhämtningen är avslutad.
+- Återgång till flygning: DEPART behåller sin ursprungliga kurs och kräver en ny sammanhängande stigningsdwell; CRUISE/ALT_HOLD går via REALIGN; DESCEND går via ALIGN och ny ankomstprövning; ARRIVED prövas via återtagningslogiken i v1.6.0. Inget dubbelutrop, och en väntande flygplan får aldrig automatiskt avgångsklartecken. Återhämtning innebär inte att skeppet kan förflyttas säkert utan giltiga sensorer.
+- Under sensoravbrott hålls senaste gasbörvärden och S-propellrarnas senaste styrvärden tills giltig pose finns. Med ny giltig pose försöker S-propellrarna stabilisera pitch/roll och höjd utan beordrad nedstigning; yaw och framdrift är spärrade tills återhämtningen är klar. Gas kan fortfarande fysiskt fyllas/tömmas mot de gamla börvärdena. Vid total server-/chunkpaus kan ingen kod verkställas och inga motorvärden skrivas förrän exekveringen och periferierna svarar igen. Tiderna mäts i CraftOS `os.clock()`, inte en oberoende väggklocka.
+- Sammanlagd avbrottstid, antal, lyckade återhämtningar och timeouts sänds som live-status; fasbyten sparas i blackbox, inte CSV.
+- Bryggan: anpassad för 51×19 teckenceller; fast WE-logotyp, samma inbyggda teckensnitt på alla knappar, jämnhöga klickytor, tvåkolumners telemetrikort och tre DATA-sidor (flygdata, systemdata, feldiagnostik). Felorsaken har prioritet framför kvittenser. För långa hårdvarufel visar DATA → NÄSTA → NÄSTA mer text; senaste felorsaken finns även i blackbox. Anslutningskvittens ersätter den gamla Awaiting core-texten. Senast kända värden markeras vid ogiltig pose. Datorns egen skärm och mus används; endast formulärfält redigeras med tangentbord. Passenger visar STABILISERAR vid SENSOR_RECOVERY.
+- Uppdatera Core, Bridge och Passenger från respektive mapp. Befintliga startup.lua och DFPWM-filer behålls. De individuella ballongparametrarna är oförändrade. Provflyg först i fri korridor med möjlighet att säkra skeppet; provocera inte avsiktligt bort sensorer i fri flykt.
+
+## Nytt i v1.5.2 (bibehållet)
+
+- Fyra individuella automatiska börvärden: FORE, MID_A, MID_B och AFT. Båda mittzonerna bidrar nu till långsam pitchtrim. De tidigare sammanslagna mittkommandona har tagits bort i det nya läget.
+- Fördelaren använder en gemensam totalvolym från höjdregleringen och två separata längsgående differenser. Den modellerade pitchtrimmen är `endTrim + gasMidLever * midTrim`. I standardkonfigurationen är hävarmsförhållandet `1/3` en försiktig uppskattning, inte en uppmätt skrovgeometri. Mittparet får önskat bidrag på 30 % av den ekvivalenta trimvolymen, upp till 250 m³ per zon. Total ekvivalent pitchtrim begränsas som tidigare till 850 m³.
+- När ordinarie volymutrymme räcker bevaras totalvolymen. Nära full fyllning används endast den tidigare villkorade reservbudgeten, sammanlagt högst 400 m³, fördelad över båda paren. Den får inte förbrukas vid sjunkning, stigning utanför höjdmarginalen, otillräcklig vertikal reserv, fel eller ofullständig återkoppling. Regulatorn försöker återställa volymen när reserven återkallas. Både zon- och per-brännarslew finns kvar; en gemensam heltalsavrundning bevarar totalen för de planerade zonbörvärdena. Faktisk volym kan fortfarande avvika under asynkron fyllning och brännarskrivningar.
+- Integratorn fryser när någon av pitchkanalerna släpar för mycket, när återkoppling saknas eller när den snabba mixern mättas. Propellrarna står fortfarande för snabb stabilisering, roll och yaw. Fyra längsgående zoner kan inte ge oberoende rollmoment.
+- Intern reglerdiagnostik innehåller gasEndTrim, gasMidTrim, gasActualEndTrim, gasActualMidTrim och separat reservåtgång. I v1.6.0 sparas dessa inte som tidsserier på disk.
+- För jämförelse/återgång: sätt `gasIndependentZones=false` i domination_config.lua med Core avstängd och skeppet säkrat. Starta sedan om. Den gamla fördelaren och lika mittbörvärden återställs.
+- Provflyg med fri korridor, verifierad polaritet och tillräcklig lyftreserv. Det finns ingen uppmätt mitt-hävarm eller verifierad förbättring av den verkliga flygdynamiken ännu.
+
+## Nytt i v1.5.1 (bibehållet)
 
 - Under DEPART håller Core avgångspositionen och den ursprungliga kursen. Skeppet stiger till `cruiseY` (226 i befintlig konfiguration); om det redan är högre används avgångshöjden, begränsad av höjdvakten. Radar-/gasvillkor kvarstår. Kursändring tillåts först inom 1 block från målhöjden, med |vy| högst 0,25 block/s, horisontell fart högst 0,3 block/s, tilt under 2 grader, yaw rate högst 0,5 grader/s och kurshållning inom 5 grader i minst 2 sekunder. Avbrott i villkoren nollställer väntetiden. Små stabiliserings- och positionskorrigeringar får fortfarande göras under stigningen. Om radarn försvinner hålls höjden och kursändringen spärras.
-- Passagerarskärmen visar varumärket `En del av WeAB Group` och anpassar bildspelet efter flygfas. Procent visas bara under kursinriktning/kryssning; vid ankomst visas istället FRAMME, färdtid, markfrigång och kurs. Färdtid fryses vid första bekräftade ankomst.
-- Tryck på WE-logotypen för att öppna statistikmenyn. Välj X, Z, höjd, markfrigång, fart, kurs, avstånd, ETA, färdtid, ballongstatistik eller motorvarv. Vyerna uppdateras kontinuerligt utan att rotera. Ballongvyn visar fyllnadsgrad per zon; motorvarv är kommenderad RPM, inte separat uppmätt propellerhastighet. På mindre monitorer delas menyn upp i sidor. Tryck på WE igen för att återgå till bildspelet. På mycket små monitorer kan detaljer behöva visas förenklat; använd helst en större avancerad monitor.
+- Passagerarskärmen visar varumärket `En del av WeAB Group` och anpassar bildspelet efter flygfas. Procent visas bara under kryssning; vid ankomst visas istället FRAMME, färdtid, markfrigång och kurs. Färdtid fryses vid första bekräftade ankomst.
+- Tryck på WE-logotypen för att öppna statistikmenyn. Välj koordinater (X och Z), höjd, markfrigång, fart, kurs, avstånd, ETA, färdtid, ballongstatistik eller motorvarv. Vyerna uppdateras kontinuerligt utan att rotera. Ballongvyn visar fyllnadsgrad per zon i fysisk ordning; motorvarv är kommenderad RPM, inte separat uppmätt propellerhastighet. På mindre monitorer delas menyn upp i sidor. Tryck på WE igen för att återgå till bildspelet. På mycket små monitorer kan detaljer behöva visas förenklat; använd helst en större avancerad monitor.
 - Bridge körs enbart på den avancerade datorns inbyggda skärm (51x19 teckenceller). Ingen extern monitor behövs eller används. Gränssnittet har WE-logotyp, samma färgpalett och klickbara knappar. Alla menyval, bekräftelser och avbrott sker med vänster musklick. Tangentbordet används enbart för att skriva flygdata, redigera formulärfält och slutföra dem med Enter. Formuläret visas i samma grafiska gränssnitt. Klicka SPARA eller AVBRYT efter inmatning. Avgångsklartecken ges separat (AVGÅ eller AVBRYT). HÅLL är fortfarande omedelbart. DATA visar kompletterande flygtelemetri. Bekräftelseytor spärras vid länkförlust och avgångsorder binds till exakt plan-ID.
 
 
@@ -31,7 +81,7 @@ Starta Core, Bridge, Passenger och Audio innan du planerar flygningen. Audio-ID 
 4. Klicka AVGÅNG på datorns skärm. Kontrollera destination och fri flygkorridor. Klicka på AVGÅ för att godkänna just den plan som visas. Core kontrollerar att plan-ID fortfarande stämmer samt att pose, motor- och brännarhälsa är aktuella. Därefter sker vertikal stigning till stabil krysshöjd innan kursändring och framdrift.
 5. HÅLL avbryter plan eller aktiv flygning och försöker bromsa/hålla position. STÄNG stänger bara bryggkonsolen. En ny plan kan ersätta en väntande plan; under aktiv flygning måste man först trycka HÅLL. En äldre `go`-order från en gammal brygga tolkas endast som planering, aldrig som klartecken.
 
-Planer ligger i Core-minnet och sparas inte över omstart. Om Core startas om behöver kaptenen planera och godkänna igen. Vanlig omstart av Bridge/Passenger påverkar inte Core. Radarn mäter marken under skeppet och upptäcker inte hinder framför skeppet. Testa först en kort fri rutt.
+Planer sparas i blackbox över omstart. En väntande plan kräver fortfarande kaptenens godkännande; tidigare godkänd flygning kan återupptas automatiskt. Vanlig omstart av Bridge/Passenger påverkar inte Core. Radarn mäter marken under skeppet och upptäcker inte hinder framför skeppet. Testa först en kort fri rutt.
 
 ## Passagerarutrop
 
@@ -61,7 +111,7 @@ Kopiera Lua-filerna i `audio/` till roten på ljuddatorn. Lägg till dina egna D
 | descent.dfpwm | Faktisk övergång till DESCEND efter ankomstspärren. |
 | arrival.dfpwm | ARRIVED efter befintlig stabilitetskontroll. |
 
-Händelser följer med de vanliga statuspaketen i en ordnad lista per plan-ID. Varje händelse spelas högst en gång per plan medan ljudprogrammet kör; tillfällig förlust av radar under DESCEND ger inte ett nytt utrop när nedstigningen återupptas. Missade statuspaket kan återhämtas från nästa snapshot av samma plan. Vid avbruten eller ersatt plan stoppas pågående utrop och kön rensas (förutsatt att ny status når ljuddatorn). Start mitt i en aktiv flygning spelar inte historiska utrop, men start med en väntande plan kan spela dess förhandsutrop igen. Ingen uppspelningshistorik sparas på disk.
+Händelser följer med de vanliga statuspaketen i en ordnad lista per plan-ID. Varje händelse spelas högst en gång per plan medan ljudprogrammet kör; tillfällig förlust av radar under DESCEND ger inte ett nytt utrop när nedstigningen återupptas. Missade statuspaket kan återhämtas från nästa snapshot av samma plan. Vid avbruten eller ersatt plan stoppas pågående utrop och kön rensas (förutsatt att ny status når ljuddatorn). Start mitt i en aktiv flygning spelar inte historiska utrop, men start med en väntande plan kan spela dess förhandsutrop igen. Core sparar händelsehistoriken i blackbox, inte en kvittens på exakt uppspelning. Vid omstart av Core hoppas tidigare händelser över.
 
 Ljudsekvens per utrop: 1,5 s fade in, 10 s musik på full inställd nivå (70 % PCM), 1 s ducking, rösten på 85 % med musik på 10 %, 1 s återställning, 10 s musik, 2 s fade out. Högtalarens volymparameter är 3. Total tid: röstens längd + 25,5 s. Musiken loopas vid behov. Ett utrop startar sin musiksekvens vid händelsen, själva rösten börjar 12,5 s senare om kön är tom. Utrop köas i händelseordning utan överlapp; om kaptenen ger klartecken innan föregående utrop är klart kan nästa utrop spelas fördröjt. Flygningen inväntar inte ljuddatorn. Vänta gärna tills förhandsutropet är klart innan avgångsklartecken ges.
 
@@ -89,24 +139,27 @@ Kör testsviten från paketets rot med `texlua`:
 texlua tests/flight.lua
 texlua tests/integration.lua
 texlua tests/integration.lua yield
-texlua tests/zones_logging.lua
+texlua tests/zones.lua
+texlua tests/blackbox.lua
 texlua tests/v140.lua
 texlua tests/v150.lua
 texlua tests/v151.lua
+texlua tests/real_world_survey.lua
+texlua tests/v152.lua
+texlua tests/v153_display.lua
+texlua tests/audio_switch.lua
 ```
 
-Se `TEST_RESULTS.txt` för utförda simuleringar. Den ursprungliga [tekniska flygreferensen](https://github.com/Crispy-Monke-eSports/WeCruise/blob/main/FLIGHT-REFERENCE.md) finns kvar på GitHub. Flygloggen är oförändrad bortsett från versionsmetadata, nya faser och loggade plan-/klarteckenorder. Exportera hela `domination_logs/session_NNNN/` efter test.
+Se `TEST_RESULTS.txt` för utförda simuleringar. Den ursprungliga [tekniska flygreferensen](https://github.com/Crispy-Monke-eSports/WeCruise/blob/main/FLIGHT-REFERENCE.md) finns kvar på GitHub. Den äldre flygloggsdokumentationen gäller inte längre; vid felsökning skicka `blackbox.txt` och skärmbilder från Core/bryggans DATA.
 
-Kaptenen har bekräftat att v1.5.0 fungerade i Minecraft före justeringen av ankomstutropets avståndsgränser. v1.5.1 har testats med simulerade periferier, musklick och touchhändelser, inte i Minecraft. Kontrollera särskilt fysisk stigning, att kursändring väntar på höjd/dwell, bryggdatorns layout och musklick, passagerarmonitorns touch och tangentbordsinmatning.
+Kaptenen har bekräftat att v1.5.0 fungerade i Minecraft före justeringen av ankomstutropets avståndsgränser. v1.5.3 har testats med simulerade periferier, tidsavbrott, musklick och touchhändelser, inte i Minecraft. Kontrollera särskilt fysisk stigning, att kursändring väntar på höjd/dwell, bryggdatorns layout och musklick, passagerarmonitorns touch och tangentbordsinmatning.
 
 ## Inventering av skeppet i den riktiga världen
 
 Inventering v1.3: 7/7 markerade motorer, 4/4 zoner, 0 varningar. Motor-ID,
 12 propellerlager, radar och samtliga 42 brännarnamn matchar grundkonfigurationen.
 MID_A är den främre mittballongen (suffix 3–5); MID_B är den bakre (0–2).
-Zonkartans etiketter har därför bytt plats. Båda mittzonerna får fortfarande
-identiska börvärden. Ingen ändring av PID, polariteter, gasreglering eller
-motorgränser. Massa vid inventeringen: 13323,75; ballongkapacitet: 13500 m³.
+Zonkartans etiketter har därför bytt plats. I v1.5.2 är mittbörvärdena separata. Ingen ändring av PID, polariteter eller motorgränser. Massa vid inventeringen: 13323,75; ballongkapacitet: 13500 m³.
 
 Rapporten är inte en flygkalibrering: kontrollera fysisk motorpolaritet, yaw,
 markfrigång och lyftreserv enligt CALIBRATION.md innan första flygningen.

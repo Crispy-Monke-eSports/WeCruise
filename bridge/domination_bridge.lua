@@ -45,6 +45,7 @@ local fields={
 }
 local function newFlight()
  if not fresh() then notice='No live link';return end
+ if status.recovering then notice='Sensor recovery active';return end
  dialog={kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label}
 end
 local function nextField()
@@ -75,7 +76,7 @@ local function editField(ev,a)
  end
 end
 local function clearDeparture()
- if not fresh() or not status.departurePending or not status.flightId then notice='No pending flight with live Core link';return end
+ if not fresh() or status.recovering or not status.departurePending or not status.flightId then notice='No pending flight with live Core link';return end
  dialog={kind='depart',planId=status.flightId,destination=status.destination}
 end
 local function perform(cmd,data)
@@ -84,14 +85,14 @@ end
 local function confirm()
  local d=dialog;if not d then return end
  if d.kind=='depart' then
-  if not fresh() or not status.departurePending or status.flightId~=d.planId then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
+  if not fresh() or status.recovering or not status.departurePending or status.flightId~=d.planId then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
   perform('depart',{planId=d.planId})
  elseif d.kind=='plan' then perform('plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
 local function receive()
  while running do local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d);if id==core and transport then
-  if B.valid(p,'status') then status=p.body;seen=os.clock() elseif B.valid(p,'ack') and waiting and p.body.id==waiting then acks[p.body.id]=p.body;os.queueEvent('domination_ack') elseif B.valid(p,'receipt') and waiting and p.body.id==waiting then receipt=true;os.queueEvent('domination_ack') end
+  if B.valid(p,'status') then if not seen and notice=='Awaiting core' then notice='Ansluten till Core' end;status=p.body;seen=os.clock() elseif B.valid(p,'ack') and waiting and p.body.id==waiting then acks[p.body.id]=p.body;os.queueEvent('domination_ack') elseif B.valid(p,'receipt') and waiting and p.body.id==waiting then receipt=true;os.queueEvent('domination_ack') end
  end end
 end
 local function ui()
@@ -106,11 +107,14 @@ local function ui()
    if action=='quit' and not dialog then running=false;return
    elseif action=='cancel' then dialog=nil;notice='Cancelled'
    elseif action=='confirm' then confirm()
+   elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
     if action=='plan' then newFlight()
     elseif action=='depart' then clearDeparture()
     elseif action=='hold' then perform('hold')
     elseif action=='info' then dialog={kind='info'}
+    elseif action=='audio' then
+     if fresh() and type(status.announcementsEnabled)=='boolean' then perform('set_announcements',{enabled=not status.announcementsEnabled}) end
     elseif action=='ping' then perform('ping') end
    end
    os.cancelTimer(timer);draw();timer=os.startTimer(.5)

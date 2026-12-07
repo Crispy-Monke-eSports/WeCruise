@@ -131,4 +131,8 @@ check(near(s.yawRate,20,0.1) and s.angularSource=='blend x20','native angular un
 check(near(s.vzWorld,2,0.1) and s.linearSource=='native x20','native linear units');check(s.pressure==0.7,'pressure cached by slow worker')
 sublevel.getAngularVelocity=nil;clock=clock+0.05;q=quat(0,0,185);s=S.sample();check(near(s.yawRate,20,0.1) and s.angularSource=='pose','quaternion rate fallback')
 local fresh=pos;local stale={};s.nativePosition=stale;aero.getAirPressure=function(v)assert(v==fresh,'invalid cached vector');return 0.6 end;check(S.pollPressure(s)==true,'fresh native pose fallback');aero.getAirPressure=function()error('sensor offline')end;local ok,why=S.pollPressure(s);check(ok==false and why:match('sensor offline'),'pressure failure surfaced');clock=clock+4;s=S.sample();check(s.pressure==nil,'stale pressure not reused')
+check(s.discontinuity,'long pose timing gap detected')
+S.resetPose();clock=clock+0.05;pos.z=5000;s=S.sample();check(not s.discontinuity and not s.hasPoseInterval and s.poseLinearZ==0,'reset prevents cross-gap derivative')
+clock=clock+0.01;s=S.sample();check(s.discontinuity and not s.hasPoseInterval,'too-short pose interval detected')
+S.resetPose();clock=clock+0.05;S.sample();clock=clock+0.05;pos.z=5000.1;s=S.sample();check(s.hasPoseInterval and not s.discontinuity and near(s.poseLinearZ,2,.001),'new derivative reference established')
 print('PASS: '..n..' control, mission and sensor assertions; 1000-tick synthetic dynamics.')

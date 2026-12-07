@@ -31,10 +31,13 @@ return {
  -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
- sensorTimeout=0.6,goalTimeout=0.8,healthInterval=0.5,healthTimeout=3,
+ sensorTimeout=0.6,sensorRecoveryStable=3,sensorRecoveryTimeout=10,goalTimeout=0.8,healthInterval=0.5,healthTimeout=3,
  pressureReference=1,pressureMin=0.25,
  burnerPrefix='^ship_hot_air_burner_',burnerCount=42,gasMax=500,
  gasInterval=0.75,gasRise=150,gasFall=350,gasKp=550,gasDeadband=0.035,
+ -- Independent longitudinal trim: middle lever arm is an uncalibrated ratio of end lever arm.
+ -- Set false to restore the v1.5.1 allocator and identical middle-zone commands.
+ gasIndependentZones=true,gasMidLever=1/3,gasMidShare=0.30,gasMidTrimMax=250,gasMidLagMax=80,
  gasPitchGain=4,gasPitchMax=850,gasPitchSlew=20,gasPitchRelease=45,gasPitchMainFF=250,gasPitchLagMax=120,gasPressureMin=0.35,
  gasReservePerEnd=200,gasReserveMaxCollective=54,gasReserveReentryCollective=53.5,gasReserveMaxAltitudeError=0.5,gasReserveMaxSink=0.12,
  precisionMax=24,precisionFall=70,precisionRise=30,rateBlend=0.65,pressureInterval=1,
@@ -56,8 +59,4 @@ return {
   S3={'aft_port_2','aft_port_3'},S4={'aft_starboard_0','aft_starboard_1'}},
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,
  bearingMaxAge=4,
- telemetryInterval=0.2,telemetryHardwareInterval=1,telemetryMaxBytes=2000000,telemetryReserve=64000,
- telemetryDirectory="domination_logs", telemetryLowSpace=3000000,
- telemetryCompactSpace=2000000,telemetryCriticalSpace=256000,telemetryCompactInterval=1,
- telemetryCriticalInterval=5,telemetryEventReserve=32000,
 }

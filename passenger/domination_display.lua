@@ -1,4 +1,4 @@
--- WeCruise Passenger Information System 0.3.5. Read-only Rednet telemetry.
+-- WeCruise Passenger Information System 0.3.6. Read-only Rednet telemetry.
 -- Display-focused revision: cleaner branding, destination-first layout and rotating journey slides.
 local B=require('domination_bus')
 local Pages=require('domination_display_pages')
@@ -118,6 +118,9 @@ local function tokens(s)
  s=tostring(s or '')
  s=s:gsub('A\204\138','Å'):gsub('a\204\138','å'):gsub('A\204\136','Ä'):gsub('a\204\136','ä'):gsub('O\204\136','Ö'):gsub('o\204\136','ö')
  s=s:gsub('Å','\1'):gsub('å','\1'):gsub('Ä','\2'):gsub('ä','\2'):gsub('Ö','\3'):gsub('ö','\3')
+ -- CraftOS keyboard/clipboard text may already be encoded as single-byte Latin-1.
+ -- Decode UTF-8 first, then handle the native bytes without uppercasing them.
+ s=s:gsub('[\197\229]','\1'):gsub('[\196\228]','\2'):gsub('[\214\246]','\3')
  return s:upper():gsub('\1','a'):gsub('\2','b'):gsub('\3','c'):gsub('[^A-Z0-9abc ,.:/%%+?%-]','?')
 end
 local function number(n,decimals)
@@ -157,16 +160,16 @@ local function bitmap(s)
  end
  return rows,#rows[1],height
 end
-local function compactBitmap(s)
- local height=s:find('[abc]') and 9 or 5
+local function compactBitmap(s,uniform)
+ local height=uniform and 8 or (s:find('[abc]') and 8 or 5)
  local rows={};for y=1,height do rows[y]='' end
  for i=1,#s do
   local ch=s:sub(i,i);local f=compact[base[ch] or ch] or compact['?']
   for y=1,height do
    local r=y-(height-5);local n=0
    if r>0 then n=tonumber(f:sub(r,r))
-   elseif ch=='a' then n=({2,5,2,0})[y]
-   elseif ch=='b' or ch=='c' then n=({0,5,0,0})[y] end
+   elseif ch=='a' then n=({2,5,2})[y]
+   elseif ch=='b' or ch=='c' then n=({5,0,0})[y] end
    local b='';for j=2,0,-1 do b=b..(math.floor(n/2^j)%2==1 and '1' or '0') end
    rows[y]=rows[y]..(i>1 and '0' or '')..b
   end
@@ -175,14 +178,14 @@ local function compactBitmap(s)
 end
 -- All text is centred INSIDE its own bounding box, with one physical pixel
 -- minimum padding at every edge. No independently scaled text can collide.
-local function big(x,y,w,h,s,fg,bg,maxScale,small)
+local function big(x,y,w,h,s,fg,bg,maxScale,small,uniform)
  if w<1 or h<1 then return false end
  s=tokens(s);if #s==0 then return true end
  local rows,pw,ph=bitmap(s)
  local pxW,pxH=w*2,h*3
  local scale=math.min(maxScale or 5,math.floor((pxW-2)/pw),math.floor((pxH-1)/ph))
  if small or scale<1 then
-  rows,pw,ph=compactBitmap(s)
+  rows,pw,ph=compactBitmap(s,uniform)
   scale=math.min(maxScale or 5,math.floor((pxW-2)/pw),math.floor((pxH-1)/ph))
  end
  if scale<1 then
@@ -208,15 +211,26 @@ local function big(x,y,w,h,s,fg,bg,maxScale,small)
  end
  return true
 end
+local function nativeText(x,y,w,h,s,fg,bg)
+ if w<1 or h<1 then return false end
+ local t=tokens(s):gsub('a',string.char(197)):gsub('b',string.char(196)):gsub('c',string.char(214))
+ if #t>w then return false end
+ B.write(screen,x+math.floor((w-#t)/2),y+math.floor((h-1)/2),t,fg,bg)
+ return true
+end
+local function uniformText(x,y,w,h,s,fg,bg,useBitmap)
+ if useBitmap then return big(x,y,w,h,s,fg,bg,1,true,true) end
+ return nativeText(x,y,w,h,s,fg,bg)
+end
 local function logo(x,y,maxW,maxH)
  local l;for _,v in ipairs(LOGOS)do if v.w<=maxW and v.h<=maxH then l=v end end
  if not l then return 0 end
  for i,r in ipairs(l.rows)do screen.setCursorPos(x,y+i-1);screen.blit(r[1],r[2],r[3])end
  return l.w
 end
-local names={WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='STIGER',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
+local names={WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='STIGER',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',SENSOR_RECOVERY='STABILISERAR',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
 local function phaseColor(p)
- if p=='FAULT' or p=='ESTOP' then return C.red elseif p=='WAIT_CLEARANCE' or p=='HOLD' or p=='REALIGN' or p=='OFFLINE' then return C.amber elseif p=='STANDBY' then return C.muted else return C.green end
+ if p=='FAULT' or p=='ESTOP' then return C.red elseif p=='SENSOR_RECOVERY' or p=='WAIT_CLEARANCE' or p=='HOLD' or p=='REALIGN' or p=='OFFLINE' then return C.amber elseif p=='STANDBY' then return C.muted else return C.green end
 end
 local function heading(n)
  if not finite(n) then return nil end
@@ -415,32 +429,98 @@ local function motorSlide(x,y,w,h,s)
   end
  end
 end
+-- A top-down schematic, matching the motor view: bow above stern. Each
+-- section has its own measured fill, never an inferred or commanded volume.
 local function balloonSlide(x,y,w,h,s)
  rect(x,y,w,h,C.panel)
- local total=s.gasVolume
- local title='BALLONGER / '..grouped(total,0)..' M3'
- big(x+1,y,w-2,math.min(3,h),title,C.white,C.panel,1,true)
- if h<7 then return end
- local zones=s.gasZones or {};local names={{'FORE','FÖR',5147},{'MID_A','MITT A',1603},{'MID_B','MITT B',1603},{'AFT','AKTER',5147}}
- local cols=w>=38 and 2 or 1;local rows=math.ceil(4/cols);local top=y+3
- local cellH=math.floor((h-3)/rows);local cellW=math.floor((w-2)/cols)
- if cellH<2 then
-  big(x+1,top,w-2,h-3,finite(total) and number(total/13500*100,0)..'%' or '--',C.accent,C.panel,2);return
- end
+ local zones=type(s.gasZones)=='table' and s.gasZones or {}
+ local names={{'FORE','FÖR',5147},{'MID_A','MITT A',1603},{'MID_B','MITT B',1603},{'AFT','AKTER',5147}}
+ local title='BALLONGER / '..grouped(s.gasVolume,0)..' M3'
+ local th=h>=15 and 3 or 1
+ if not big(x+1,y,w-2,th,title,C.white,C.panel,1,true) then nativeText(x,y,w,th,'BALLONGER',C.white,C.panel) end
+ local bodyH=h-th
+ if bodyH<4 then return end
+ local step=math.floor(bodyH/4)
+ local schematic=w>=42 and step>=2
+ local left=schematic and math.floor(w*.32) or math.floor(w*.48)
+ local right=schematic and math.floor(w*.28) or w-left-2
+ local cx=x+left;local cw=w-left-right-2
+ local rx=x+w-right-1
+ local uniform=step>=4 and (left-1)*2>=25
+ local pctScale=step>=4 and right*2>=32 and 2 or 1
+ local pctBitmap=step*3>=6 and right*2>=17
  for i,item in ipairs(names) do
-  local z=zones[item[1]] or {};local cap=finite(z.capacity) and z.capacity>0 and z.capacity or item[3]
-  local xx=x+1+((i-1)%cols)*cellW;local yy=top+math.floor((i-1)/cols)*cellH
-  local label=item[2]..' '..(finite(z.volume) and number(100*z.volume/cap,0)..'%' or '--')
-  big(xx,yy,cellW-1,math.min(2,cellH-1),label,C.muted,C.panel,1,true)
-  local bw=math.max(1,cellW-3);rect(xx+1,yy+math.min(2,cellH-1),bw,1,C.head)
-  if finite(z.volume) then rect(xx+1,yy+math.min(2,cellH-1),math.floor(bw*clamp(z.volume/cap,0,1)+.5),1,C.accent) end
-  if cellH>=5 then big(xx,yy+3,cellW-1,cellH-3,grouped(z.volume,0)..' / '..grouped(cap,0),C.white,C.panel,1,true) end
+  local z=type(zones[item[1]])=='table' and zones[item[1]] or {}
+  local cap=finite(z.capacity) and z.capacity>0 and z.capacity or item[3]
+  local valid=finite(z.volume) and z.volume>=0
+  local fill=valid and clamp(z.volume/cap,0,1) or nil
+  local pct=fill and number(fill*100,0)..'%' or '--'
+  local yy=y+th+(i-1)*step;local hh=i==4 and bodyH-3*step or step
+  -- Thin gutter between zones; bow and stern taper at the ends.
+  local band=math.max(1,hh-1)
+  if schematic then
+   -- Use the same bow-to-stern orientation as the motor diagram. The
+   -- external chambers are wider, with tapered ends of the silhouette.
+   local taper=(i==1 or i==4) and 1 or 3
+   for row=0,band-1 do
+    local endTaper=((i==1 and row==0) or (i==4 and row==band-1)) and 2 or 0
+    local bx=cx+taper+endTaper;local bw=math.max(1,cw-2*(taper+endTaper))
+    rect(bx,yy+row,bw,1,C.head)
+    if fill then rect(bx,yy+row,math.floor(bw*fill+.5),1,C.accent) end
+   end
+  end
+  local labelW=left-1
+  if step>=2 and labelW>=13 then
+   local labelH=uniform and 3 or 1
+   uniformText(x+1,yy,labelW,labelH,item[2],C.muted,C.panel,uniform)
+   nativeText(x+1,yy+labelH,labelW,hh-labelH,grouped(z.volume,0)..'/'..grouped(cap,0),C.white,C.panel)
+  else
+   uniformText(x+1,yy,labelW,hh,item[2],C.muted,C.panel,false)
+  end
+  if pctBitmap then big(rx,yy,right,hh,pct,C.white,C.panel,pctScale,true)
+  else nativeText(rx,yy,right,hh,pct,C.white,C.panel) end
+ end
+end
+local function coordinateSlide(x,y,w,h,s)
+ rect(x,y,w,h,C.panel)
+ local titleH=h>=9 and 3 or 1
+ big(x,y,w,titleH,'KOORDINATER',C.muted,C.panel,1,true)
+ local vals={grouped(s.x,1),grouped(s.z,1)}
+ local side=w>=44 and h-titleH>=4
+ local bw=side and math.floor((w-3)/2) or w-2
+ local bh=side and h-titleH or math.floor((h-titleH)/2)
+ if bh<1 then return end
+ if side then rect(x+1+bw,y+titleH,1,bh,C.navy) end
+ -- Equal scale for both coordinates, including world-border values.
+ local labelH=bh>=6 and 2 or 1
+ local valueH=bh-labelH
+ if valueH<1 then
+  for i,v in ipairs(vals) do nativeText(x+1,y+titleH+i-1,w-2,1,({'X ','Z '})[i]..v,C.white,C.panel) end
+  return
+ end
+ local function fit(renderer)
+  local scale=3
+  for _,v in ipairs(vals) do local _,pw,ph=renderer(tokens(v));scale=math.min(scale,math.floor((bw*2-2)/pw),math.floor((valueH*3-1)/ph)) end
+  return scale
+ end
+ local scale=fit(bitmap);local compactValues=scale<1
+ if compactValues then scale=fit(compactBitmap) end
+ for i,v in ipairs(vals) do
+  local xx=side and x+1+(i-1)*(bw+1) or x+1
+  local yy=side and y+titleH or y+titleH+(i-1)*bh
+  if not uniformText(xx,yy,bw,labelH,({'X / ÖST-VÄST','Z / NORD-SYD'})[i],C.muted,C.panel,false) then
+   nativeText(xx,yy,bw,labelH,({'X','Z'})[i],C.muted,C.panel)
+  end
+  if scale>=1 then big(xx,yy+labelH,bw,valueH,v,C.white,C.panel,scale,compactValues)
+  elseif not nativeText(xx,yy+labelH,bw,valueH,v,C.white,C.panel) then
+   nativeText(xx,yy+labelH,bw,valueH,v:gsub(' ',''),C.white,C.panel)
+  end
  end
 end
 local function hit(b,x,y)return b.x and x>=b.x and x<b.x+b.w and y>=b.y and y<b.y+b.h end
-local function button(x,y,w,h,label,action)
+local function button(x,y,w,h,label,action,useBitmap)
  if w<1 or h<1 then return end
- rect(x,y,w,h,C.panel);big(x,y,w,h,label,C.white,C.panel,1,true)
+ rect(x,y,w,h,C.panel);uniformText(x,y,w,h,label,C.white,C.panel,useBitmap)
  buttons[#buttons+1]={x=x,y=y,w=w,h=h,action=action}
 end
 local function menu(x,y,w,h)
@@ -449,9 +529,15 @@ local function menu(x,y,w,h)
  local maxPage=math.ceil(#Pages.manual/count);menuIndex=clamp(menuIndex,1,maxPage)
  big(x,y,w,2,'VÄLJ VISNING '..menuIndex..'/'..maxPage,C.accent,C.navy,1,true)
  local cw=math.floor((w-(cols-1))/cols)
+ -- Select ONE font for the whole grid, not a different font per button.
+ local useBitmap=(rowH-1)*3>=9
+ for _,id in ipairs(Pages.manual) do
+  local _,pw=compactBitmap(tokens(Pages.labels[id]),true)
+  if pw>cw*2-2 then useBitmap=false end
+ end
  for i=1,count do
   local id=Pages.manual[(menuIndex-1)*count+i];if id then
-   button(x+((i-1)%cols)*(cw+1),y+2+math.floor((i-1)/cols)*rowH,cw,rowH-1,Pages.labels[id],id)
+   button(x+((i-1)%cols)*(cw+1),y+2+math.floor((i-1)/cols)*rowH,cw,rowH-1,Pages.labels[id],id,useBitmap)
   end
  end
  if maxPage>1 then
@@ -466,12 +552,13 @@ local function draw()
  local fresh=seen and os.clock()-seen<3 and status~=nil
  local s=fresh and status or {phase='OFFLINE'}
  local d=type(s.destination)=='table' and s.destination or nil
- local phase=s.recovering and 'STABILISERAR' or names[s.phase] or 'OKÄND STATUS'
+ local phase=names[s.phase] or 'OKÄND STATUS'
  local progress=s.phase=='ARRIVED' and 1 or (d and finite(s.progress) and clamp(s.progress,0,1) or 0)
  local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'DESTINATION' or (fresh and 'INVÄNTAR MÅL' or 'ANSLUTNING SAKNAS'))
  if d and s.departurePending then dest='NÄSTA: '..dest end
  local arrival=heading(s.arrivalHeading)
- if s.departurePending and s.phase~='FAULT' then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
+ if s.departurePending and s.phase~='FAULT' and not s.recovering then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
+ if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION' end
  local statusText=phase
  if Pages.progress(s) then statusText=phase..' / '..math.floor(progress*100+0.5)..'%' end
  if H<15 or W<20 then
@@ -480,6 +567,8 @@ local function draw()
   B.write(screen,logoHit.w+1,1,' WeCruise',C.white,C.navy)
   if mode=='menu' and H>=7 then menu(1,2,W,H-1)
   elseif mode=='menu' then big(1,2,W,H-1,'STÖRRE SKÄRM KRÄVS',C.amber,C.navy,1,true)
+  elseif mode=='manual' and manualPage=='coordinates' then coordinateSlide(1,2,W,H-1,s)
+  elseif mode=='manual' and manualPage=='balloon' then balloonSlide(1,2,W,H-1,s)
   elseif mode=='manual' then
    local val=({x=grouped(s.x,1),z=grouped(s.z,1),altitude=number(s.y,1),clearance=number(s.groundClearance,1),speed=number(s.speed,2),heading=heading(s.heading) or '--',distance=grouped(s.distanceRemaining,0),eta=eta(s.etaSeconds),elapsed=eta(s.elapsed),balloon=grouped(s.gasVolume,0),motors=rpm((s.motors or {}).M1)})[manualPage]
    metricSlide(1,2,W,H-1,Pages.labels[manualPage],val or '--',nil)
@@ -518,13 +607,13 @@ local function draw()
   clearance={'MARKFRIGÅNG',number(s.groundClearance,1),d and finite(d.clearance) and ('ANKOMSTMÅL '..number(d.clearance,1)) or 'BLOCK ÖVER MARK'},
   eta={'TID TILL MÅL',eta(s.etaSeconds),'UPPSKATTAD FÄRDTID'},
   elapsed={'FÄRDTID',eta(s.elapsed),s.phase=='ARRIVED' and 'GENOMFÖRD RESA' or 'SEDAN AVGÅNG'},
-  x={'KOORDINAT X',grouped(s.x,1),'ÖST/VÄST-LED'},z={'KOORDINAT Z',grouped(s.z,1),'NORD/SYD-LED'},
   heading={'AKTUELL KURS',heading(s.heading) or '--',arrival and ('SLUTKURS '..arrival) or nil},
   climb={'STIGNING KVAR',finite(targetY) and finite(s.y) and number(math.max(0,targetY-s.y),1) or '--','BLOCK TILL KRYSSHÖJD'},
   arrival={'ANKOMST','FRAMME','TACK FÖR ATT NI RESER MED OSS'},
   overview={'FLYGSTATUS',phase,s.departurePending and 'AVGÅNG EJ GODKÄND' or nil},
  }
  if id=='balloon' then balloonSlide(2,slideY,W-2,slideH,s)
+ elseif id=='coordinates' then coordinateSlide(2,slideY,W-2,slideH,s)
  elseif id=='motors' then motorSlide(2,slideY,W-2,slideH,s)
  else local p=slides[id] or slides.overview;metricSlide(2,slideY,W-2,slideH,p[1],p[2],p[3]) end
  screen.setVisible(true)

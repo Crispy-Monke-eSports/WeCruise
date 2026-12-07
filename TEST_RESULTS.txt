@@ -1,40 +1,21 @@
-WeCruise FCS v1.5.1 Computer UI – local test package, software verification
-Base: v1.5.0 final ZIP, PR #2 commit 07ee54c3f8cfd18ae6b74af5beeb2ccabd856cba.
-PASS: 31 Lua files compile (texlua loadfile).
-PASS: 65 control, mission and sensor assertions; 1000-tick synthetic dynamics.
-PASS: 56 Core integration assertions (mock scheduler/peripherals).
-PASS: 56 Core integration assertions (mock scheduler/peripherals, yielding writes).
-PASS: 130 zone allocation and logging assertions.
+WeCruise FCS v1.6.0 – Blackbox Recovery (local test build)
+Base: v1.5.3 Audio Switch Test + mixed wired/wireless modem patch.
+PASS: 37 Lua files compile (texlua loadfile).
+PASS: 69 control, mission and sensor assertions; 1000-tick synthetic dynamics.
+PASS: 133 Core integration assertions (mock scheduler/peripherals).
+PASS: 133 Core integration assertions (mock scheduler/peripherals, yielding writes).
+PASS: 111 zone allocation assertions.
+PASS: 24 blackbox validation, durability and re-acquisition assertions.
 PASS: 36 v1.4.0 vertical/arrival/trim/envelope assertions.
-PASS: 51 v1.5.0 clearance, announcement and audio checks; 134 mock buffers.
-PASS: 139 v1.5.1 departure gate, phase policy, dashboard and input assertions.
-Total: 533 assertions across seven test runs, plus syntax checks.
+PASS: 64 v1.5.0 clearance, announcement and audio checks; 134 mock buffers.
+PASS: 185 v1.5.1 departure gate / phase policy / dashboard / input assertions.
+PASS: 11505 independent-zone allocation, saturation, reserve, feedback and slew assertions.
+PASS: 64 passenger display encoding, phase, coordinates, zone and menu assertions.
+PASS: 18 audio listener/speaker switch assertions.
+PASS: 42 burner assignments and 7 motor IDs match real-world survey.
+Total: 12342 counted assertions across eleven runs, plus 49 hardware-map checks.
 
-New checks: heading/position retained during climb, full altitude and continuous
-settle gate, radar and vertical-speed interruption, phase-appropriate slides,
-arrival progress suppression and frozen trip duration, manual menu/touch,
-rendering on five simulated monitor sizes for each interface, live keyboard
-entry and touch confirmation for bridge, stale plan ID rejection, immediate hold.
-Computer UI revision: Bridge uses the native 51x19 Advanced Computer
-terminal without external monitor discovery. Left clicks open, save, confirm,
-cancel and navigate; right clicks and monitor touches are ignored. Keyboard
-input edits fields, Enter advances fields; keyboard shortcuts and confirmation
-words are ignored outside fields. Incomplete forms cancel by click, defaults
-and edited coordinates tested; stale clearance rejected. Terminal resize
-redraw tested. A non-advanced computer gives an explicit startup error.
-Mock screens validate write bounds and blit lengths; they do not prove real-world
-legibility, animation timing, or physical monitor touch or computer mouse behavior in Minecraft.
+New actual Core integration tests recreate the Core module state and reset the mock clock, retaining only the mock filesystem and peripherals. Coverage: no writes in an unchanged phase, pending plan survives restart without authorization, explicit mute persists, cleared cruise resumes after fresh pose/radar/health, earlier announcement history skipped, ARRIVED preserved when still in place, displaced ARRIVED reacquires original target via climb, second reboot mid-return remains silent, restored arrival completed without extra events, HOLD survives reboot, failed checkpoint transaction inhibits departure and cannot restore stale clearance. Both direct and yielding peripheral variants passed.
+Additional unit tests reject malformed/unauthorized checkpoints, simulate disk write failure and interrupted replacement, and confirm heading-only displacement forces climb. Audio listener tests confirm silent overlay stops active and trailing speaker buffers, cancels playback, consumes muted events without replay, and permits subsequent new flights. Passenger display suppresses percentage during position recovery. Mixed modem file matches the supplied tested patch byte-for-byte.
 
-Audio files and Lua modules byte-identical to v1.5.0. Motor control, PID,
-configuration, balloons, vertical profile, radar, sensors and engine unchanged.
-The changed departure procedure itself changes the actual flight profile.
-The stricter altitude gate and the new UI have not been tested in Minecraft.
-No GitHub changes or PR created for v1.5.1.
-
-Real-world survey adaptation:
-PASS: all seven existing test invocations rerun, 533 assertions.
-PASS: real_world_survey.lua: 42 burner assignments and 7 motor IDs,
-zone counts and capacity match the new ship report. MID_A/MID_B labels
-swapped; no changes to the common middle-zone allocation.
-Physical polarity, lift reserve and flight dynamics remain unverified
-on the new ship. No changes to GitHub.
+Continuous disk telemetry removed from runtime; old logs untouched. The blackbox is a replaceable serialized data checkpoint, not a recorder of full flight time series. Only meaningful state changes write to disk. A failed storage transaction locks out new departure; if all disk writes and quarantine operations fail, a stale file can remain and requires manual review before restart. No obstacle or docking interlock. Arrival clearance is recomputed from fresh terrain radar. No physical Minecraft flight, storage power-loss, or actual UI test has been performed for this version. All PID, engine, balloon, sensor and radar modules are unchanged. No GitHub writes.

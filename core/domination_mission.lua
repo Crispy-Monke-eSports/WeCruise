@@ -45,13 +45,13 @@ end
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
- m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
+ m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
  m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.phase,m.message='DEPART','Climb before translation';return true
 end
 function M.hold(m,s,reason)
- m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
 end
@@ -168,9 +168,33 @@ local function navigate(m,s,gas)
  if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED','Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
  return g
 end
+-- Reacquire an already authorized route with a fresh pose and radar.
+-- Never restore stale descent permission or rotate during a renewed climb.
+function M.resume(m,s)
+ if not m.dest then return end
+ local prior=m.phase
+ if m.savedElapsed then
+  m.started=s.time-m.savedElapsed
+  if m.savedArrived then m.arrivedAt=s.time end
+  m.savedElapsed=nil
+ end
+ m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
+ m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil
+ local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
+ local landing=prior=='ARRIVED' or prior=='DESCEND' or prior=='ALIGN'
+ if prior=='ARRIVED' or m.savedArrived then m.savedArrived=true;m.returning=true end
+ local near=dist<=(m.returning and 0.35 or 1)
+ local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance
+ if landing and near and headingOK then
+  m.phase='ALIGN';m.message='Revalidating saved arrival position'
+ else
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y))
+  m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
+ end
+end
 function M.step(m,s,gas)
  local g=navigate(m,s,gas)
- if m.dest and m.flightId then
+ if m.dest and m.flightId and not m.returning and not m.savedArrived then
   -- Announce departure only once the authorized departure procedure can run.
   if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then announce(m,'departure') end
   local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
@@ -178,6 +202,7 @@ function M.step(m,s,gas)
   if m.phase=='DESCEND' then announce(m,'descent') end
   if m.phase=='ARRIVED' then announce(m,'arrival') end
  end
+ if m.returning and m.phase=='ARRIVED' then m.returning=nil end
  return g
 end
 function M.status(m,s,radar)

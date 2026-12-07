@@ -53,6 +53,26 @@ A.sync(a,plan);check(A.pop(a).name=='before_departure','new ledger after cancell
 local b=A.new();A.sync(b,{flightId='b',phase='CRUISE',announcements={'before_departure','departure'}});check(not A.pop(b),'audio restart in cruise does not replay old calls')
 A.sync(b,{flightId='b',phase='CRUISE',announcements={'before_departure','departure','before_arrival'}});check(A.pop(b).name=='before_arrival','new live event after restart')
 local c=A.new();A.sync(c,plan);check(A.pop(c).name=='before_departure','audio boots with pending plan')
+-- Audio gate: no replay after mute, even when the audio computer missed muted packets.
+local a=A.new()
+local function snap(enabled,revision,events,skip,flight,pending)
+ return {flightId=flight or 'mute-flight',phase=pending and 'WAIT_CLEARANCE' or 'CRUISE',departurePending=pending,announcements=events,announcementsEnabled=enabled,audioRevision=revision,audioSkipFlightId=flight or 'mute-flight',audioSkipEvents=skip}
+end
+A.sync(a,{announcements={},announcementsEnabled=true,audioRevision=0})
+A.sync(a,snap(true,0,{'before_departure'}));local active=A.pop(a);check(A.current(a,active),'active announcement before mute')
+A.sync(a,snap(true,0,{'before_departure','departure'}));check(#a.queue==1,'second announcement queued')
+check(A.sync(a,snap(false,1,{'before_departure','departure'})),'mute transition signaled')
+check(not A.current(a,active) and not A.pop(a),'mute cancels active and clears queue')
+A.sync(a,snap(false,1,{'before_departure','departure','before_arrival'}));check(not A.pop(a),'events while muted skipped')
+A.sync(a,snap(true,0,{'before_departure','departure'}));check(not a.enabled and not A.pop(a),'old revision cannot unmute')
+A.sync(a,snap(true,2,{'before_departure','departure','before_arrival'},{'before_departure','departure','before_arrival'}));check(not A.pop(a) and not A.current(a,active),'unmute does not revive cancelled audio')
+A.sync(a,snap(true,2,{'before_departure','departure','before_arrival','descent'},{'before_departure','departure','before_arrival'}));check(A.pop(a).name=='descent','new event plays after unmute')
+local missed=A.new();A.sync(missed,{announcements={},announcementsEnabled=true,audioRevision=0});A.sync(missed,snap(true,0,{'before_departure'}));local old=A.pop(missed)
+check(A.sync(missed,snap(true,2,{'before_departure','departure','before_arrival','descent'},{'before_departure','departure','before_arrival'})),'missed toggle detected by revision')
+check(not A.current(missed,old) and A.pop(missed).name=='descent' and not A.pop(missed),'missed muted snapshots do not replay history')
+local reboot=A.new();A.sync(reboot,snap(false,3,{'before_departure'},nil,'new-flight',true));check(not A.pop(reboot),'audio reboot while muted does not play pending plan')
+A.sync(reboot,snap(true,4,{'before_departure'},{'before_departure'},'new-flight',true));check(not A.pop(reboot),'enable while pending does not replay')
+A.sync(reboot,snap(true,4,{'before_departure'},nil,'later-flight',true));check(A.pop(reboot).name=='before_departure','later route plays normally')
 -- Mock DFPWM decoder emits constant PCM samples, allowing exact envelope assertions.
 package.preload['cc.audio.dfpwm']=function() return {make_decoder=function() return function(raw)local out={};for i=1,#raw*8 do out[i]=raw:byte(1) end;return out end end} end
 local music=string.rep(string.char(100),3100);local voice=string.rep(string.char(80),6000)

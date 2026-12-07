@@ -14,14 +14,14 @@ Sätt `mainMax=64`, använd originalets motorgräns `liftMax=64`, och låt skepp
 
 - Släpp försiktigt upp en låg lutning i fri luft. Kontrollera att låga hörn får mer lyft än höga. Testa båda riktningarna i pitch och roll samt en kombination. Om lutningen växer snabbt: stoppa försöket och kontrollera tecken, axlar och motorplacering.
 - Testa yaw i standby. Håll kaptenens länk frånkopplad kort för att kontrollera att Core fortsätter reglera. Yaw får inte skapa okontrollerad translation; differentiell dragkraft kan ändå ge nettokrafter om motorerna inte är likvärdiga.
-- Om regleringen oscillerar trots rätt riktningar: sänk P och/eller I i små steg, mät D-responsen och verifiera att vinkelhastigheternas `angularSource` överensstämmer med verklig rörelse. Reglera bara en parameter åt gången. Använd loggen; hög D kan också ge oscillation vid propellerfördröjning.
-- Kontrollera loggad `dt`. Sätt nativeAngular/nativeLinear till `pose` om direktmätningen inte är konsistent. Sätt dem till 1 eller 20 först efter mätning av en känd rotations-/translationshastighet. Auto-läget kontrollerar endast två vanligt förekommande skalor, inte alla tänkbara modversioner eller koordinatsystem.
+- Om regleringen oscillerar trots rätt riktningar: sänk P och/eller I i små steg, mät D-responsen och verifiera att vinkelhastigheternas `angularSource` överensstämmer med verklig rörelse. Reglera bara en parameter åt gången. Använd livevärden och manuella mätningar; hög D kan också ge oscillation vid propellerfördröjning.
+- Kontrollera faktisk reglerfrekvens och mät `dt` vid behov. Sätt nativeAngular/nativeLinear till `pose` om direktmätningen inte är konsistent. Sätt dem till 1 eller 20 först efter mätning av en känd rotations-/translationshastighet. Auto-läget kontrollerar endast två vanligt förekommande skalor, inte alla tänkbara modversioner eller koordinatsystem.
 
 ## 3. Kalibrera höjd
 
 Med låg huvudmotorkapacitet, testa en kort vertikal förflyttning med fri markfrigång. Kontrollera att S-kollektivet ökar vid för låg stigfart och minskar vid för hög stigfart. Kontrollera att gasen följer höjdregleringen och att faktisk fyllnadsgrad för varje ballong stiger/sjunker enligt önskemål. Bekräfta att brännare med samma ballong inte tolkas som separata volymer. Anpassa `gasKp`, `gasRise`, `gasFall`, `verticalKp`, `verticalKi` och `liftNeutral` utifrån uppmätt respons. Börja med små ändringar; alltför snabb gasreglering kan jaga den långsamma ballongresponsen.
 
-Bromsa kontrollerat före höjdgräns. `cruiseY=226`, `guardY=295` och `ceilingBrake=5` är valda utifrån tidigare tryckmätning och en vald framförhållning, inte säkerhetsgränser baserade på skrovets storlek. Sänk `cruiseY` om trycket blir för lågt, skrovet når världens gräns eller ballongerna mättas. Full gasvolym uppnås med zonberoende börvärden; 500 på alla 42 brännare behövs inte. Höjd och attityd prioriteras. Ingen isolerad ballongtest krävs.
+Bromsa kontrollerat före höjdgräns. `cruiseY=226`, `guardY=295` och `ceilingBrake=5` är valda utifrån tidigare tryckmätning och en vald framförhållning, inte säkerhetsgränser baserade på skrovets storlek. Sänk `cruiseY` om trycket blir för lågt, skrovet når världens gräns eller ballongerna mättas. Full gasvolym uppnås med zonberoende börvärden; 500 på alla 42 brännare behövs inte. Höjd och attityd prioriteras. För den nya individuella trimmen behövs fysisk verifiering enligt tillägget.
 
 ## 4. Kalibrera framdrift stegvis
 
@@ -37,7 +37,7 @@ Vid kursändring: REALIGN har max 80 RPM differential (alltid begränsat av main
 
 **Feedforward:** `pitchMain`, `rollMain`, `pitchSide`, `rollSide` är korrigeringar i mixerns kraftenheter vid full signerad framåt/sidobegäran, normaliserade till configens max. I v1.4.0 är `pitchMain=1.5` som försiktig skattning från föregående flyglogg, övriga pitch/roll-koefficienter är noll. Detta är inte en uppmätt kraftmodell. Sätt `pitchMain=0` om kompensationen verkar ha fel tecken eller orsakar översvängning. Mät under stabil, rak kryssning vid flera RPM-nivåer och jämför `pTrim`/`rTrim` med stillastående vid samma tryck och gas. Skillnaden i trim kan ge en första skattning av kompensationen vid mätt pådrag. Vid 128/256 RPM och en uppmätt trimskillnad på +3 motsvarar en linjär uppskattning +6 vid full fart. Använd en försiktig andel av skattningen och upprepa provet. Återstart vid säkrad parkering nollställer trim; inga otestade koefficienter skrivs automatiskt. Ställ inte in en feedforward som gör att S-motorn går i mättnad innan rörelsen ens börjat.
 
-**Kontroll av v1.4.0:** kontrollera först att tryckvärdet visas i Core och `pressureAge` normalt är under 3 s. Vid acceleration följ `throttleStage`, `episodeRPM`, `learningEvents` och `mainFF`; en sammanhängande störning får bara registrera en ny inlärning, inte en rad minskningar medan motorerna bromsas. Observera `gasReserveCut` och de uppmätta zonvolymerna; om skeppet inte kan hålla höjden när reserven används, sätt `gasReservePerEnd=0` tills vertikalmarginalen är kalibrerad. MID_A och MID_B fortsätter få samma börvärden. Ingen isolerad ballongtest behövs.
+**Kontroll av v1.4.0:** kontrollera först att tryckvärdet visas i Core och `pressureAge` normalt är under 3 s. Vid acceleration följ `throttleStage`, `episodeRPM`, `learningEvents` och `mainFF`; en sammanhängande störning får bara registrera en ny inlärning, inte en rad minskningar medan motorerna bromsas. Observera `gasReserveCut` och de uppmätta zonvolymerna; om skeppet inte kan hålla höjden när reserven används, sätt `gasReservePerEnd=0` tills vertikalmarginalen är kalibrerad. I v1.5.1 får MID_A och MID_B samma börvärden; se tillägget för v1.5.2 nedan.
 
 **Vertikal flygning:** `climbMax=1.4`, `descentMax=1.5` block/s, `verticalAccel=0.22`, `climbBrake=0.12`, `descentBrake=0.10`, `descentCushion=5`. Kontrollera uppmätt vy, markfrigång och bromssträcka vid högre fart. Sänk climbMax/descentMax till 0.6/0.9 om gasregleringen inte hinner med. Sänk bromsaccelerationsparametrarna för tidigare inbromsning. Särskilt viktigt vid 1 blocks frigång. Ange exempelvis `north` på Bridge och kontrollera att ALIGN väntar tills kurs och position är stabila innan DESCEND. Om kursen förloras måste ALIGN återkomma och sjunkbörvärdet bli noll eller positivt. Ingen samtidig ankomstnedstigning och inflygning över okänd terräng.
 
@@ -49,7 +49,7 @@ Vid kursändring: REALIGN har max 80 RPM differential (alltid begränsat av main
 
 Föreslagna mål, inte garanterad precision: rak kryssning pitch/roll inom ±0,5°, yaw inom ±1°, inga kontinuerliga oscillationer, aldrig overstress, höjd inom ±0,5 block vid höjdhållning, 42/42 brännare tillgängliga och högsta balanserade gasvolym när höjden medger det. 256 RPM är önskat för M1/M2 när yaw och attitydreserv tillåter. Testa H/HOLD, förlust av radar under ankomst, förlust av brygglänk, och kontrollerad hantering av simulerat periferi-/sensorfel medan skeppet är säkrat. Aktiv stabilisering kräver fungerande Core, sensorer och motorer; koppla inte bort kritiska gyrodelar under fri flygning.
 
-Efter provflygning, exportera hela aktuella `domination_logs/session_NNNN/` inklusive samtliga segment och gärna `domination_preflight.txt`. Där finns mätningar för vidare trimning av faktiska skeppet. Ett helt fysikbaserat kraft-/momentallokeringssystem med mätta hävarmar, kraftkurvor och tröghet kräver dessa fysiska data; det är inte möjligt att dimensionera exakt från det ursprungliga ZIP-arkivet ensamt.
+Efter provflygning, skicka `blackbox.txt`, relevanta skärmbilder och gärna `domination_preflight.txt`. Blackbox ersätter tidsserieloggningen; kvantitativ trimkalibrering kräver separat mätning. Ett helt fysikbaserat kraft-/momentallokeringssystem med mätta hävarmar, kraftkurvor och tröghet kräver dessa fysiska data; det är inte möjligt att dimensionera exakt från det ursprungliga ZIP-arkivet ensamt.
 
 ## Inventering i den riktiga världen
 
@@ -61,3 +61,24 @@ tecknen tills enskilda kontroller bekräftat dem. Följ steg 1–4 ovan med
 skeppet säkrat. Grupperingen är inte ett bevis på identisk massa eller
 flygdynamik. Radarens uppmätta kontakt vid inventeringen var terräng;
 kontrollera lägsta skrovdel separat.
+
+## Individuell ballongtrim – v1.5.2
+
+De fyra uppmätta kamrarna ligger längs skeppets längdaxel. Både ytterparet (FORE/AFT) och mittparet (MID_A/MID_B) kan bidra med pitchmoment, men inte oberoende roll/yaw. `gasMidLever=1/3` är en uppskattad relativ hävarm. Ingen exakt mätning av volymcentroid eller fysisk momentrespons finns ännu. `gasMidShare=.30` fördelar en försiktig del av den ekvivalenta pitchtrimmen till mittparet, `gasMidTrimMax=250` begränsar mittdifferensen och `gasMidLagMax=80` fryser extra integrering vid för stor eftersläpning.
+
+1. Börja säkrat och kontrollera att alla 42 brännare, radar och motorer är rätt anslutna och att motorpolaritet är verifierad. Kontrollera kapacitet, signal 15 och att märk-/förberedelsevärden är ersatta av lämpliga flygvärden.
+2. Gör först en kort stigning och höjdhållning med god markfrigång och låg framdrift. Observera att faktisk MID_A och MID_B följer olika börvärden när pitchtrim krävs; vid neutralt pitchmoment kan de vara lika.
+3. Prova kontrollerad acceleration och bromsning med fri korridor. Jämför gasEndTrim/gasMidTrim mot gasActualEndTrim/gasActualMidTrim, pitch, pitchRate, kollektiv, gyrolast och faktisk vertikalhastighet. Vid tydlig fördröjning, felriktad korrigering, ökande oscillation eller otillräcklig höjdmarginal: avbryt provet, säkra skeppet och återgå till `gasIndependentZones=false` före omstart.
+4. Öka inte framdrift eller trimgränser förrän reaktionen är verifierad. Vid otillräcklig lyftreserv sätt `gasReservePerEnd=0` innan nästa prov. Höjdregleringen och snabb gyrostyrning har prioritet.
+5. Observera zonvolymer och skrovets verkliga respons i live-data. Kvantitativ bedömning kräver separat mätning.
+
+
+## Sensoråterhämtning – v1.5.3
+
+Börja på ett säkrat skepp. Bryggans DATA → NÄSTA visar sensoravbrott, lyckade återhämtningar och timeout. På tredje sidan visas felorsaken. Vid ett naturligt kort avbrott kontrollera att M1/M2/T1 går till noll, att SENSOR_RECOVERY visas, att stabilitetsräknaren börjar om vid ytterligare avbrott och att den tidigare flygningen återupptas först efter en ny tresekundersperiod med giltig pose och godkänd hälsa. Testa inte genom att avsiktligt koppla bort sensorik i fri flykt.
+
+Efter en bestående störning på tio sekunder (inklusive stabilitetsdwell) ska FAULT kvarstå tills kaptenen ger nytt klartecken. Inget automatiskt återupptagande efter verifierat hårdvarufel. Spara blackbox och skärmbilder av felorsak och sensorstatistik om timeout eller upprepade återhämtningar inträffar. `os.clock()` är datorns tidsbas; när servern eller hela skeppet är avlastat kan programmet inte agera. Fysiskt gasflöde kan fortsätta mot tidigare börvärde under avbrottet. Ändra inte gränser eller PID före analys av faktiska mätningar.
+
+## Blackbox och återtagning – v1.6.0
+
+Prova först en väntande plan och starta om Core med skeppet säkrat: avgångsklartecken ska fortfarande krävas. Prova därefter omstart av en godkänd färd i en fri flygkorridor. Kontrollera återhämtningsfas, radar, stigning och kursinriktning. Efter bekräftad ARRIVED: kontrollera att omstart nära samma position inte innebär en ny flygning eller ett nytt utrop. Vid större förflyttning kommer systemet automatiskt försöka återta platsen, utan ljud. Kontrollera därför att dockning, förankring och korridor är fria före återstart. HÅLL avbryter återtagningen; bevara blackbox över programuppdateringar. Läs README före eventuell manuell nollställning.
