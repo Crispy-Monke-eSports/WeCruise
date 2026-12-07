@@ -1,6 +1,6 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=20,z=0},orientation={w=1,x=0,y=0,z=0}}
+local C=require('domination_config');local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
 local readOffset,delayedRead,sourceLost,slowPressure,badPressure=0,false,false,false,false
@@ -77,9 +77,9 @@ modem=true;run(1);check(status.phase=='STANDBY' and status.leveling,'standby tel
 attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping and polarity');attitude('z',0);run(1)
 local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
 -- Slow climb in mock pose; radar identifies same ground.
-for i=1,12 do pose.position.y=20+i*0.5;contact.distance=pose.position.y-19-0.01;run(1)end
+for i=1,12 do pose.position.y=80+i*0.5;contact.distance=pose.position.y-79-0.01;run(1)end
 check(status.phase=='DEPART' and noDrive(),'still climbing after initial clearance')
-run(110);pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-0.01;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>10000,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
+run(110);pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-0.01;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>10000,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
 check(command('go','go',{x=100,z=200,clearance=1}),'duplicate ack');run(0.6);check(status.destination.z==50000,'duplicate command id does not reroute')
 -- No false fault for quantization or a snapshot crossing a changed command.
 readOffset=1;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'1 RPM ignored even on stable command')
@@ -89,7 +89,7 @@ badPressure=true;run(6);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD
 -- Stable persistent wrong target is a real control failure, not a transient RPM warning.
 readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent target mismatch faults after dwell')
 readOffset=0;run(3);check(status.phase=='FAULT' and status.leveling,'mismatch recovery does not resume route')
-pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-0.01;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-0.01;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
 sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults')
 sourceLost=false;run(3);check(flight('go-source',d),'route rearmed after kinetic loss');run(45)
 -- Change commands while target read yields; stale readbacks must not latch fault.
@@ -133,10 +133,10 @@ check(flight('cancel-recovery',d),'armed route before recovery cancellation');ru
 check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(1.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
 -- Arrival on a separate short mission, with radar loss during descent.
 check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(8);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
-pose.position.y=20;contact={kind='terrain',distance=0.99};run(8);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
+pose.position.y=80;contact={kind='terrain',distance=0.99};run(8);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
 -- A multi-second scheduler stall also makes health timestamps stale. Do not confuse stale with a confirmed hardware fault.
 check(command('hold-after-arrival','hold'),'hold after arrival');run(1)
-pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('long-gap',d),'new route after arrival');run(45);clock=clock+4;run(.8)
 check(status.phase=='SENSOR_RECOVERY' and not status.faultLatched and noDrive(),'four-second scheduler gap enters recovery, not hardware fault')
 run(3.8);check(not status.recovering and not status.faultLatched and status.flightId=='long-gap','four-second gap recovers within total ten-second budget')
@@ -175,26 +175,39 @@ reboot();run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending
 check(not command('wrong-after-boot','depart',{planId='wrong'}),'old wrong clearance rejected after reboot')
 check(command('unmute-after-boot','set_announcements',{enabled=true}),'unmute')
 check(command('hold-before-new','hold'),'hold pending')
-pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('reboot-cruise',d),'route authorized before reboot');run(45)
 check(saved().authorized and saved().destination.z==50000,'active destination stored')
 reboot();check(status.audioSilent and noDrive(),'startup revalidation silent and stops propulsion');run(45)
 check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.flightId=='reboot-cruise' and status.destination.z==50000,'active flight resumes after reboot')
 check(status.audioSkipFlightId=='reboot-cruise' and #status.audioSkipEvents>=2,'prior calls suppressed on restart')
 check(command('hold-before-arrival','hold'),'cancel active route')
-pose.position.x=0;pose.position.z=0;pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01
+pose.position.x=0;pose.position.z=0;pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('restore-arrival',{x=0,z=0,clearance=1,heading=0}),'new arrival route');run(8)
-pose.position.y=20;contact.distance=.99;run(9);check(status.phase=='ARRIVED' and saved().phase=='ARRIVED','arrival checkpoint')
+pose.position.y=80;contact.distance=.99;run(9);check(status.phase=='ARRIVED' and saved().phase=='ARRIVED','arrival checkpoint')
 local ledger=table.concat(saved().announcements,',')
 reboot();run(9);check(status.phase=='ARRIVED' and noDrive() and table.concat(status.announcements,',')==ledger,'restart at arrival retains position and events')
-pose.position.z=-100;pose.position.y=20;contact.distance=.99;reboot();run(5)
+pose.position.z=-100;pose.position.y=80;contact.distance=.99;reboot();run(5)
 check(status.phase=='DEPART' and status.returning and status.audioSilent and status.destination.z==0,'displaced arrival reacquires original position silently')
 check(saved().returning and saved().arrived,'return intent persisted')
 reboot();run(5);check(status.returning and status.audioSilent and status.destination.z==0,'reboot during return remains silent')
-pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-.01;run(12)
-pose.position.z=0;run(12);pose.position.y=20;contact.distance=.99;run(12)
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01;run(12)
+pose.position.z=0;run(12);pose.position.y=80;contact.distance=.99;run(12)
 check(status.phase=='ARRIVED' and not status.returning and table.concat(status.announcements,',')==ledger,'return completes without adding announcements')
 check(command('hold-final','hold'),'captain cancels restored arrival');reboot();run(5);check(status.phase=='HOLD' and not status.destination and noDrive(),'hold survives reboot without resuming')
+-- Default Overworld sea-level arrival and silent recovery of an older checkpoint.
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-34-.01
+check(flight('sea-arrival',{x=0,z=0,clearance=1,heading=0}),'sea-level route authorized');run(10)
+check(status.phase=='DESCEND' and status.arrivalY==64,'Core clamps seabed arrival height')
+pose.position.y=64;contact.distance=29.99;run(12)
+check(status.phase=='ARRIVED' and status.seaLimitedArrival and math.abs(status.groundClearance-30)<.01,'Core reaches sea floor despite deep radar return')
+check(saved().phase=='ARRIVED' and saved().arrivalY==64,'sea-limited arrival persisted')
+local seaLedger=table.concat(saved().announcements,',');local oldArrival=saved();oldArrival.arrivalY=35;disk.files['/blackbox.txt']=textutils.serialize(oldArrival)
+pose.position.y=63;contact.distance=28.99;reboot();run(8)
+check(status.phase~='ARRIVED' and status.returning and status.audioSilent and noDrive(),'below-floor legacy arrival recovers silently without horizontal drive')
+pose.position.y=64;contact.distance=29.99;run(12)
+check(status.phase=='ARRIVED' and not status.returning and saved().arrivalY==64 and table.concat(status.announcements,',')==seaLedger,'recovered at floor without new calls')
+check(command('hold-sea','hold'),'hold after sea arrival');run(1)
 -- No disk I/O failure may authorize motion.
 check(command('disk-fault-plan','plan',d),'stage disk failure test');disk.failMove=true
 check(not command('disk-fault-depart','depart',{planId='disk-fault-plan'}),'failed durable clearance refused');run(1);check(status.phase=='FAULT' and noDrive(),'storage failure faults and stops drive');disk.failMove=false

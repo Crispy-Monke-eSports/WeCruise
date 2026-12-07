@@ -82,3 +82,10 @@ Efter en bestående störning på tio sekunder (inklusive stabilitetsdwell) ska 
 ## Blackbox och återtagning – v1.6.0
 
 Prova först en väntande plan och starta om Core med skeppet säkrat: avgångsklartecken ska fortfarande krävas. Prova därefter omstart av en godkänd färd i en fri flygkorridor. Kontrollera återhämtningsfas, radar, stigning och kursinriktning. Efter bekräftad ARRIVED: kontrollera att omstart nära samma position inte innebär en ny flygning eller ett nytt utrop. Vid större förflyttning kommer systemet automatiskt försöka återta platsen, utan ljud. Kontrollera därför att dockning, förankring och korridor är fria före återstart. HÅLL avbryter återtagningen; bevara blackbox över programuppdateringar. Läs README före eventuell manuell nollställning.
+
+
+## Havsnivåspärr
+
+`seaLevelY=63` är ytan i vanlig Overworld; `seaClearance=1` ger ett referensgolv Y 64. `seaHullOffset` är det vertikala avståndet från den lägsta fysiska skrovpunkten upp till den rapporterade posehöjden, minst 0. Denna offset är inte uppmätt i de tidigare inventeringarna. Med skeppet plant och säkrat ovanför plan, känd terräng kan den ungefärliga offseten för radarns undersida bestämmas som pose-Y minus (terrängytans absoluta Y + radarens vertikala avstånd). Kontrollera att radarn verkligen sitter vid lägsta skrovpunkten; välj en konservativ högre offset om skrov, propellrar, last eller tilt sträcker sig längre ned. Om skrovet ligger exempelvis 3 block under pose-referensen, sätt `seaHullOffset=3` så att målet blir Y 67. Anpassa värdet även för förändrad konstruktion.
+
+Testa med säkrat skepp och fri korridor. Prova landankomst och havsankomst. Vid havsankomst ska markradarns avstånd till botten finnas kvar, men ARRIVED får nås på höjdgränsen efter normal stabilitetsdwell. Kontrollera faktisk bromssträcka före gränsen; `seaBrakeDelay=1` och `descentBrake=0.10` är modellerade värden, inte uppmätta garantier. Öka bromsmarginalen om skeppet sjunker för långt. Ingen programlogik kan garantera skrovfrigång när Core, fysik eller lyftsystem slutar fungera.

@@ -31,6 +31,7 @@ local function trim(old,error,rate,output,capacity,k,dt)
  return old
 end
 function F.step(f,s,g,health)
+ g=V.protect(s,g) -- latest pose, even when the navigation worker has an older goal
  local dt=s.dt;health=health or {};f.holdHeading=f.holdHeading or s.heading
  local heading=headingTo(s,g,f) or s.heading
  -- q^-1 * desired level heading: local shortest-path quaternion error.
@@ -88,7 +89,7 @@ function F.step(f,s,g,health)
  local cruise=g and g.travel and g.fullCruise and not f.precision and not g.brakeOnly
  local actualMain=math.abs(f.appliedMain or f.main)
  local severe=s.tilt>C.hardTilt or s.rate>C.hardRate or scale<0.8 or (s.pressure and s.pressure<C.pressureMin)
- local hardFault=health.blockDrive or health.gyroFault or (g and g.recovery)
+ local hardFault=health.blockDrive or health.gyroFault or (g and (g.recovery or g.seaRecovery))
  local max=health.degraded and math.min(C.degradedMax,C.mainMax) or C.mainMax
  local escalate=s.tilt>=C.throttleEscalateTilt or tiltRate>=C.throttleEscalateRate or use>=C.throttleEscalateUse
  local stage='READY'

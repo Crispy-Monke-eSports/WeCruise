@@ -92,6 +92,7 @@ function Z.roundZones(volumes)
 end
 -- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
+ if g then g=V.protect(s,g) end -- never integrate a stale target below the sea floor
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true
  local allocate=independent and Z.allocateIndependent or Z.allocate
@@ -114,6 +115,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  if diag and diag.saturated and step>0 then step=0 end
+ -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
+ if s.vyWorld<0 and V.seaSinkLimit(s)==0 then step=math.max(0,step) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.

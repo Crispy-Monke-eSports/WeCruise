@@ -2,15 +2,15 @@
 package.path='core/?.lua;passenger/?.lua;bridge/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local M=require('domination_mission');local C=require('domination_config');local P=require('domination_display_pages')
 local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
-local s={x=10,y=20,z=30,heading=180,tilt=0,yawRate=0,speed=0,vyWorld=0,pitchRate=0,rollRate=0,time=0}
+local s={x=10,y=80,z=30,heading=180,tilt=0,yawRate=0,speed=0,vyWorld=0,pitchRate=0,rollRate=0,time=0}
 local gas={ready=true};local m=M.new()
-local function radar()s.radar={ready=true,kind='terrain',clearance=s.y-19,surfaceRefY=19,measured=s.y-19}end
+local function radar()s.radar={ready=true,kind='terrain',clearance=s.y-79,surfaceRefY=79,measured=s.y-79}end
 check(M.plan(m,{x=10,z=100,clearance=1,heading=0},s,'gate'),'plan accepted')
 check(M.clearance(m,'gate',s),'clearance accepted')
 local function step(y,t,vy,ready)
  s.y,s.time,s.vyWorld=y,t,vy or 0;if ready==false then s.radar=nil else radar() end;return M.step(m,s,gas)
 end
-for i,y in ipairs({20,26,100,200,224,225.1}) do
+for i,y in ipairs({80,86,100,200,224,225.1}) do
  local g=step(y,i,0.5);check(m.phase=='DEPART' and g.heading==180 and g.x==10 and g.z==30 and not g.travel and not g.alignTurn,'no navigation turn during climb '..y)
 end
 local g=step(226,10,0);check(m.phase=='DEPART','altitude alone does not release')

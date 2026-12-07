@@ -16,6 +16,13 @@ Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real Worl
 
 Uppdatera samtliga fyra datorer enligt installationsavsnittet. Inga ändringar på hårdvarumappning, PID, ballongtrim, ljudfiler eller startup.lua behövs. Testa omstart och återtagning med fri flygkorridor. Ingen docknings- eller framåtriktad hinderidentifiering har lagts till.
 
+## Havsnivåspärr (v1.6.0)
+
+- Standard för vanlig Overworld: `seaLevelY=63`, `seaClearance=1`, `seaHullOffset=0`. Minsta beordrade posehöjd är Y 64. Det effektiva ankomstmålet är det högsta av radarens terrängreferens plus begärd markfrigång och havsnivåspärren. Exempel: vid Y 64 med 30 block till havsbotten och 1 blocks beställd markfrigång blir skeppet FRAMME efter ordinarie positions-, kurs- och stabilitetskontroller. Radarens faktiska markfrigång visas fortfarande.
+- Samma spärr gäller även HÅLL, väntande plan, återstart och den snabba gyrolopen. Under gränsen försöker skeppet stiga utan navigationsrotation eller framdrift; en väntande plan får inte avgångsklartecken. Brännarregleringen klampar gamla låga mål och undviker att minska gas vid sjunkning innanför bromssträckan. Nedstigningen bromsas före gränsen med `descentBrake` och `seaBrakeDelay=1` s. En ny ankomst kräver fortfarande giltig terrängradar; okända radarsvar ger inte behörighet att sjunka.
+- Blackbox sparar den effektiva ankomsthöjden. Äldre sparade ankomster under gränsen prövas på nytt och återtas tyst utan nya passagerarutrop. Inga schemaändringar krävs.
+- Y är `sublevel.getLogicalPose().position.y`, inte en garanterad mätning av hela skrovets lägsta punkt. Kalibrera `seaHullOffset` enligt CALIBRATION.md för att skydda själva skrovet. Standard 0 gäller pose-referensen. Högre vattenytor, specialvärldar, serverstopp, otillräcklig lyftkraft och faktisk bromssträcka kan inte garanteras av programmet. Inställningen är inte en vatten- eller kollisionssensor. Testa säkrat innan fri provflygning.
+
 ## Passagerarutrop PÅ/AV
 
 - På bryggans huvudmeny klickar kaptenen på **UTROP PÅ** eller **UTROP AV** för att växla. Knappen visar det läge som Core rapporterat; den bekräftar inte att ljuddatorn är ansluten. Knappen är spärrad utan aktuell Core-status eller om Core är av äldre version.
@@ -148,6 +155,7 @@ texlua tests/real_world_survey.lua
 texlua tests/v152.lua
 texlua tests/v153_display.lua
 texlua tests/audio_switch.lua
+texlua tests/sea_floor.lua
 ```
 
 Se `TEST_RESULTS.txt` för utförda simuleringar. Den ursprungliga [tekniska flygreferensen](https://github.com/Crispy-Monke-eSports/WeCruise/blob/main/FLIGHT-REFERENCE.md) finns kvar på GitHub. Den äldre flygloggsdokumentationen gäller inte längre; vid felsökning skicka `blackbox.txt` och skärmbilder från Core/bryggans DATA.

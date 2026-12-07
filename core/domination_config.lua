@@ -44,6 +44,8 @@ return {
  arrivalTilt=0.8,arrivalRate=0.6,arrivalDwell=3,arrivalMargin=0.0,
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
  cruiseY=226,guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
+ -- Overworld water surface Y=63. Offset = pose Y minus lowest hull point Y; calibrate on the ship.
+ seaLevelY=63,seaClearance=1,seaHullOffset=0,seaBrakeDelay=1,
  takeoffRise=5,takeoffClearance=6, minTravelClearance=3,
  climbMax=1.4,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
  descentMax=1.5,descentBrake=0.10,descentCushion=5,descentNear=0.18,descentFinal=0.08,

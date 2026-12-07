@@ -68,8 +68,17 @@ local function navigate(m,s,gas)
  local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed}
  local radar=s.radar;local ground=terrain(s)
- local target=ground and radar.surfaceRefY+d.clearance or nil
+ local terrainTarget=ground and radar.surfaceRefY+d.clearance or nil
+ local floor=V.floorY()
+ local target=terrainTarget and math.max(terrainTarget,floor) or nil
+ local seaLimited=terrainTarget and terrainTarget<=floor or false
  local validTarget=target and target<=M.guard and target>=M.minY
+ -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
+ -- Keep the normal radar, XY/Z, heading, rate and stability gates.
+ local gap=ground and (seaLimited and s.y-floor or radar.clearance-d.clearance) or nil
+ local function atHeight(tolerance)
+  return validTarget and s.y>=floor and math.abs(gap)<=tolerance
+ end
  if m.phase=='DEPART' then
   local clearance=ground and radar.clearance>=C.takeoffClearance
   local canDepart=clearance or (radar and radar.ready and radar.kind=='NO RETURN' and (s.y-m.depart.y>=C.takeoffRise or (finite(radar.range) and radar.range>=C.takeoffClearance)))
@@ -133,9 +142,9 @@ local function navigate(m,s,gas)
  end
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
- if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and math.abs(radar.clearance-d.clearance)<=0.6 then
+ if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true
-  m.message='Holding arrival position';return g
+  m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
  -- Gate descent on continuous final heading and stationary horizontal position. A loss
  -- of heading/radar/position invalidates the permission, including after ARRIVED.
@@ -154,18 +163,18 @@ local function navigate(m,s,gas)
   m.message=not validTarget and 'Waiting for valid terrain radar' or not headingOK and 'Aligning final heading - descent inhibited' or 'Holding for stable arrival alignment'
   return g
  end
- m.phase,m.message='DESCEND','Controlled arrival';m.holdY=nil;m.arrivalY=target
- local gap=radar.clearance-d.clearance
+ m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
  g.y=target;g.arrivalAligned=true
  profile(s,g,true)
  -- Slow correction upwards when below requested arrival height.
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
- local settled=math.abs(gap)<=M.clearanceTolerance and finite(radar.measured) and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance
+ local measuredOK=finite(radar.measured) and (seaLimited and radar.measured>=d.clearance-M.clearanceTolerance or not seaLimited and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance)
+ local settled=atHeight(M.clearanceTolerance) and measuredOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate
  m.dwell=settled and (m.dwell or s.time) or nil
- if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED','Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
+ if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
  return g
 end
 -- Reacquire an already authorized route with a fresh pose and radar.
@@ -203,7 +212,7 @@ function M.step(m,s,gas)
   if m.phase=='ARRIVED' then announce(m,'arrival') end
  end
  if m.returning and m.phase=='ARRIVED' then m.returning=nil end
- return g
+ return V.protect(s,g)
 end
 function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
@@ -213,7 +222,7 @@ function M.status(m,s,radar)
  if m.phase=='ARRIVED' then progress=1 end
  return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=C.cruiseY,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
- elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
+ elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY())<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}
 end
 return M
