@@ -212,9 +212,9 @@ local function logo(x,y,maxW,maxH)
  for i,r in ipairs(l.rows)do screen.setCursorPos(x,y+i-1);screen.blit(r[1],r[2],r[3])end
  return l.w
 end
-local names={STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='AVGÅR',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
+local names={WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='AVGÅR',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
 local function phaseColor(p)
- if p=='FAULT' or p=='ESTOP' then return C.red elseif p=='HOLD' or p=='REALIGN' or p=='OFFLINE' then return C.amber elseif p=='STANDBY' then return C.muted else return C.green end
+ if p=='FAULT' or p=='ESTOP' then return C.red elseif p=='WAIT_CLEARANCE' or p=='HOLD' or p=='REALIGN' or p=='OFFLINE' then return C.amber elseif p=='STANDBY' then return C.muted else return C.green end
 end
 local function heading(n)
  if not finite(n) then return nil end
@@ -416,9 +416,11 @@ local function draw()
  local phase=s.recovering and 'STABILISERAR' or names[s.phase] or 'OKÄND STATUS'
  local progress=s.phase=='ARRIVED' and 1 or (d and finite(s.progress) and clamp(s.progress,0,1) or 0)
  local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'DESTINATION' or (fresh and 'INVÄNTAR MÅL' or 'ANSLUTNING SAKNAS'))
+ if d and s.departurePending then dest='NÄSTA: '..dest end
  local arrival=heading(s.arrivalHeading)
+ if s.departurePending and s.phase~='FAULT' then phase='INVÄNTAR KLARTECKEN' end
  local statusText=phase
- if d and s.phase~='FAULT' and s.phase~='ESTOP' then statusText=phase..' / '..math.floor(progress*100+0.5)..'%' end
+ if d and not s.departurePending and s.phase~='FAULT' and s.phase~='ESTOP' then statusText=phase..' / '..math.floor(progress*100+0.5)..'%' end
  if H<15 or W<20 then
   -- On extremely small monitors prioritize destination and readable status.
   big(1,1,W,math.max(1,math.floor(H/2)),dest,C.white,C.navy,2)

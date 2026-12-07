@@ -1,12 +1,21 @@
-WeCruise FCS v1.4.0 – software verification
-PASS: 21 Lua files compile (texlua loadfile).
+WeCruise FCS v1.5.0 – software verification
+Base: GitHub main source tree c13b9efe1c34e7aba82b4fe0cde19cd0c665ee06; all 21 original Lua blobs matched local source prior to edits.
+PASS: 27 Lua files compile (texlua loadfile).
 PASS: 63 control, mission and sensor assertions; 1000-tick synthetic dynamics.
+PASS: 55 Core integration assertions (mock scheduler/peripherals).
+PASS: 55 Core integration assertions (mock scheduler/peripherals, yielding writes).
 PASS: 130 zone allocation and logging assertions.
-PASS: 46 Core integration assertions (mock scheduler/peripherals).
-PASS: 46 Core integration assertions (mock scheduler/peripherals, yielding writes).
 PASS: 35 v1.4.0 vertical/arrival/trim/envelope assertions.
-Total: 320 assertions across five test runs.
+PASS: 50 v1.5.0 clearance, announcement and audio checks; 134 mock audio buffers.
+Total: 388 assertions across six test runs.
 
-New checks: cardinal direction parsing, invalid headings, adaptive climb and sink limits, stopping distance and radar availability, rate ramp, compulsory final heading and continuous dwell, lost alignment and radar, fast-loop vertical inhibition, gas feedforward and release, lag-aware trim, pitch envelope and hard-stop precedence. Existing flight and hardware regression suites retained; arrival test expectations updated for the intentional new alignment dwell and vertical acceleration ramp.
+New checks: staging with no departure, valid/stale clearance, legacy go only stages,
+health gates, pending plan replacement, cancellation, unchanged flight sequence,
+strict >2000-block trip and <=1000-block remaining trigger, descent/arrival dedup,
+ordered missed-event recovery, restart behavior, sample count, 10-second holds,
+PCM mix and volume=3, audio backpressure, cancellation and closed file handles.
 
-Tests run with mocked peripherals and synthetic dynamics, not actual Create Aeronautics physics. Floppy support retained from v1.3.0 Floppy Edition; physical mount switching not verified by this run. Actual vertical speed, stopping distance, trim gains and arrival hold need in-game verification.
+User confirmed the previous v1.5.0 test package worked in Minecraft; the new distance thresholds are software-tested only.
+The audio test uses a mock decoder and speaker. No audio files are bundled.
+The propulsion, attitude controller, configuration, balloons, vertical profile,
+sensors, radar, engine, and all existing bus files are byte-identical to base.
