@@ -16,7 +16,18 @@ end
 local function settle(m,s)
  M.step(m,s,gas);s.time=s.time+C.arrivalDwell+.1;return M.step(m,s,gas)
 end
-check(V.floorY()==64,'default Overworld floor Y64')
+check(C.seaHullOffset==18 and V.floorY()==82,'calibrated LZ 01 floor: hull Y64, pose Y82')
+local calibrated=pose(89,52) -- physical seabed Y34 + 18-block pose offset
+local cm,cg=align(calibrated,1)
+check(cg.y==82,'calibrated seabed arrival target')
+setY(calibrated,82);cg=settle(cm,calibrated)
+check(cm.phase=='ARRIVED' and calibrated.radar.clearance==30 and cm.arrivalY==82,'calibrated arrival at hull Y64 despite 30-block radar clearance')
+setY(calibrated,81.99);cg=M.step(cm,calibrated,gas)
+check(cm.phase~='ARRIVED' and cg.noTranslate and V.goal(calibrated,cg)>0,'calibrated below-floor correction')
+local land=pose(95,88) -- physical terrain surface Y70
+local lm,lg=align(land,1);check(lg.y==89,'calibration preserves one-block land clearance')
+C.seaHullOffset=0 -- idealized reference for the generic regression cases below
+check(V.floorY()==64,'generic Overworld hull-level floor Y64')
 local s=pose(90,34);local m,g=align(s,1)
 check(m.phase=='DESCEND' and g.y==64,'seabed target 35 overridden by sea floor')
 check(m.arrivalY==64,'effective arrival height persisted')

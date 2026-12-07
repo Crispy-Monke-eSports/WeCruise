@@ -1,7 +1,8 @@
 -- Run at project root: lua tests/flight.lua (or texlua tests/flight.lua).
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack
 math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local A=require('domination_math');local F=require('domination_control');local M=require('domination_mission')
+local C=require('domination_config');C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local A=require('domination_math');local F=require('domination_control');local M=require('domination_mission')
 local n=0
 local function check(ok,msg) assert(ok,msg);n=n+1 end
 local function near(a,b,t) return math.abs(a-b)<(t or 0.01) end

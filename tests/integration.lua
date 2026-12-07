@@ -1,6 +1,7 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
+local C=require('domination_config');local calibratedOffset=C.seaHullOffset;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
 local readOffset,delayedRead,sourceLost,slowPressure,badPressure=0,false,false,false,false
@@ -195,18 +196,19 @@ pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01;run(12)
 pose.position.z=0;run(12);pose.position.y=80;contact.distance=.99;run(12)
 check(status.phase=='ARRIVED' and not status.returning and table.concat(status.announcements,',')==ledger,'return completes without adding announcements')
 check(command('hold-final','hold'),'captain cancels restored arrival');reboot();run(5);check(status.phase=='HOLD' and not status.destination and noDrive(),'hold survives reboot without resuming')
--- Default Overworld sea-level arrival and silent recovery of an older checkpoint.
-pose.position.y=C.cruiseY;contact.distance=pose.position.y-34-.01
+-- Calibrated LZ 01 Overworld sea-level arrival and silent recovery of an older checkpoint.
+C.seaHullOffset=calibratedOffset;assert(calibratedOffset==18)
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-52-.01
 check(flight('sea-arrival',{x=0,z=0,clearance=1,heading=0}),'sea-level route authorized');run(10)
-check(status.phase=='DESCEND' and status.arrivalY==64,'Core clamps seabed arrival height')
-pose.position.y=64;contact.distance=29.99;run(12)
+check(status.phase=='DESCEND' and status.arrivalY==82,'Core clamps seabed arrival height')
+pose.position.y=82;contact.distance=29.99;run(12)
 check(status.phase=='ARRIVED' and status.seaLimitedArrival and math.abs(status.groundClearance-30)<.01,'Core reaches sea floor despite deep radar return')
-check(saved().phase=='ARRIVED' and saved().arrivalY==64,'sea-limited arrival persisted')
-local seaLedger=table.concat(saved().announcements,',');local oldArrival=saved();oldArrival.arrivalY=35;disk.files['/blackbox.txt']=textutils.serialize(oldArrival)
-pose.position.y=63;contact.distance=28.99;reboot();run(8)
+check(saved().phase=='ARRIVED' and saved().arrivalY==82,'sea-limited arrival persisted')
+local seaLedger=table.concat(saved().announcements,',');local oldArrival=saved();oldArrival.arrivalY=53;disk.files['/blackbox.txt']=textutils.serialize(oldArrival)
+pose.position.y=81;contact.distance=28.99;reboot();run(8)
 check(status.phase~='ARRIVED' and status.returning and status.audioSilent and noDrive(),'below-floor legacy arrival recovers silently without horizontal drive')
-pose.position.y=64;contact.distance=29.99;run(12)
-check(status.phase=='ARRIVED' and not status.returning and saved().arrivalY==64 and table.concat(status.announcements,',')==seaLedger,'recovered at floor without new calls')
+pose.position.y=82;contact.distance=29.99;run(12)
+check(status.phase=='ARRIVED' and not status.returning and saved().arrivalY==82 and table.concat(status.announcements,',')==seaLedger,'recovered at floor without new calls')
 check(command('hold-sea','hold'),'hold after sea arrival');run(1)
 -- No disk I/O failure may authorize motion.
 check(command('disk-fault-plan','plan',d),'stage disk failure test');disk.failMove=true
