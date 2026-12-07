@@ -12,12 +12,12 @@ local function draw()
   line(5,string.format(' XYZ %.1f / %.1f / %.1f',status.x,status.y,status.z))
   line(6,' Speed '..B.num(status.speed,'%.2f')..' b/s  |  Heading '..B.num(status.heading)..' deg')
   line(7,' Gyro '..(status.leveling and 'ON' or 'WAIT')..' | Cap '..B.num(status.driveLimit,'%.0f')..' RPM | V/S '..B.num(status.vy,'%.2f'))
-  local d=status.destination;line(8,d and string.format(' To %s (%.1f, %.1f)',d.label,d.x,d.z) or ' No destination')
+  local d=status.destination;line(8,d and string.format((status.departurePending and ' Next %s (%.1f, %.1f)' or ' To %s (%.1f, %.1f)'),d.label,d.x,d.z) or ' No destination')
   line(9,' Remaining '..B.num(status.distanceRemaining,'%.0f')..' blocks  |  ETA XZ '..B.time(status.etaSeconds))
  end
  line(10,' Ground '..B.num(fresh and status.groundClearance,'%.2f')..' | Target '..B.num(fresh and status.destination and status.destination.clearance)..' blocks',colors.lightGray)
- line(11,' [G] New flight  [H] Hold / abort',colors.white,colors.gray)
- line(12,' [T] Test link   [Q] Close console',colors.lightGray)
+ line(11,' [G] Plan flight  [D] Clear departure',colors.white,colors.gray)
+ line(12,' [H] Hold  [T] Test link  [Q] Close',colors.lightGray)
  line(13,' '..tostring(fresh and (status.issue or ('Radar: '..status.radarKind)) or '--'),colors.lightGray)
  if fresh and h>=17 then
   line(14,' Bridge #'..os.getComputerID()..' | Allowed #'..tostring(status.captainId or '?'),status.captainId and status.captainId~=os.getComputerID() and colors.orange or colors.lightGray)
@@ -53,13 +53,24 @@ local function ask(label,default)
  term.setBackgroundColor(colors.black);term.setTextColor(colors.white);write(label..(default and (' ['..default..']') or '')..': ');local r=read();if r=='' then return default end;return r
 end
 local function newFlight()
- term.clear();term.setCursorPos(1,1);print('NEW FLIGHT | cruise altitude automatic');print('XZ refers to the ship logical pose.');print('Confirm clear vertical paths and flight corridor.');print('')
+ term.clear();term.setCursorPos(1,1);print('PLAN FLIGHT | no automatic departure');print('XZ refers to the ship logical pose.');print('Confirm clear vertical paths and flight corridor.');print('')
  local x=tonumber(ask('Destination X'));local z=tonumber(ask('Destination Z'));local clearance=tonumber(ask('Blocks above ground','1'));local label=ask('Destination name','Destination');local h=ask('Arrival direction (north/south/west/east, blank = inbound)')
  if h then h=h:match('^%s*(.-)%s*$'):lower();if h=='' then h=nil end end
  local headings={north=180,south=0,west=270,east=90};local heading=h and (headings[h] or tonumber(h)) or nil
  if not x or not clearance or clearance<1 or clearance>255 or not z or (h and not heading) then notice='Invalid coordinates, heading or clearance (1..255)';return end
- print(string.format('Fly to X %.2f Z %.2f, ground clearance %.2f',x,z,clearance));print('Fly direct. A new order replaces the current route.');if ask('Type FLY to depart')~='FLY' then notice='Cancelled';return end
- notice=send('go',{x=x,clearance=clearance,z=z,label=label,heading=heading})
+ print(string.format('Fly to X %.2f Z %.2f, ground clearance %.2f',x,z,clearance));print('Save destination only. Departure requires D.');if ask('Type SAVE to plan')~='SAVE' then notice='Cancelled';return end
+ notice=send('plan',{x=x,clearance=clearance,z=z,label=label,heading=heading})
+end
+local function clearDeparture()
+ if not seen or os.clock()-seen>=3 or not status.departurePending or not status.flightId then notice='No pending flight with live Core link';return end
+ local id,d=status.flightId,status.destination
+ term.clear();term.setCursorPos(1,1);print('DEPARTURE CLEARANCE');print('')
+ print('Next destination: '..tostring(d and d.label or '?'))
+ if d then print(string.format('X %.1f  Z %.1f',d.x,d.z));print('Ground clearance: '..tostring(d.clearance)) end
+ print('Confirm flight corridor and vertical path are clear.')
+ print('This order authorizes immediate departure.')
+ if ask('Type DEPART to clear')~='DEPART' then notice='Departure not cleared';return end
+ notice=send('depart',{planId=id})
 end
 local function receive()
  while running do local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d);if id==core and transport then
@@ -72,7 +83,7 @@ local function ui()
   local ev,a=os.pullEvent()
   if ev=='timer' and a==timer then draw();timer=os.startTimer(0.5)
   elseif ev=='char' then local k=a:lower();if k=='q' then running=false;return end
-   if k=='t' then notice=send('ping') elseif k=='g' then newFlight() elseif k=='h' then notice=send('hold') end
+   if k=='t' then notice=send('ping') elseif k=='g' then newFlight() elseif k=='d' then clearDeparture() elseif k=='h' then notice=send('hold') end
    os.cancelTimer(timer);draw();timer=os.startTimer(0.5)
   end
  end

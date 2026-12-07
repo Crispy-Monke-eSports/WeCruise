@@ -1,69 +1,80 @@
-# WeCruise
+# WeCruise – LZ 01 Domination, v1.5.0
 
-WeCruise är en autopilot i Lua för **LZ 01 Domination**, ett luftskepp i Minecraft med Create Aeronautics. Ange en destination på bryggan så sköter styrdatorn avfärd, kryssning och kontrollerad ankomst. Passagerarna kan följa resan på en separat skärm.
+Baserad på [WeCruise på GitHub](https://github.com/Crispy-Monke-eSports/WeCruise), gren `main`, källträd `c13b9efe1c34e7aba82b4fe0cde19cd0c665ee06`. Samtliga befintliga Lua-filer i den lokala utgångsversionen matchade GitHubs blob-SHA före ändringarna. Flygregleringen (PID, motorstyrning, ballonger, vertikalprofil och ankomstriktning) behålls från den stabila v1.4.0; displayens animation från v1.4.5 behålls. Nytt: planering med separat avgångsklartecken och en fristående ljuddator.
 
-Det här paketet är **v1.4.0**. Standardinställningarna är gjorda för Domination, inte för ett valfritt skepp. Den här versionen har testats med simulerade periferier och förenklad fysik. Den är inte verifierad i en Minecraft-värld.
+## Installation
 
-## 1. Installera på rätt dator
+Säkerhetskopiera världen, program och loggar. Säkra skeppet och avsluta gamla Core före filbytet. Kopiera alla programfiler från respektive mapp till respektive dators rot. Varje dator behöver ett direkt anslutet modem; ljuddatorn behöver också en högtalare. Kör `domination_preflight` på Core före flygning och följ [kalibreringsguiden](CALIBRATION.md).
 
-Säkerhetskopiera världen, programmen och loggarna. Säkra skeppet och stäng av den gamla Core innan du byter filer. Kopiera **alla filer** från rätt mapp till roten på respektive CC:Tweaked-dator. Blanda inte moduler från olika versioner.
+| Dator | Mapp | Startkommando (exempel-ID) |
+|---|---|---|
+| Core #2 | `core/` | `domination_core 0` |
+| Bridge #0 | `bridge/` | `domination_bridge 2` |
+| Passenger #1 | `passenger/` | `domination_display 2` |
+| Audio (valfritt ID) | `audio/` | `domination_audio 2` |
 
-| Dator | Kopiera från | Uppgift |
-| --- | --- | --- |
-| **Core** | [`core/`](core/) | Styr skeppet, läser sensorer och sparar loggar. |
-| **Bridge** | [`bridge/`](bridge/) | Tar emot dina flygorder och visar aktuell status. |
-| **Passenger** (valfri) | [`passenger/`](passenger/) | Visar resan på en avancerad monitor. Kan inte styra skeppet. |
+Starta Core, Bridge, Passenger och Audio innan du planerar flygningen. Audio-ID behöver inte konfigureras i Core. Ett andra argument till ljudprogrammet kan välja en specifik högtalare. Ljuddatorn är endast mottagare och inga ljudfel kan spärra flygning. Startprogram kan vid behov läggas i `startup.lua` på respektive dator, exempelvis `shell.run('domination_audio','2')`.
 
-Varje dator som kör WeCruise behöver ett direkt anslutet modem. Core behöver också skeppets sensorer, motorstyrningar, brännare och en nedåtriktad radar. [Kalibreringsguiden](CALIBRATION.md) visar hur du kontrollerar att de matchar din installation.
+## Bryggans tvåstegsavgång
 
-## 2. Kontrollera skeppet och starta
+1. Tryck `T` för att kontrollera länken.
+2. Tryck `G` (Plan flight). Ange destinationens X, Z, markfrigång, namn och ankomstriktning (`north`, `south`, `west`, `east`, eller blankt för inflygningskursen). Bekräfta med `SAVE`.
+3. Core håller sin aktuella position/höjd. Passenger visar `NÄSTA: <namn>` och `INVÄNTAR KLARTECKEN`. En sparad plan startar aldrig resan i sig. Första ljudutropet kan nu spelas.
+4. Tryck `D` (Clear departure). Kontrollera destination och fri flygkorridor. Skriv `DEPART` för att godkänna just den plan som visas. Core kontrollerar att plan-ID fortfarande stämmer samt att pose, motor- och brännarhälsa är aktuella. Därefter körs den befintliga avgångsproceduren, inklusive radarsäkerheten.
+5. `H` avbryter plan eller aktiv flygning och försöker bromsa/hålla position. `Q` stänger bara bryggkonsolen. En ny plan kan ersätta en väntande plan; under aktiv flygning måste man först använda `H`. En äldre `go`-order från en gammal brygga tolkas endast som planering, aldrig som klartecken.
 
-1. Kör `domination_preflight` på Core medan skeppet fortfarande är säkrat. Programmet läser periferierna och sparar `domination_preflight.txt` utan att ändra motorer eller brännare.
-2. Kontrollera motor-ID, riktningar, radarn och att alla 42 brännare för standardbygget känns igen och får redstone-signal. Om något saknas, följ [kalibreringsguiden](CALIBRATION.md) innan du startar.
-3. Starta Core först, sedan Bridge och eventuellt Passenger. Kommandona nedan använder Domination-byggets exempel-ID:n. Byt dem om dina datorer har andra ID:n.
+Planer ligger i Core-minnet och sparas inte över omstart. Om Core startas om behöver kaptenen planera och godkänna igen. Vanlig omstart av Bridge/Passenger påverkar inte Core. Radarn mäter marken under skeppet och upptäcker inte hinder framför skeppet. Testa först en kort fri rutt.
 
-| Kör på | Exempel | ID:t i kommandot är… |
-| --- | --- | --- |
-| Core #2 | `domination_core 0` | Bridge-datorns ID |
-| Bridge #0 | `domination_bridge 2` | Core-datorns ID |
-| Passenger #1 | `domination_display 2` | Core-datorns ID |
+## Passagerarutrop
 
-På Passenger kan du ange monitorns namn som ett andra argument om du vill välja en viss skärm.
+Kopiera Lua-filerna i `audio/` till roten på ljuddatorn. Lägg till dina egna DFPWM-ljudfiler (48 kHz mono); ljudfiler ingår inte i testpaketet. Mappnamnet är avsiktligt `announcments` enligt installationen.
 
-## 3. Gör första flygningen
+```
+/
+  domination_audio.lua
+  domination_audio_events.lua
+  domination_audio_player.lua
+  domination_bus.lua
+  wecruise_announcement.lua
+  music.dfpwm
+  announcments/
+    before_departure.dfpwm
+    departure.dfpwm
+    before_arrival.dfpwm
+    descent.dfpwm
+    arrival.dfpwm
+```
 
-Välj en kort rutt med fri väg både framåt och uppåt. Radarn mäter marken **under** skeppet; WeCruise kan inte se hinder framför dig eller kontrollera att hela skrovet har frigång.
+| Ljudfil | Utlösare i Core |
+|---|---|
+| before_departure.dfpwm | En ny giltig plan har registrerats. |
+| departure.dfpwm | Kaptenens klartecken har godkänts och avgångsproceduren kan börja (väntar på radar om avgången är radarspärrad). |
+| before_arrival.dfpwm | Ruttens horisontella längd vid klartecken var strikt över 2000 block, och återstående horisontell sträcka har nått högst 1000 block under färden. |
+| descent.dfpwm | Faktisk övergång till DESCEND efter ankomstspärren. |
+| arrival.dfpwm | ARRIVED efter befintlig stabilitetskontroll. |
 
-1. Tryck **T** på Bridge för att kontrollera länken till Core.
-2. Tryck **G**. Ange destinationens **X** och **Z**, hur många block över marken skeppet ska hålla vid ankomst och ett namn om du vill. Du väljer inte krysshöjd i bryggan.
-3. Ange `north`, `south`, `west` eller `east` för önskad riktning vid ankomst. Lämna tomt för inflygningskursen.
-4. Skriv `FLY` för att bekräfta. En ny flygorder ersätter den pågående rutten.
+Händelser följer med de vanliga statuspaketen i en ordnad lista per plan-ID. Varje händelse spelas högst en gång per plan medan ljudprogrammet kör; tillfällig förlust av radar under DESCEND ger inte ett nytt utrop när nedstigningen återupptas. Missade statuspaket kan återhämtas från nästa snapshot av samma plan. Vid avbruten eller ersatt plan stoppas pågående utrop och kön rensas (förutsatt att ny status når ljuddatorn). Start mitt i en aktiv flygning spelar inte historiska utrop, men start med en väntande plan kan spela dess förhandsutrop igen. Ingen uppspelningshistorik sparas på disk.
 
-Under resan klättrar skeppet först och riktar sedan in sig för kryssning. Vid destinationen väntar det i `ALIGN` tills position, fart, kurs och radar tillåter nedstigning. När du ser `ARRIVED` fortsätter Core att hålla höjd och kurs.
+Ljudsekvens per utrop: 1,5 s fade in, 10 s musik på full inställd nivå (70 % PCM), 1 s ducking, rösten på 85 % med musik på 10 %, 1 s återställning, 10 s musik, 2 s fade out. Högtalarens volymparameter är 3. Total tid: röstens längd + 25,5 s. Musiken loopas vid behov. Ett utrop startar sin musiksekvens vid händelsen, själva rösten börjar 12,5 s senare om kön är tom. Utrop köas i händelseordning utan överlapp; om kaptenen ger klartecken innan föregående utrop är klart kan nästa utrop spelas fördröjt. Flygningen inväntar inte ljuddatorn. Vänta gärna tills förhandsutropet är klart innan D.
 
-**H** avbryter rutten och försöker bromsa och hålla position och höjd. Stabiliseringen fortsätter; det är ingen nödbrytare. **Q** stänger bara bryggkonsolen. En förlorad brygglänk stoppar inte Core eller den pågående flygningen.
+Manuellt ljudtest, utan flygorder:
 
-## Om något inte fungerar
+```
+wecruise_announcement /music.dfpwm /announcments/before_departure.dfpwm
+```
 
-| Det du ser | Börja här |
-| --- | --- |
-| `NO LIVE LINK` | Kontrollera att Core kör, att båda modemen är anslutna och att Bridge pekar på rätt Core-ID. |
-| `Wrong captain ID` | Core måste startas med Bridge-datorns ID, inte sitt eget. |
-| `Motor health not ready` eller `Burner health not ready` | Läs aktuell status på Core och kontrollera periferierna med `domination_preflight` när skeppet är säkrat. |
-| Skeppet väntar i `ALIGN` | Kontrollera markradarn och ankomstriktningen. Core väntar på stabil kurs och position innan det sänker skeppet. |
-| `FAULT` | Läs felorsaken på Core. En avbruten rutt startar inte om automatiskt. |
+Kör inte det manuella programmet samtidigt med det automatiska programmet på samma högtalare. Ljudfiler saknas/är tomma: musik är obligatorisk vid start, enskilda saknade utrop loggas och hoppas över. DFPWM kräver ca 6000 byte per sekund (360 kB/minut). Kontrollera ledigt utrymme för alla ljudfiler; om de inte ryms behöver datorn större lagringskvot eller en anpassad filplacering. Maximal högtalarvolym garanterar inte täckning i hela skeppet.
 
-### Hitta flygloggen
+## Testa och verifiera
 
-Core sparar loggar under `domination_logs/session_NNNN/`, internt eller på en skrivbar diskett. Exportera **hela sessionsmappen**, inklusive alla numrerade CSV-filer. Om lagringen byttes under samma körning kan loggarna ligga på båda enheterna. Använd `bootId` i metadata för att hitta delarna som hör ihop.
+- Planera en kort resa. Kontrollera att skeppet ligger kvar och displayen visar nästa mål.
+- Kontrollera att before_departure spelas, men att skeppet inte lyfter förrän D + DEPART.
+- Prova att ändra en väntande destination och att avbryta med H. Kontrollera att ingen gammal avgångsbehörighet finns kvar.
+- Flyg en kort rutt och kontrollera departure, descent och arrival. Ingen before_arrival vid högst 2000 block.
+- Flyg därefter en rutt över 2000 block och kontrollera att before_arrival börjar sin musiksekvens runt 1000 block från målet.
+- Kontrollera att ljudvolymen räcker, att ljudfilerna spelar upp rent och att displaytexten får plats.
 
-## Fördjupning och tester
-
-- [Kalibrering och provflygning](CALIBRATION.md): kontrollera installationen och prova funktionerna steg för steg i Minecraft.
-- [Teknisk flygreferens](FLIGHT-REFERENCE.md): ballongzoner, stabilisering, ankomstvillkor och loggformat.
-- [Testresultat](TEST_RESULTS.txt): vad de simulerade testerna täcker och vad som behöver provas i spelet.
-
-Kör testsviten från repots rot med `texlua`:
+Kör testsviten från paketets rot med `texlua`:
 
 ```sh
 texlua tests/flight.lua
@@ -71,4 +82,9 @@ texlua tests/integration.lua
 texlua tests/integration.lua yield
 texlua tests/zones_logging.lua
 texlua tests/v140.lua
+texlua tests/v150.lua
 ```
+
+Se `TEST_RESULTS.txt` för utförda simuleringar. Den ursprungliga [tekniska flygreferensen](https://github.com/Crispy-Monke-eSports/WeCruise/blob/main/FLIGHT-REFERENCE.md) finns kvar på GitHub. Flygloggen är oförändrad bortsett från versionsmetadata, nya faser och loggade plan-/klarteckenorder. Exportera hela `domination_logs/session_NNNN/` efter test.
+
+Kaptenen har bekräftat att v1.5.0 fungerade i Minecraft före justeringen av ankomstutropets avståndsgränser. De nya gränserna har verifierats i simulering.

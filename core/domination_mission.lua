@@ -16,6 +16,32 @@ function M.validate(d)
  if d.heading~=nil and not finite(h) then return nil,'Invalid heading (north/south/west/east)' end
  return {x=d.x,z=d.z,clearance=d.clearance,label=tostring(d.label or 'Destination'):sub(1,48),heading=h and h%360 or nil}
 end
+-- Planning and authorization are separate. A pending destination never becomes a navigation target.
+local function announce(m,event)
+ if not m.flightId then return end
+ m.announcements=m.announcements or {}
+ for _,name in ipairs(m.announcements) do if name==event then return end end
+ m.announcements[#m.announcements+1]=event
+end
+function M.plan(m,d,s,id)
+ if type(id)~='string' or id=='' then return false,'Missing flight plan ID' end
+ if m.dest and m.phase~='ARRIVED' then return false,'Flight active; use Hold before planning a new flight' end
+ local dest,err=M.validate(d);if not dest then return false,err end
+ local fault=m.phase=='FAULT'
+ M.hold(m,s)
+ m.pending=dest;m.flightId=id;m.announcements={}
+ m.phase=fault and 'FAULT' or 'WAIT_CLEARANCE'
+ m.message='Next destination saved - awaiting captain clearance'
+ announce(m,'before_departure')
+ return true,'Flight planned; departure clearance required'
+end
+function M.clearance(m,id,s)
+ if not m.pending or id~=m.flightId then return false,'No matching pending flight plan' end
+ local ok,msg=M.start(m,m.pending,s)
+ if not ok then return false,msg end
+ m.pending=nil
+ return true,'Departure cleared'
+end
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
@@ -25,7 +51,7 @@ function M.start(m,d,s)
  m.phase,m.message='DEPART','Climb before translation';return true
 end
 function M.hold(m,s,reason)
- m.dest=nil;m.started=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
 end
@@ -33,10 +59,10 @@ local function terrain(s)
  local r=s.radar
  return r and r.kind=='terrain' and r.ready and finite(r.clearance) and finite(r.surfaceRefY) and s.tilt<8
 end
-function M.step(m,s,gas)
+local function navigate(m,s,gas)
  if not m.dest then
   if (m.phase=='HOLD' or m.phase=='FAULT') and not m.hold then m.hold={x=s.x,y=s.y,z=s.z,heading=s.heading} end
-  if m.hold then return {x=m.hold.x,z=m.hold.z,y=m.hold.y,heading=m.hold.heading,vlimit=0.3,noTranslate=m.phase=='FAULT',brakeOnly=m.phase=='HOLD' and s.speed>0.6} end
+  if m.hold then return {x=m.hold.x,z=m.hold.z,y=m.hold.y,heading=m.hold.heading,vlimit=0.3,noTranslate=m.phase=='FAULT',brakeOnly=(m.phase=='HOLD' or m.phase=='WAIT_CLEARANCE') and s.speed>0.6} end
   return nil -- initial standby: attitude and heading only, leave gas settings intact
  end
  local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
@@ -136,13 +162,27 @@ function M.step(m,s,gas)
  if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED','Holding arrival position' end
  return g
 end
+function M.step(m,s,gas)
+ local g=navigate(m,s,gas)
+ if m.dest and m.flightId then
+  -- Announce departure only once the authorized departure procedure can run.
+  if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then announce(m,'departure') end
+  local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
+  if m.distanceTotal>2000 and remaining<=1000 and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN') then announce(m,'before_arrival') end
+  if m.phase=='DESCEND' then announce(m,'descent') end
+  if m.phase=='ARRIVED' then announce(m,'arrival') end
+ end
+ return g
+end
 function M.status(m,s,radar)
- radar=radar or s.radar;local d=m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
+ radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
+ local events={};for i,name in ipairs(m.announcements or {}) do events[i]=name end
+ local heading=m.pending and (m.pending.heading or (rem>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading)) or m.arrivalHeading
  local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
  if m.phase=='ARRIVED' then progress=1 end
- return {phase=m.phase,message=m.message,destination=d,cruiseY=C.cruiseY,distanceRemaining=rem,totalDistance=m.distanceTotal,progress=progress,
+ return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=C.cruiseY,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
- elapsed=m.started and s.time-m.started or 0,arrivalHeading=m.arrivalHeading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
+ elapsed=m.started and s.time-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}
 end
 return M
