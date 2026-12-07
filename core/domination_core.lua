@@ -170,7 +170,7 @@ local function status()
  st.heading,st.speed,st.vy=s.heading,s.speed,s.vyWorld
  st.pitch,st.roll,st.tilt=s.pitch,s.roll,s.tilt
  st.leveling=E.lastMotorOK==true and not issues.Level and os.clock()-s.time<C.sensorTimeout
- st.version='1.5.0';st.yawRate,st.pitchRate,st.rollRate=s.yawRate,s.pitchRate,s.rollRate
+ st.version='1.5.1';st.yawRate,st.pitchRate,st.rollRate=s.yawRate,s.pitchRate,s.rollRate
  st.pressure,st.angularSource,st.linearSource=s.pressure,s.angularSource,s.linearSource
  st.driveLimit=E.diag and E.diag.limit;st.learnedCap=E.diag and E.diag.learnedCap;st.gyroUse=E.diag and E.diag.utilization
  st.gyroSaturated=E.diag and E.diag.saturated;st.burnersFilled=E.gas.filled;st.burnersFillKnown=E.gas.knownFill
@@ -197,7 +197,7 @@ local function display()
   local st=status()
   term.clear()
   term.setCursorPos(1,1)
-  print(B.ship..' | CORE v1.5.0')
+  print(B.ship..' | CORE v1.5.1')
   print('Captain #'..captain..' | '..(link or 'No modem'))
   print(mission.phase..' | '..mission.message)
   if st then

@@ -178,7 +178,7 @@ function T.hardware(E)
 end
 function T.metadata()
  bootTag=tostring(os.getComputerID())..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
- local lines={line(os.clock(),'version','1.5.0'),line(os.clock(),'computerId',os.getComputerID()),line(os.clock(),'utcEpochMs',os.epoch and os.epoch('utc') or nil),line(os.clock(),'freeBytes',free()),line(os.clock(),'config',textutils.serialize(C)),line(os.clock(),'zones',textutils.serialize(Z.zones))}
+ local lines={line(os.clock(),'version','1.5.1'),line(os.clock(),'computerId',os.getComputerID()),line(os.clock(),'utcEpochMs',os.epoch and os.epoch('utc') or nil),line(os.clock(),'freeBytes',free()),line(os.clock(),'config',textutils.serialize(C)),line(os.clock(),'zones',textutils.serialize(Z.zones))}
  for _,name in ipairs({'getMass','getCenterOfMass','getInertiaTensor','getLogicalPose'}) do
   if sublevel and type(sublevel[name])=='function' then local ok,v=pcall(sublevel[name]);lines[#lines+1]=line(os.clock(),name,ok and textutils.serialize(v) or tostring(v)) end
  end

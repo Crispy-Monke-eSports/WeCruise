@@ -50,3 +50,14 @@ Vid kursändring: REALIGN har max 80 RPM differential (alltid begränsat av main
 Föreslagna mål, inte garanterad precision: rak kryssning pitch/roll inom ±0,5°, yaw inom ±1°, inga kontinuerliga oscillationer, aldrig overstress, höjd inom ±0,5 block vid höjdhållning, 42/42 brännare tillgängliga och högsta balanserade gasvolym när höjden medger det. 256 RPM är önskat för M1/M2 när yaw och attitydreserv tillåter. Testa H/HOLD, förlust av radar under ankomst, förlust av brygglänk, och kontrollerad hantering av simulerat periferi-/sensorfel medan skeppet är säkrat. Aktiv stabilisering kräver fungerande Core, sensorer och motorer; koppla inte bort kritiska gyrodelar under fri flygning.
 
 Efter provflygning, exportera hela aktuella `domination_logs/session_NNNN/` inklusive samtliga segment och gärna `domination_preflight.txt`. Där finns mätningar för vidare trimning av faktiska skeppet. Ett helt fysikbaserat kraft-/momentallokeringssystem med mätta hävarmar, kraftkurvor och tröghet kräver dessa fysiska data; det är inte möjligt att dimensionera exakt från det ursprungliga ZIP-arkivet ensamt.
+
+## Inventering i den riktiga världen
+
+Den märkta inventeringen visar samma motor-ID, propellergrupper och 42
+brännare som i testbygget. MID_A (suffix 3–5) är främre mittzon och MID_B
+(suffix 0–2) bakre mittzon. Mätningen av positiva börvärden och signerad
+dragkraft är inte ett oberoende fysiskt polaritetstest. Behåll de tidigare
+tecknen tills enskilda kontroller bekräftat dem. Följ steg 1–4 ovan med
+skeppet säkrat. Grupperingen är inte ett bevis på identisk massa eller
+flygdynamik. Radarens uppmätta kontakt vid inventeringen var terräng;
+kontrollera lägsta skrovdel separat.

@@ -77,26 +77,27 @@ attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping an
 local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
 -- Slow climb in mock pose; radar identifies same ground.
 for i=1,12 do pose.position.y=20+i*0.5;contact.distance=pose.position.y-19-0.01;run(1)end
-run(110);check(status.phase=='CRUISE','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>10000,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
+check(status.phase=='DEPART' and noDrive(),'still climbing after initial clearance')
+run(110);pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-0.01;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>10000,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
 check(command('go','go',{x=100,z=200,clearance=1}),'duplicate ack');run(0.6);check(status.destination.z==50000,'duplicate command id does not reroute')
 -- No false fault for quantization or a snapshot crossing a changed command.
-readOffset=1;run(5);check(status.phase=='CRUISE' and status.leveling,'1 RPM ignored even on stable command')
-readOffset=-2;run(5);check(status.phase=='CRUISE','2 RPM ignored');readOffset=0
-slowPressure=true;run(3);check(status.phase=='CRUISE' and status.leveling,'slow pressure never blocks gyro');slowPressure=false
-badPressure=true;run(6);check(status.phase=='CRUISE' and status.leveling and status.pressure==nil and math.abs(targets.M1)<=C.degradedMax,'missing pressure degrades cruise without stopping gyro');badPressure=false;run(30);check(status.pressure==1 and targets.M1==-256,'pressure recovery restores cruise')
+readOffset=1;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'1 RPM ignored even on stable command')
+readOffset=-2;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD'),'2 RPM ignored');readOffset=0
+slowPressure=true;run(3);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'slow pressure never blocks gyro');slowPressure=false
+badPressure=true;run(6);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling and status.pressure==nil and math.abs(targets.M1)<=C.degradedMax,'missing pressure degrades cruise without stopping gyro');badPressure=false;run(30);check(status.pressure==1 and targets.M1==-256,'pressure recovery restores cruise')
 -- Stable persistent wrong target is a real control failure, not a transient RPM warning.
 readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent target mismatch faults after dwell')
 readOffset=0;run(3);check(status.phase=='FAULT' and status.leveling,'mismatch recovery does not resume route')
-pose.position.y=35;contact.distance=15.99;check(flight('go-mismatch',d),'route rearmed');run(45);check(status.phase=='CRUISE' and targets.M1==-256,'cruise restored')
+pose.position.y=C.cruiseY;contact.distance=pose.position.y-19-0.01;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
 sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults')
 sourceLost=false;run(3);check(flight('go-source',d),'route rearmed after kinetic loss');run(45)
 -- Change commands while target read yields; stale readbacks must not latch fault.
 delayedRead=true
 for i=1,30 do attitude('y',((i%5)-2)*0.4);run(0.2) end
-attitude('y',0);run(4);check(status.phase=='CRUISE' and status.leveling,'changing commands with delayed readback tolerated');delayedRead=false
+attitude('y',0);run(4);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'changing commands with delayed readback tolerated');delayedRead=false
 -- A genuine stopped propeller is different from minor controller readback drift.
-stallBearing='ship_propeller_bearing_aft_port_1';run(12);check(status.phase=='CRUISE' and math.abs(targets.M1)<=C.degradedMax,'sustained actual bearing stop caps cruise without false latching')
-stallBearing=nil;run(30);check(status.phase=='CRUISE' and targets.M1==-256,'rotation recovery restores envelope')
+stallBearing='ship_propeller_bearing_aft_port_1';run(12);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and math.abs(targets.M1)<=C.degradedMax,'sustained actual bearing stop caps cruise without false latching')
+stallBearing=nil;run(30);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'rotation recovery restores envelope')
 -- Hardware fault: propulsion stopped, gyro remains best effort, no automatic route resume.
 stress=true;run(1.5);check(status.phase=='FAULT' and noDrive(),'overstress latches fault');stress=false;run(2);check(status.phase=='FAULT' and status.leveling and noDrive(),'recovered gyro but no route resume')
 check(flight('go2',d),'re-arm after health recovery');run(1);badPose=true;run(1.2);check(status.phase=='FAULT' and not status.leveling and noDrive(),'pose failure stops propulsion');badPose=false;run(1.5);check(status.phase=='FAULT' and status.leveling,'pose recovers without route resume')
@@ -105,6 +106,6 @@ check(flight('go4',d),'re-arm');run(1);badGas=true;run(2);check(status.phase=='F
 check(command('hold','hold'),'hold accepted');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination,'hold retains attitude')
 connected=41;run(2);check(not flight('reject',d),'missing burner prevents new flight');connected=42;run(2)
 -- Arrival on a separate short mission, with radar loss during descent.
-check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(5);check(status.phase=='DESCEND','descent entered');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
+check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(8);check(status.phase=='DESCEND','descent entered');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
 pose.position.y=20;contact={kind='terrain',distance=0.99};run(8);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
 console('PASS: '..checks..' Core integration assertions (mock scheduler/peripherals'..(yielding and ', yielding writes' or '')..').')
