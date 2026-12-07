@@ -55,6 +55,8 @@ function S.pollPressure(s)
  if ok and A.finite(p) and p>=0 then S.pressure=p;S.pressureTime=measuredAt;return true end
  return false,ok and 'Invalid air pressure value' or tostring(p)
 end
+-- Never derive a rate across a failed pose read. Native unit calibration is retained.
+function S.resetPose() S.previous=nil end
 function S.sample()
  local pose,poseTime,ax,ay,az,vx,vy,vz
  local function readPose() pose=sublevel.getLogicalPose();poseTime=os.clock() end
@@ -85,6 +87,7 @@ function S.sample()
  s.pitchRate,s.yawRate,s.rollRate=A.rot(A.conj(s.q),ar[1],ar[2],ar[3])
  s.vxWorld,s.vyWorld,s.vzWorld=lr[1],lr[2],lr[3];s.speed=A.norm(lr[1],lr[3])
  s.rate=A.norm(ar[1],ar[2],ar[3]);s.dt=valid and dt or 0.05
+ s.hasPoseInterval=not not valid
  s.discontinuity=prev~=nil and not valid
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil

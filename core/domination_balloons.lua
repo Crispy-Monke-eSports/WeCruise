@@ -1,5 +1,5 @@
--- Geometry-specific zone map from the 42-burner survey. MID chambers share commands,
--- with MID_A forward and MID_B aft, identified by the real-world marked survey.
+-- Geometry-specific zone map from the 42-burner survey. MID_A forward, MID_B aft.
+-- Both middle chambers have independent targets when gasIndependentZones is enabled.
 local A=require('domination_math');local C=require('domination_config');local V=require('domination_vertical')
 local Z={order={'FORE','MID_A','MID_B','AFT'},zones={},lookup={}}
 local function group(key,cap,suffixes)
@@ -13,7 +13,7 @@ for j=0,1 do
  group(j==0 and 'MID_B' or 'MID_A',1603,suffixes)
 end
 Z.capacity=13500
--- Equal fractional fill baseline; transfer volume from one end to the other.
+-- Legacy equal fractional fill baseline; transfer volume from one end to the other.
 -- At high fill the available trim shrinks naturally; attitude always owns the fast mixer.
 function Z.allocate(total,trim,reserve)
  total=A.clamp(total,0,Z.capacity)
@@ -28,6 +28,45 @@ function Z.allocate(total,trim,reserve)
  local bias=A.clamp(trim,-room,room)
  return {FORE=v-bias,MID_A=mid,MID_B=mid,AFT=v+bias},bias,2*cut
 end
+-- Four longitudinal chambers, two pitch-transfer pairs. The equivalent trim is
+-- endTransfer + middleLever * middleTransfer, measured in end-pair m3.
+-- At a given total and trim, solve a bounded one-dimensional allocation:
+-- e = trim - lever*m. Both pairs preserve volume unless reserve is authorized.
+-- Reserve is the existing per-side budget, SHARED by the two pairs (not doubled).
+-- Prefer no lift sacrifice; when necessary use only bounded, above-half headroom.
+function Z.allocateIndependent(total,trim,reserve)
+ total=A.clamp(total,0,Z.capacity)
+ local endCap,midCap=Z.zones.FORE.capacity,Z.zones.MID_A.capacity
+ local e0,m0=total*endCap/Z.capacity,total*midCap/Z.capacity
+ local lever=A.clamp(C.gasMidLever or 1/3,0.05,0.95)
+ local maxEnd,maxMid=C.gasPitchMax,A.clamp(C.gasMidTrimMax or 250,0,midCap/2)
+ local er=math.min(e0,endCap-e0,maxEnd);local mr=math.min(m0,midCap-m0,maxMid)
+ local em=er+math.min(math.max(0,e0-endCap/2),maxEnd-er)
+ local mm=mr+math.min(math.max(0,m0-midCap/2),maxMid-mr)
+ local t=math.min(math.abs(trim),maxEnd);local sign=trim<0 and -1 or 1
+ local budget=A.clamp(reserve or 0,0,C.gasReservePerEnd)
+ -- The sum of positive headroom deficits may not exceed budget. Its three
+ -- linear inequalities intersect with per-pair headroom and nonnegativity.
+ local function interval(q,b)
+  local lo=math.max(0,(q-em)/lever,(q-er-b)/lever)
+  local hi=math.min(mm,q/lever,mr+b,(b+er+mr-q)/(1-lever))
+  return lo,hi
+ end
+ local lo,hi=interval(t,0)
+ if lo>hi then
+  lo,hi=interval(t,budget)
+  if lo>hi then
+   local low,high=0,t
+   for _=1,36 do local q=(low+high)/2;local l,h=interval(q,budget);if l<=h then low=q else high=q end end
+   t=low;lo,hi=interval(t,budget)
+  end
+ end
+ local m=A.clamp(t*A.clamp(C.gasMidShare or .30,0,1),lo,hi)
+ local e=math.max(0,t-lever*m)
+ local ce,cm=math.max(0,e-er),math.max(0,m-mr)
+ e,m=e*sign,m*sign
+ return {FORE=e0-ce-e,MID_A=m0-cm-m,MID_B=m0-cm+m,AFT=e0-ce+e},e+lever*m,2*(ce+cm),e,m,ce,cm
+end
 -- Exact integer distribution, with at most 1 m3 difference within a chamber.
 function Z.targets(key,volume)
  local g=Z.zones[key];local n=#g.names;local total=A.clamp(A.round(volume),0,math.min(g.capacity,n*C.gasMax))
@@ -35,9 +74,29 @@ function Z.targets(key,volume)
  for i,name in ipairs(g.names) do out[name]=base+(i<=extra and 1 or 0) end
  return out
 end
--- MID must have identical per-index command distributions regardless of physical ordering.
+-- Round the four setpoints together so a pitch-only redistribution cannot
+-- introduce a one- or two-m3 collective error on every control iteration.
+function Z.roundZones(volumes)
+ local out,rank,total,base={},{},0,0
+ for i,key in ipairs(Z.order) do
+  local v=A.clamp(volumes[key],0,Z.zones[key].capacity)
+  local b=math.floor(v);out[key]=b;total=total+v;base=base+b
+  rank[#rank+1]={key=key,remainder=v-b,index=i}
+ end
+ table.sort(rank,function(a,b) if a.remainder==b.remainder then return a.index<b.index end;return a.remainder>b.remainder end)
+ local extra=A.round(total)-base
+ for _,r in ipairs(rank) do
+  if extra>0 and out[r.key]<Z.zones[r.key].capacity then out[r.key]=out[r.key]+1;extra=extra-1 end
+ end
+ return out
+end
+-- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
+ if g then g=V.protect(s,g) end -- never integrate a stale target below the sea floor
  local p=previous or {};local total=state.totalTarget
+ local independent=C.gasIndependentZones==true
+ local allocate=independent and Z.allocateIndependent or Z.allocate
+ local lever=A.clamp(C.gasMidLever or 1/3,0.05,0.95)
  -- Integrate the nominal lift request, not the intentionally withheld trim volume.
  if g and g.fullCruise and p.total and ((p.reserveCut or 0)>0 or p.recoverReserve) then total=p.total end
  if not total then return nil,p end
@@ -56,6 +115,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  if diag and diag.saturated and step>0 then step=0 end
+ -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
+ if s.vyWorld<0 and V.seaSinkLimit(s)==0 then step=math.max(0,step) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
@@ -63,7 +124,10 @@ function Z.plan(state,s,g,diag,previous,dt)
  local main=diag and diag.appliedMain or 0
  local mainFF=C.gasPitchMainFF*A.clamp(main*C.forwardSign/C.mainMax,-1,1)
  local bias=p.bias or (trim-(p.mainFF or 0))
- local actual=(A.finite(state.zones.FORE.volume) and A.finite(state.zones.AFT.volume)) and (state.zones.AFT.volume-state.zones.FORE.volume)/2 or nil
+ local actualEnd=(A.finite(state.zones.FORE.volume) and A.finite(state.zones.AFT.volume)) and (state.zones.AFT.volume-state.zones.FORE.volume)/2 or nil
+ local actualMid=(A.finite(state.zones.MID_A.volume) and A.finite(state.zones.MID_B.volume)) and (state.zones.MID_B.volume-state.zones.MID_A.volume)/2 or nil
+ local actual=actualEnd
+ if independent then actual=actualEnd and actualMid and (actualEnd+lever*actualMid) or nil end
  local lag=actual and trim-actual or nil
  local filtered=p.filtered or 0
  local effort=diag and diag.pitchDemand or 0
@@ -75,39 +139,56 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- trade that lift away while climbing, sinking, or close to collective saturation.
  if g.fullCruise and not g.brakeOnly and s.pressure and s.pressure>=C.gasPressureMin and diag and not diag.severe and not diag.saturated
   and diag.collective and diag.collective<maxCollective and math.abs(g.y-s.y)<=C.gasReserveMaxAltitudeError
-  and s.vyWorld>=-C.gasReserveMaxSink and error<=0.12 and s.tilt<2 then
+  and s.vyWorld>=-C.gasReserveMaxSink and error<=0.12 and s.tilt<2
+  and (not independent or (not state.degraded and A.finite(actualEnd) and A.finite(actualMid))) then
   reserve=C.gasReservePerEnd
  end
- local _,available=Z.allocate(total,trim,reserve)
+ local _,available=allocate(total,trim,reserve)
  trim=available
  local change=filtered*C.gasPitchGain
  local unloading=math.abs(mainFF)<math.abs(p.mainFF or mainFF)-1 or mainFF*(p.mainFF or mainFF)<0
- if diag and not diag.severe and not unloading and s.tilt<2 and math.abs(s.pitchRate)<0.6 and (not lag or math.abs(lag)<C.gasPitchLagMax or lag*change<0) then
+ -- Each transfer pair has its own tracking gate: a slow middle pair must not
+ -- be hidden by an opposite error at the ends. Freeze integration on missing
+ -- feedback or saturation; retain fast propeller stabilization.
+ local function tracking(wanted,measured,limit)
+  if not A.finite(measured) then return false end
+  local delta=(wanted or measured)-measured
+  return math.abs(delta)<limit or delta*change<0
+ end
+ local pairReady=not independent or (not state.degraded and not (diag and diag.saturated)
+  and tracking(p.endTrim,actualEnd,C.gasPitchLagMax) and tracking(p.midTrim,actualMid,C.gasMidLagMax or 80))
+ if diag and not diag.severe and not unloading and pairReady and s.tilt<2 and math.abs(s.pitchRate)<0.6 and (not lag or math.abs(lag)<C.gasPitchLagMax or lag*change<0) then
   bias=A.clamp(bias+A.clamp(change,-C.gasPitchSlew,C.gasPitchSlew)*dt,-C.gasPitchMax,C.gasPitchMax)
  end
  local wantedTrim=A.clamp(mainFF+bias,-C.gasPitchMax,C.gasPitchMax)
  local release=math.abs(wantedTrim)<math.abs(trim) or wantedTrim*trim<0
  trim=A.slew(trim,wantedTrim,release and C.gasPitchRelease or C.gasPitchSlew,dt)
- local volumes,allocatedBias,cut=Z.allocate(total,trim,reserve)
+ local volumes,allocatedBias,cut,endTrim,midTrim,endCut,midCut=allocate(total,trim,reserve)
+ endTrim,midTrim,endCut,midCut=endTrim or allocatedBias,midTrim or 0,endCut or cut/2,midCut or 0
  -- Track allocation limits to avoid accumulating an unreachable differential.
  if math.abs(allocatedBias-trim)>0.01 then bias=A.clamp(allocatedBias-mainFF,-C.gasPitchMax,C.gasPitchMax) end
  -- Do not abruptly rebalance a pre-existing nonuniform fill. Rate limit each chamber
  -- from actual commanded volume, with a larger emergency deflation allowance.
- local targets={};local applied={}
+ local targets={};local applied={};local alpha=1
  for _,key in ipairs(Z.order) do
   local z=state.zones[key];local fraction=Z.zones[key].capacity/Z.capacity
   local delta=volumes[key]-z.commanded
   local lim=(delta>=0 and C.gasRise or C.gasFall)*dt*fraction+(release and C.gasPitchRelease or C.gasPitchSlew)*dt
   local nextVol=z.commanded+A.clamp(delta,-lim,lim)
-  -- MID shared command: both chambers have equal count and capacity. If commanded
-  -- amounts differ (e.g. manual change), move both gradually toward the same mean.
   applied[key]=nextVol
+  if independent and math.abs(delta)>1e-9 then alpha=math.min(alpha,lim/math.abs(delta)) end
  end
- local mid=(applied.MID_A+applied.MID_B)/2
- -- Limit individual burner change in hardware as well, so manual mismatches converge gently.
- applied.MID_A,applied.MID_B=mid,mid
- for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,applied[key])) do targets[n]=v end end
+ if independent then
+  -- A common interpolation fraction keeps the commanded total on the line
+  -- between old and new totals, rather than losing lift from unequal clipping.
+  for _,key in ipairs(Z.order) do local old=state.zones[key].commanded;applied[key]=old+alpha*(volumes[key]-old) end
+ else
+  local mid=(applied.MID_A+applied.MID_B)/2
+  applied.MID_A,applied.MID_B=mid,mid
+ end
+ local integerApplied=independent and Z.roundZones(applied) or applied
+ for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering}
+ return targets,{trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

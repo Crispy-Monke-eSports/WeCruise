@@ -45,13 +45,13 @@ end
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
- m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
+ m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
  m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.phase,m.message='DEPART','Climb before translation';return true
 end
 function M.hold(m,s,reason)
- m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
 end
@@ -68,8 +68,17 @@ local function navigate(m,s,gas)
  local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed}
  local radar=s.radar;local ground=terrain(s)
- local target=ground and radar.surfaceRefY+d.clearance or nil
+ local terrainTarget=ground and radar.surfaceRefY+d.clearance or nil
+ local floor=V.floorY()
+ local target=terrainTarget and math.max(terrainTarget,floor) or nil
+ local seaLimited=terrainTarget and terrainTarget<=floor or false
  local validTarget=target and target<=M.guard and target>=M.minY
+ -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
+ -- Keep the normal radar, XY/Z, heading, rate and stability gates.
+ local gap=ground and (seaLimited and s.y-floor or radar.clearance-d.clearance) or nil
+ local function atHeight(tolerance)
+  return validTarget and s.y>=floor and math.abs(gap)<=tolerance
+ end
  if m.phase=='DEPART' then
   local clearance=ground and radar.clearance>=C.takeoffClearance
   local canDepart=clearance or (radar and radar.ready and radar.kind=='NO RETURN' and (s.y-m.depart.y>=C.takeoffRise or (finite(radar.range) and radar.range>=C.takeoffClearance)))
@@ -133,9 +142,9 @@ local function navigate(m,s,gas)
  end
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
- if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and math.abs(radar.clearance-d.clearance)<=0.6 then
+ if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true
-  m.message='Holding arrival position';return g
+  m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
  -- Gate descent on continuous final heading and stationary horizontal position. A loss
  -- of heading/radar/position invalidates the permission, including after ARRIVED.
@@ -154,23 +163,47 @@ local function navigate(m,s,gas)
   m.message=not validTarget and 'Waiting for valid terrain radar' or not headingOK and 'Aligning final heading - descent inhibited' or 'Holding for stable arrival alignment'
   return g
  end
- m.phase,m.message='DESCEND','Controlled arrival';m.holdY=nil;m.arrivalY=target
- local gap=radar.clearance-d.clearance
+ m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
  g.y=target;g.arrivalAligned=true
  profile(s,g,true)
  -- Slow correction upwards when below requested arrival height.
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
- local settled=math.abs(gap)<=M.clearanceTolerance and finite(radar.measured) and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance
+ local measuredOK=finite(radar.measured) and (seaLimited and radar.measured>=d.clearance-M.clearanceTolerance or not seaLimited and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance)
+ local settled=atHeight(M.clearanceTolerance) and measuredOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate
  m.dwell=settled and (m.dwell or s.time) or nil
- if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED','Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
+ if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
  return g
+end
+-- Reacquire an already authorized route with a fresh pose and radar.
+-- Never restore stale descent permission or rotate during a renewed climb.
+function M.resume(m,s)
+ if not m.dest then return end
+ local prior=m.phase
+ if m.savedElapsed then
+  m.started=s.time-m.savedElapsed
+  if m.savedArrived then m.arrivedAt=s.time end
+  m.savedElapsed=nil
+ end
+ m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
+ m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil
+ local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
+ local landing=prior=='ARRIVED' or prior=='DESCEND' or prior=='ALIGN'
+ if prior=='ARRIVED' or m.savedArrived then m.savedArrived=true;m.returning=true end
+ local near=dist<=(m.returning and 0.35 or 1)
+ local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance
+ if landing and near and headingOK then
+  m.phase='ALIGN';m.message='Revalidating saved arrival position'
+ else
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y))
+  m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
+ end
 end
 function M.step(m,s,gas)
  local g=navigate(m,s,gas)
- if m.dest and m.flightId then
+ if m.dest and m.flightId and not m.returning and not m.savedArrived then
   -- Announce departure only once the authorized departure procedure can run.
   if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then announce(m,'departure') end
   local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
@@ -178,7 +211,8 @@ function M.step(m,s,gas)
   if m.phase=='DESCEND' then announce(m,'descent') end
   if m.phase=='ARRIVED' then announce(m,'arrival') end
  end
- return g
+ if m.returning and m.phase=='ARRIVED' then m.returning=nil end
+ return V.protect(s,g)
 end
 function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
@@ -188,7 +222,7 @@ function M.status(m,s,radar)
  if m.phase=='ARRIVED' then progress=1 end
  return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=C.cruiseY,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
- elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
+ elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY())<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}
 end
 return M

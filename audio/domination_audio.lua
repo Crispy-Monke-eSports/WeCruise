@@ -21,7 +21,12 @@ local function receive()
  while true do
   local id,p=rednet.receive(B.protocol)
   if id==core and B.valid(p,'status') then
-   A.sync(state,p.body)
+   local changed=A.sync(state,p.body)
+   -- Stop already buffered sound too, even if the player just finished submitting it.
+   if changed then
+    local speaker=getSpeaker()
+    if speaker and speaker.stop then pcall(speaker.stop) end
+   end
    -- A cleared plan can wake the playback coroutine without sending orders to Core.
    os.queueEvent('wecruise_audio_update')
   end

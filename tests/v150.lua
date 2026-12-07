@@ -1,10 +1,11 @@
 -- Plan authorization, reliable audio event ledger, and sample-accurate playback envelope.
 package.path='core/?.lua;audio/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local M=require('domination_mission');local C=require('domination_config');local A=require('domination_audio_events')
+local M=require('domination_mission');local C=require('domination_config');C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local A=require('domination_audio_events')
 local n=0
 local function check(ok,msg) assert(ok,msg);n=n+1 end
 local function sample(z,y)
- return {x=0,z=z or 0,y=y or 20,heading=0,tilt=0,rate=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,time=0,dt=.05,pressure=1}
+ return {x=0,z=z or 0,y=y or 80,heading=0,tilt=0,rate=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,time=0,dt=.05,pressure=1}
 end
 local function radar(s,ground) s.radar={kind='terrain',ready=true,surfaceRefY=ground,clearance=s.y-ground,measured=s.y-ground} end
 local function status(m,s)return M.status(m,s,s.radar) end
@@ -24,21 +25,21 @@ check(m.phase=='DEPART' and m.dest and not m.pending,'active only after clearanc
 check(not M.clearance(m,'p2',s),'second clearance refused')
 check(not M.plan(m,{x=1,z=1,clearance=1},s,'p3'),'active flight cannot be silently replaced')
 M.step(m,s,gas);check(events(m)=='before_departure','departure audio waits for radar when departure is inhibited')
-radar(s,19);M.step(m,s,gas);check(events(m)=='before_departure,departure','departure event when climbing permitted')
-s.y=C.cruiseY;radar(s,19);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);check(m.phase=='ALT_HOLD','enters cruise')
+radar(s,79);M.step(m,s,gas);check(events(m)=='before_departure,departure','departure event when climbing permitted')
+s.y=C.cruiseY;radar(s,79);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);check(m.phase=='ALT_HOLD','enters cruise')
 s.z=1000;M.step(m,s,gas);check(events(m)=='before_departure,departure','1001 blocks not yet')
 s.z=1001;M.step(m,s,gas);check(events(m)=='before_departure,departure,before_arrival','1000 blocks and long flight')
 s.z=1000;M.step(m,s,gas);s.z=1001;M.step(m,s,gas);check(#m.announcements==3,'threshold recross does not duplicate')
 s.z=2001;M.step(m,s,gas);check(m.phase=='ALIGN','arrival alignment')
 s.time=s.time+C.arrivalAlignDwell+.1;M.step(m,s,gas);check(m.phase=='DESCEND' and m.announcements[4]=='descent','descent event on actual gated transition')
 s.radar=nil;M.step(m,s,gas);check(m.phase=='ALIGN','alignment loss')
-radar(s,19);M.step(m,s,gas);s.time=s.time+C.arrivalAlignDwell+.1;M.step(m,s,gas);check(m.phase=='DESCEND' and #m.announcements==4,'resumed descent no duplicate')
-s.y=20;radar(s,19);M.step(m,s,gas);s.time=s.time+C.arrivalDwell+.1;M.step(m,s,gas);check(m.phase=='ARRIVED' and m.announcements[5]=='arrival','arrival event only after settled dwell')
+radar(s,79);M.step(m,s,gas);s.time=s.time+C.arrivalAlignDwell+.1;M.step(m,s,gas);check(m.phase=='DESCEND' and #m.announcements==4,'resumed descent no duplicate')
+s.y=80;radar(s,79);M.step(m,s,gas);s.time=s.time+C.arrivalDwell+.1;M.step(m,s,gas);check(m.phase=='ARRIVED' and m.announcements[5]=='arrival','arrival event only after settled dwell')
 M.step(m,s,gas);check(#m.announcements==5,'arrival hold no duplicate')
 local finished=status(m,s).elapsed;s.time=s.time+60;M.step(m,s,gas);check(status(m,s).elapsed==finished,'arrived flight duration remains frozen')
 check(M.plan(m,{x=0,z=4001,clearance=1},s,'p4'),'plan from arrived')
-g=M.step(m,s,gas);check(g.z==2001 and g.y==20,'new plan holds arrival position')
-check(M.clearance(m,'p4',s),'exact 2000 route');s.y=C.cruiseY;radar(s,19);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);s.z=3001;M.step(m,s,gas);check(events(m)=='before_departure,departure','exactly 2000 excludes before_arrival')
+g=M.step(m,s,gas);check(g.z==2001 and g.y==80,'new plan holds arrival position')
+check(M.clearance(m,'p4',s),'exact 2000 route');s.y=C.cruiseY;radar(s,79);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);s.z=3001;M.step(m,s,gas);check(events(m)=='before_departure,departure','exactly 2000 excludes before_arrival')
 M.hold(m,s);check(not m.flightId and not m.pending and not m.dest,'hold cancels active ledger')
 check(M.plan(m,{x=0,z=2000,clearance=1},s,'p5'),'pending after hold');M.hold(m,s);check(not M.clearance(m,'p5',s),'hold cancels authorization')
 -- Audio receives status snapshots asynchronously. Repeated packets and missed transitions.
@@ -53,6 +54,26 @@ A.sync(a,plan);check(A.pop(a).name=='before_departure','new ledger after cancell
 local b=A.new();A.sync(b,{flightId='b',phase='CRUISE',announcements={'before_departure','departure'}});check(not A.pop(b),'audio restart in cruise does not replay old calls')
 A.sync(b,{flightId='b',phase='CRUISE',announcements={'before_departure','departure','before_arrival'}});check(A.pop(b).name=='before_arrival','new live event after restart')
 local c=A.new();A.sync(c,plan);check(A.pop(c).name=='before_departure','audio boots with pending plan')
+-- Audio gate: no replay after mute, even when the audio computer missed muted packets.
+local a=A.new()
+local function snap(enabled,revision,events,skip,flight,pending)
+ return {flightId=flight or 'mute-flight',phase=pending and 'WAIT_CLEARANCE' or 'CRUISE',departurePending=pending,announcements=events,announcementsEnabled=enabled,audioRevision=revision,audioSkipFlightId=flight or 'mute-flight',audioSkipEvents=skip}
+end
+A.sync(a,{announcements={},announcementsEnabled=true,audioRevision=0})
+A.sync(a,snap(true,0,{'before_departure'}));local active=A.pop(a);check(A.current(a,active),'active announcement before mute')
+A.sync(a,snap(true,0,{'before_departure','departure'}));check(#a.queue==1,'second announcement queued')
+check(A.sync(a,snap(false,1,{'before_departure','departure'})),'mute transition signaled')
+check(not A.current(a,active) and not A.pop(a),'mute cancels active and clears queue')
+A.sync(a,snap(false,1,{'before_departure','departure','before_arrival'}));check(not A.pop(a),'events while muted skipped')
+A.sync(a,snap(true,0,{'before_departure','departure'}));check(not a.enabled and not A.pop(a),'old revision cannot unmute')
+A.sync(a,snap(true,2,{'before_departure','departure','before_arrival'},{'before_departure','departure','before_arrival'}));check(not A.pop(a) and not A.current(a,active),'unmute does not revive cancelled audio')
+A.sync(a,snap(true,2,{'before_departure','departure','before_arrival','descent'},{'before_departure','departure','before_arrival'}));check(A.pop(a).name=='descent','new event plays after unmute')
+local missed=A.new();A.sync(missed,{announcements={},announcementsEnabled=true,audioRevision=0});A.sync(missed,snap(true,0,{'before_departure'}));local old=A.pop(missed)
+check(A.sync(missed,snap(true,2,{'before_departure','departure','before_arrival','descent'},{'before_departure','departure','before_arrival'})),'missed toggle detected by revision')
+check(not A.current(missed,old) and A.pop(missed).name=='descent' and not A.pop(missed),'missed muted snapshots do not replay history')
+local reboot=A.new();A.sync(reboot,snap(false,3,{'before_departure'},nil,'new-flight',true));check(not A.pop(reboot),'audio reboot while muted does not play pending plan')
+A.sync(reboot,snap(true,4,{'before_departure'},{'before_departure'},'new-flight',true));check(not A.pop(reboot),'enable while pending does not replay')
+A.sync(reboot,snap(true,4,{'before_departure'},nil,'later-flight',true));check(A.pop(reboot).name=='before_departure','later route plays normally')
 -- Mock DFPWM decoder emits constant PCM samples, allowing exact envelope assertions.
 package.preload['cc.audio.dfpwm']=function() return {make_decoder=function() return function(raw)local out={};for i=1,#raw*8 do out[i]=raw:byte(1) end;return out end end} end
 local music=string.rep(string.char(100),3100);local voice=string.rep(string.char(80),6000)

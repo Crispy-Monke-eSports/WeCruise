@@ -31,6 +31,7 @@ local function trim(old,error,rate,output,capacity,k,dt)
  return old
 end
 function F.step(f,s,g,health)
+ g=V.protect(s,g) -- latest pose, even when the navigation worker has an older goal
  local dt=s.dt;health=health or {};f.holdHeading=f.holdHeading or s.heading
  local heading=headingTo(s,g,f) or s.heading
  -- q^-1 * desired level heading: local shortest-path quaternion error.
@@ -88,7 +89,7 @@ function F.step(f,s,g,health)
  local cruise=g and g.travel and g.fullCruise and not f.precision and not g.brakeOnly
  local actualMain=math.abs(f.appliedMain or f.main)
  local severe=s.tilt>C.hardTilt or s.rate>C.hardRate or scale<0.8 or (s.pressure and s.pressure<C.pressureMin)
- local hardFault=health.blockDrive or health.gyroFault
+ local hardFault=health.blockDrive or health.gyroFault or (g and (g.recovery or g.seaRecovery))
  local max=health.degraded and math.min(C.degradedMax,C.mainMax) or C.mainMax
  local escalate=s.tilt>=C.throttleEscalateTilt or tiltRate>=C.throttleEscalateRate or use>=C.throttleEscalateUse
  local stage='READY'
@@ -133,11 +134,11 @@ function F.step(f,s,g,health)
  f.limit=math.min(max,f.limit)
  local accelScale=clamp(1-0.65*math.max(math.abs(s.pitch)/pitchSoft,math.abs(s.roll)/C.softTilt,tiltRate/C.softRate),C.throttleMinSlewFraction,1)
  -- Precision and braking do not inherit cruise learning. Hard faults still win.
- if health.blockDrive or health.gyroFault or severe then f.precisionLimit=0
+ if hardFault or severe then f.precisionLimit=0
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end
  local driveCap=cruise and f.limit or (g and g.brakeOnly and math.min(max,64) or math.min(max,f.precisionLimit))
- if health.blockDrive or health.gyroFault or severe then driveCap=0 end
+ if hardFault or severe then driveCap=0 end
  local m,t=0,0
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
@@ -157,7 +158,7 @@ function F.step(f,s,g,health)
   -- Aim at full thrust only with measured braking room and alignment.
   if g.travel and g.fullCruise and not f.precision and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
  end
- local hard=health.blockDrive or health.gyroFault or severe
+ local hard=hardFault or severe
  if hard then f.main,f.side=0,0 else
   f.main=slew(f.main,m,math.abs(m)<math.abs(f.main) and C.mainFall or C.mainSlew*accelScale,dt)
   f.side=slew(f.side,t,C.sideSlew,dt)

@@ -1,0 +1,90 @@
+-- Single replaceable checkpoint. Never executes saved data or restores motor commands.
+local A=require('domination_math')
+local C=require('domination_config')
+local M=require('domination_mission')
+local X={path='/blackbox.txt',version=1}
+local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,DESCEND=true,ARRIVED=true}
+local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,DESCEND=true,ARRIVED=true}
+local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
+local function pose(p)
+ if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
+ return {x=p.x,y=p.y,z=p.z,heading=p.heading}
+end
+local function valid(d)
+ if type(d)~='table' or d.schema~=X.version or not phases[d.resumePhase] or (d.phase~=d.resumePhase and d.phase~='SENSOR_RECOVERY') then return nil,'Invalid blackbox schema or phase' end
+ if type(d.announcementsEnabled)~='boolean' or type(d.announcements)~='table' then return nil,'Invalid blackbox audio state' end
+ local p=d.resumePhase;local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
+ if d.hold~=nil then m.hold=pose(d.hold);if not m.hold then return nil,'Invalid hold pose' end end
+ if d.pending~=nil then m.pending=M.validate(d.pending);if not m.pending or (p~='WAIT_CLEARANCE' and p~='FAULT') then return nil,'Invalid pending plan' end end
+ if p=='WAIT_CLEARANCE' and not m.pending then return nil,'Pending plan missing' end
+ if active[p] then
+  m.dest=M.validate(d.destination);m.depart=pose(d.depart)
+  if not m.dest or not m.depart or m.pending or d.authorized~=true or not A.finite(d.arrivalHeading) or not A.finite(d.departY) or d.departY<C.minY or d.departY>C.guardY or not A.finite(d.distanceTotal) or d.distanceTotal<0 or not A.finite(d.elapsed) or d.elapsed<0 then return nil,'Invalid authorized flight' end
+  m.departY=d.departY;m.arrivalHeading=d.arrivalHeading;m.distanceTotal=d.distanceTotal
+  m.savedElapsed=d.elapsed;m.savedArrived=d.arrived==true or p=='ARRIVED';m.returning=d.returning==true or (m.savedArrived and p~='ARRIVED')
+  if d.arrivalY~=nil then if not A.finite(d.arrivalY) or d.arrivalY<C.minY or d.arrivalY>C.guardY then return nil,'Invalid arrival altitude' end;m.arrivalY=d.arrivalY end
+ elseif d.destination~=nil or d.authorized then return nil,'Unauthorized destination in blackbox' end
+ if m.dest or m.pending then
+  if type(d.flightId)~='string' or #d.flightId==0 or #d.flightId>100 then return nil,'Invalid flight ID' end
+  m.flightId=d.flightId;m.announcements={};local seen={}
+  for _,e in ipairs(d.announcements) do if not allowed[e] or seen[e] then return nil,'Invalid announcement ledger' end;seen[e]=true;m.announcements[#m.announcements+1]=e end
+  if not seen.before_departure then return nil,'Missing plan event' end
+  if m.returning and not m.savedArrived then return nil,'Return without completed arrival' end
+  if m.savedArrived and not seen.arrival then return nil,'Missing arrival event' end
+ end
+ if p=='FAULT' and type(d.faultReason)~='string' then return nil,'Missing fault reason' end
+ return m
+end
+function X.snapshot(m,enabled,recovering,fault,now)
+ local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
+ local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
+ return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
+  destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
+  arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
+  hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
+  updatedUtc=os.epoch and os.epoch('utc') or nil}
+end
+function X.key(d)
+ -- No writes for changing coordinates, clock or message alone.
+ return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+end
+local function read(path)
+ local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()
+ assert(type(raw)=='string' and #raw<=32768,'Invalid checkpoint length')
+ local d=textutils.unserialize(raw);local m,why=valid(d);assert(m,why);return d,m
+end
+function X.load()
+ local ok,d,m=pcall(function()
+  for _,suffix in ipairs({'.pending','.tmp','.bak','.invalid'}) do assert(not fs.exists(X.path..suffix),'Interrupted blackbox update; manual review required: '..suffix) end
+  if fs.exists(X.path) then return read(X.path) end
+
+ end)
+ if not ok then return nil,nil,tostring(d) end
+ return d,m,nil
+end
+function X.save(d)
+ local ok,why=pcall(function()
+  assert(valid(d),'Refusing invalid checkpoint')
+  local tmp,bak=X.path..'.tmp',X.path..'.bak'
+  local mark=assert(fs.open(X.path..'.pending','w'),'Cannot mark checkpoint update');mark.write('Update in progress');mark.close()
+  if fs.exists(tmp) then fs.delete(tmp) end
+  local f=assert(fs.open(tmp,'w'),'Cannot write blackbox');f.write(textutils.serialize(d));f.close();read(tmp)
+  if fs.exists(bak) then fs.delete(bak) end
+  if fs.exists(X.path) then fs.move(X.path,bak) end
+  fs.move(tmp,X.path)
+  if fs.exists(bak) then fs.delete(bak) end
+  fs.delete(X.path..'.pending')
+ end)
+ if not ok then
+  -- A full/read-only disk might prevent creating a marker. If possible, invalidate the old
+  -- checkpoint rather than allowing a stale clearance to be restored after a reboot.
+  pcall(function()
+   if not fs.exists(X.path..'.pending') and fs.exists(X.path) then
+    if fs.exists(X.path..'.invalid') then fs.delete(X.path..'.invalid') end
+    fs.move(X.path,X.path..'.invalid')
+   end
+  end)
+ end
+ return ok,not ok and tostring(why) or nil
+end
+return X

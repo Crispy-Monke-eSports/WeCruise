@@ -1,25 +1,36 @@
 -- Consume Core's ordered per-flight event ledger; repeated status packets are harmless.
 local A={}
 local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
-function A.new() return {initialized=false,id=nil,seen={},queue={}} end
+function A.new() return {initialized=false,id=nil,seen={},queue={},enabled=true,revision=nil,generation=0} end
 function A.sync(a,st)
- if type(st)~='table' or type(st.announcements)~='table' then return end
+ if type(st)~='table' then return end
+ local enabled=st.announcementsEnabled~=false and st.audioSilent~=true -- older Core compatibility
+ local revision=st.audioRevision
+ local boot=st.audioBoot
+ if boot==a.boot and type(revision)=='number' and type(a.revision)=='number' and revision<a.revision then return false end
+ local changed=(a.enabled~=enabled) or (a.revision~=nil and revision~=a.revision) or (a.boot~=nil and boot~=a.boot)
+ if changed then a.generation=a.generation+1;a.queue={} end
+ a.enabled=enabled;a.revision=revision;a.boot=boot
  local id=type(st.flightId)=='string' and st.flightId or nil
  if st.phase=='FAULT' and not st.departurePending then id=nil end
- if a.id~=id then a.id=id;a.seen={};a.queue={} end
+ if a.id~=id then a.id=id;a.seen={};a.queue={};a.generation=a.generation+1 end
  local first=not a.initialized;a.initialized=true
- if not id then return end
- for _,name in ipairs(st.announcements) do
+ if not id then return changed end
+ if st.audioSkipFlightId==id and type(st.audioSkipEvents)=='table' then
+  for _,name in ipairs(st.audioSkipEvents) do if allowed[name] then a.seen[name]=true end end
+ end
+ for _,name in ipairs(type(st.announcements)=='table' and st.announcements or {}) do
   if allowed[name] and not a.seen[name] then
    a.seen[name]=true
    -- If the audio computer boots during an active flight, don't replay historical calls.
    -- A planned flight is the exception: its pre-departure call is still relevant.
-   if not first or (st.departurePending and name=='before_departure') then
-    a.queue[#a.queue+1]={id=id,name=name}
+   if enabled and (not first or (st.departurePending and name=='before_departure')) then
+    a.queue[#a.queue+1]={id=id,name=name,generation=a.generation}
    end
   end
  end
+ return changed
 end
 function A.pop(a) return table.remove(a.queue,1) end
-function A.current(a,job) return job and job.id==a.id end
+function A.current(a,job) return job and a.enabled and job.id==a.id and job.generation==a.generation end
 return A
