@@ -46,6 +46,7 @@ local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
+ st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled

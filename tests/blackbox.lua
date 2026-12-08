@@ -20,4 +20,25 @@ raw,loaded=X.load();check(loaded.savedArrived and loaded.arrivalHeading==180 and
 s.x=200;s.z=5000;s.heading=0;s.y=80;s.radar.clearance=13;M.resume(loaded,s);check(loaded.phase=='DEPART' and loaded.returning,'wrong heading at low altitude forces new climb')
 local g=M.step(loaded,s,{ready=true});check(g.heading==0 and g.x==s.x and g.z==s.z and #loaded.announcements==4,'silent climb uses present position and heading')
 check(X.save(X.snapshot(loaded,true,false,nil,1)),'return checkpoint');raw,loaded=X.load();check(loaded.returning and loaded.savedArrived,'return intent survives another reboot')
-print('PASS: '..n..' blackbox validation, durability and re-acquisition assertions.')
+-- Real schema-1 shape: fields added during migration can be absent.
+local legacy=X.snapshot(m,true,false,nil,200);legacy.schema=1;legacy.planRevision=nil;legacy.originalTarget=nil;legacy.recorderFlightId=nil;legacy.recordingStarted=nil;legacy.recordingPending=nil
+disk.files={['/blackbox.txt']=textutils.serialize(legacy)}
+raw,loaded,err=X.load()
+check(raw.schema==1 and loaded.dest and loaded.planRevision==1 and loaded.originalTarget.x==loaded.dest.x and not err,'legacy authorized arrival migrates in memory')
+local upgraded=X.snapshot(loaded,true,false,nil,200)
+check(upgraded.schema==2 and upgraded.recorderFlightId=='flight' and X.key(raw)~=X.key(upgraded),'new schema forces durable write')
+check(X.save(upgraded),'schema 2 committed');raw,loaded=X.load()
+check(raw.schema==2 and loaded.savedArrived and #loaded.announcements==4,'schema upgrade preserves completion and audio ledger')
+-- A pending plan never receives recorder ownership or movement authority.
+local p=M.new();assert(M.plan(p,d,s,'pending'));local pending2=X.snapshot(p,false,false,nil,1);pending2.schema=1;pending2.originalTarget=nil;pending2.authorized=nil;pending2.planRevision=nil
+disk.files={['/blackbox.txt']=textutils.serialize(pending2)};raw,loaded=X.load()
+check(loaded.pending and not loaded.dest and loaded.originalTarget.x==d.x,'legacy pending migrates without authorization')
+check(not X.snapshot(loaded,false,false,nil,1).recorderFlightId,'pending recorder remains unassigned')
+local invalid=X.snapshot(loaded,false,false,nil,1);invalid.recorderFlightId='pending'
+check(not X.save(invalid),'pending cannot own an active recorder')
+disk.files={};local mismatch=upgraded;mismatch.recorderFlightId='different-flight';check(not X.save(mismatch),'recorder identity mismatch rejected')
+disk.files={};upgraded.recorderFlightId='flight';upgraded.schema=999;disk.files['/blackbox.txt']=textutils.serialize(upgraded);raw,loaded,err=X.load()
+check(err and err:find('Unsupported checkpoint schema',1,true) and not loaded,'future schema does not restore authority')
+upgraded.schema=2;disk.files={['/blackbox.txt']=textutils.serialize(upgraded),['/blackbox.txt.pending']='interrupted'}
+raw,loaded,err=X.load();check(err and not loaded,'interrupted schema transaction remains fail closed')
+print('PASS: '..n..' blackbox validation, schema migration, durability and re-acquisition assertions.')

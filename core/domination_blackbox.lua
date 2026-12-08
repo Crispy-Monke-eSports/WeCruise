@@ -1,8 +1,10 @@
 -- Single replaceable checkpoint. Never executes saved data or restores motor commands.
+-- wecruise-checkpoint-readable: 1,2
+-- wecruise-checkpoint-write: 2
 local A=require('domination_math')
 local C=require('domination_config')
 local M=require('domination_mission');local Search=require('domination_site_search')
-local X={path='/blackbox.txt',version=1}
+local X={path='/blackbox.txt',version=2};local State=require('domination_state')
 local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
 local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
 local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
@@ -10,21 +12,44 @@ local function pose(p)
  if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
  return {x=p.x,y=p.y,z=p.z,heading=p.heading}
 end
+-- The old format accumulated optional fields while still reporting schema 1.
+-- Validate the migrated copy; the disk is not changed until an ordinary
+-- durable save. Preserve existing authority only, never infer a new clearance.
+function X.migrate(raw)
+ if type(raw)~='table' then return nil,'Invalid checkpoint object' end
+ if raw.schema~=1 and raw.schema~=X.version then return nil,'Unsupported checkpoint schema '..tostring(raw.schema) end
+ local d=State.copy(raw)
+ if d.schema==1 then
+  d.schema=X.version
+  if d.flightId then d.planRevision=d.planRevision or 1 end
+  if d.authorized==true and d.destination then
+   d.originalTarget=d.originalTarget or State.copy(d.destination)
+   if not d.recordingPending then d.recorderFlightId=d.flightId end
+  elseif d.pending then d.originalTarget=d.originalTarget or State.copy(d.pending) end
+  d.authorized=d.authorized==true
+ end
+ return d
+end
 local function valid(d)
  if type(d)~='table' or d.schema~=X.version or not phases[d.resumePhase] or (d.phase~=d.resumePhase and d.phase~='SENSOR_RECOVERY') then return nil,'Invalid blackbox schema or phase' end
+ if type(d.authorized)~='boolean' then return nil,'Invalid authorization flag' end
  if type(d.announcementsEnabled)~='boolean' or type(d.announcements)~='table' then return nil,'Invalid blackbox audio state' end
  local p=d.resumePhase;local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
  if d.hold~=nil then m.hold=pose(d.hold);if not m.hold then return nil,'Invalid hold pose' end end
  if d.pending~=nil then m.pending=M.validate(d.pending);if not m.pending or (p~='WAIT_CLEARANCE' and p~='FAULT') then return nil,'Invalid pending plan' end end
  if p=='WAIT_CLEARANCE' and not m.pending then return nil,'Pending plan missing' end
+ if m.pending then
+  m.originalTarget=M.validate(d.originalTarget or d.pending)
+  if not m.originalTarget or m.originalTarget.x~=m.pending.x or m.originalTarget.z~=m.pending.z or m.originalTarget.clearance~=m.pending.clearance or m.originalTarget.heading~=m.pending.heading then return nil,'Invalid pending original target' end
+ end
  if active[p] then
   m.dest=M.validate(d.destination);m.depart=pose(d.depart)
   if not m.dest or not m.depart or m.pending or d.authorized~=true or not A.finite(d.arrivalHeading) or not A.finite(d.departY) or d.departY<C.minY or d.departY>C.guardY or not A.finite(d.distanceTotal) or d.distanceTotal<0 or not A.finite(d.elapsed) or d.elapsed<0 then return nil,'Invalid authorized flight' end
   if d.effectiveCruiseY~=nil then if not A.finite(d.effectiveCruiseY) or d.effectiveCruiseY<C.minY or d.effectiveCruiseY>C.guardY then return nil,'Invalid effective cruise altitude' end;m.effectiveCruiseY=d.effectiveCruiseY end
   if d.avoidAttempts~=nil then if not A.finite(d.avoidAttempts) or d.avoidAttempts<0 or d.avoidAttempts%1~=0 or d.avoidAttempts>C.avoidMaxAttempts then return nil,'Invalid detour attempts' end;m.avoidAttempts=d.avoidAttempts end
   if d.avoidBlocked~=nil then if type(d.avoidBlocked)~='boolean' then return nil,'Invalid detour latch' end;m.avoidBlocked=d.avoidBlocked end
-  m.originalTarget=d.originalTarget and M.validate(d.originalTarget) or M.validate(m.dest)
-  if d.originalTarget and not M.validate(d.originalTarget) then return nil,'Invalid original target' end
+  m.originalTarget=M.validate(d.originalTarget)
+  if not m.originalTarget then return nil,'Invalid original target' end
   if d.arrivalDecisionSerial~=nil then
    if not A.finite(d.arrivalDecisionSerial) or d.arrivalDecisionSerial<1 or d.arrivalDecisionSerial%1~=0 then return nil,'Invalid arrival decision serial' end
    m.arrivalDecisionSerial=d.arrivalDecisionSerial
@@ -43,24 +68,31 @@ local function valid(d)
   if p=='SEARCH_SITE' and not m.siteSearch then return nil,'Missing site search authorization' end
   m.savedElapsed=d.elapsed;m.savedArrived=d.arrived==true or p=='ARRIVED';m.returning=d.returning==true or (m.savedArrived and p~='ARRIVED')
   if d.arrivalY~=nil then if not A.finite(d.arrivalY) or d.arrivalY<C.minY or d.arrivalY>C.guardY then return nil,'Invalid arrival altitude' end;m.arrivalY=d.arrivalY end
- elseif d.destination~=nil or d.authorized then return nil,'Unauthorized destination in blackbox' end
+ elseif d.destination~=nil or d.authorized or d.siteSearch~=nil or d.recorderFlightId~=nil or d.recordingStarted or d.recordingPending then return nil,'Unauthorized destination or recorder authority in blackbox' end
  if m.dest or m.pending then
   if type(d.flightId)~='string' or #d.flightId==0 or #d.flightId>100 then return nil,'Invalid flight ID' end
-  if d.planRevision~=nil and (not A.finite(d.planRevision) or d.planRevision<1 or d.planRevision%1~=0) then return nil,'Invalid plan revision' end
-  m.flightId=d.flightId;m.planRevision=d.planRevision or 1;m.announcements={};local seen={}
+  if not A.finite(d.planRevision) or d.planRevision<1 or d.planRevision%1~=0 then return nil,'Invalid plan revision' end
+  if m.dest then
+   if m.recordingStarted==false then
+    if d.recorderFlightId~=nil then return nil,'Recorder assigned before start' end
+   elseif d.recorderFlightId~=d.flightId then return nil,'Recorder flight identity mismatch' end
+  end
+  m.flightId=d.flightId;m.planRevision=d.planRevision;m.announcements={};local seen={}
   for _,e in ipairs(d.announcements) do if not allowed[e] or seen[e] then return nil,'Invalid announcement ledger' end;seen[e]=true;m.announcements[#m.announcements+1]=e end
   if not seen.before_departure then return nil,'Missing plan event' end
   if m.returning and not m.savedArrived then return nil,'Return without completed arrival' end
   if m.savedArrived and not seen.arrival then return nil,'Missing arrival event' end
  end
  if p=='FAULT' and type(d.faultReason)~='string' then return nil,'Missing fault reason' end
+ if p~='FAULT' and d.faultReason~=nil then return nil,'Fault reason outside fault phase' end
  return m
 end
 function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
-  siteSearch=m.dest and m.siteSearch or nil,originalTarget=m.dest and m.originalTarget or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
+  siteSearch=m.dest and m.siteSearch or nil,originalTarget=(m.dest or m.pending) and (m.originalTarget or m.dest or m.pending) or nil,
+  recorderFlightId=m.dest and m.recordingStarted~=false and m.flightId or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
   recordingStarted=m.dest and m.recordingStarted==true or nil,recordingPending=m.dest~=nil and m.recordingStarted==false or nil,
   destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
@@ -70,12 +102,13 @@ function X.snapshot(m,enabled,recovering,fault,now)
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({d.phase,d.resumePhase,d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()
  assert(type(raw)=='string' and #raw<=32768,'Invalid checkpoint length')
- local d=textutils.unserialize(raw);local m,why=valid(d);assert(m,why);return d,m
+ local rawData=textutils.unserialize(raw);local d,why=X.migrate(rawData);assert(d,why)
+ local m,err=valid(d);assert(m,err);return rawData,m
 end
 function X.load()
  local ok,d,m=pcall(function()
@@ -88,7 +121,7 @@ function X.load()
 end
 function X.save(d)
  local ok,why=pcall(function()
-  assert(valid(d),'Refusing invalid checkpoint')
+  local m,invalid=valid(d);assert(m,'Refusing invalid checkpoint: '..tostring(invalid))
   local tmp,bak=X.path..'.tmp',X.path..'.bak'
   local mark=assert(fs.open(X.path..'.pending','w'),'Cannot mark checkpoint update');mark.write('Update in progress');mark.close()
   if fs.exists(tmp) then fs.delete(tmp) end
