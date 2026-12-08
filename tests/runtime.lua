@@ -1,0 +1,17 @@
+package.path='core/?.lua;'..package.path
+local Runtime=require('domination_runtime')
+local now=0;local r=Runtime.new(function()return now end,function(t)coroutine.yield(t)end)
+r:setMode('SELF_TEST');r:register('critical',true,.05);r:register('client',false,.5)
+local failures={};local function failure(name,why,critical)failures[#failures+1]={name=name,why=why,critical=critical}end
+local co=coroutine.create(r:wrap('critical',function()error('hardware error')end,failure))
+local ok,v=coroutine.resume(co);assert(ok and v==.25)
+assert(failures[1].critical and r:snapshot().workers.critical.state=='RETRY')
+now=.25;assert(coroutine.resume(co));assert(#failures==2)
+local client=coroutine.create(r:wrap('client',function()return end,failure))
+assert(coroutine.resume(client));assert(not failures[3].critical)
+now=1;r:heartbeat('critical',.95);now=1.2;r:heartbeat('critical',1.15)
+assert(r:snapshot().workers.critical.deadlineMisses==1)
+now=2;assert(r:snapshot().workers.critical.overdue)
+local snap=r:snapshot();snap.workers.critical.failures=99;assert(r:snapshot().workers.critical.failures==2)
+r:setMode('READY');assert(r:snapshot().systemMode=='READY')
+print('PASS: runtime worker classification, retry ordering, detached health and deadline monitoring')

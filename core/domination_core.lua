@@ -4,6 +4,7 @@ local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
 local Estimator=require('domination_estimator');local estimator=Estimator.new()
 local Safety=require('domination_safety');local safety=Safety.new()
+local Runtime=require('domination_runtime');local runtime=Runtime.new(os.clock,sleep)
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
@@ -16,6 +17,8 @@ local function startRecording(m,resume)
 end
 local brakeState={}
 local bootReady=false
+runtime:setMode('SELF_TEST')
+for _,w in ipairs({{'Health',true,C.healthInterval},{'Level',true,.05},{'Navigation',true,.1},{'Gas',true,C.gasInterval},{'Receiver',false},{'Display',false,.5},{'Bearings',false,1},{'Pressure',false,C.pressureInterval},{'Recorder',false,C.recorderFlushInterval}})do runtime:register(w[1],w[2],w[3])end
 assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.seaHullOffset>=0 and C.seaClearance>=1 and C.seaBrakeDelay>=0 and C.descentBrake>0 and V.floorY()<=C.cruiseY and V.floorY()<=C.guardY,'Invalid sea-level safety configuration')
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local args={...}
@@ -25,6 +28,7 @@ assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
 
 local saved,restored,loadError=X.load()
 local flight=Flight.new(restored,loadError,saved and saved.faultReason)
+if loadError then runtime:setMode('FAILED') end
 if flight.bootResume then startRecording(flight:view(),true) end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
@@ -39,6 +43,7 @@ local function audioStatus(st)
  statusSequence=statusSequence+1
  st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=commandSequence
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
+ st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
  st.audioBoot=audioBoot
@@ -172,7 +177,7 @@ local function stabilize()
    if decision.staleIntentFault then
     fault('Flight goal stale');g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock())
    elseif decision.arrivalLost then
-    flight:arrivalLost();persist()
+    Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
     -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
     g,decision=safety:evaluate(s,fallback,safetyContext(s,g),os.clock())
@@ -191,7 +196,7 @@ local function stabilize()
    else
     report('Level',nil)
     if not bootReady and not flight.faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
-     bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
+     bootReady=true;runtime:setMode('READY');if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
    if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
@@ -199,7 +204,7 @@ local function stabilize()
   if recovery and flight:view().dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   -- Main-thread peripheral writes may already have yielded for a tick.
   -- Do not add a second mandatory tick to an iteration that already took one.
-  E.loopWork=os.clock()-start
+  E.loopWork=os.clock()-start;runtime:heartbeat('Level',start)
   local remaining=0.05-E.loopWork
   if remaining>0.005 then sleep(remaining) end
  end
@@ -207,6 +212,7 @@ end
 local lastRecordedPhase
 local function navigate()
  while true do
+  local cycleStarted=os.clock()
   local s=sample;local gen=flight.generation
   if not recovery and poseFresh(s) then
    local started=os.clock();local ok,result=pcall(R.sample,s);local finished=os.clock()
@@ -244,19 +250,21 @@ local function navigate()
     end
    end
   end
-  sleep(0.1)
+  runtime:heartbeat('Navigation',cycleStarted);sleep(0.1)
  end
 end
 local function monitorHealth()
  while true do
+  local cycleStarted=os.clock()
   local ok,h=pcall(E.pollHealth)
   if ok then Rec.record('motor_health',h);report('Hardware',#h.issues>0 and table.concat(h.issues,'; ') or h.degraded and 'Kinetic telemetry incomplete - limited cruise' or nil)
   else report('Hardware',tostring(h)) end
-  sleep(C.healthInterval)
+  runtime:heartbeat('Health',cycleStarted);sleep(C.healthInterval)
  end
 end
 local function gasLoop()
  while true do
+  local cycleStarted=os.clock()
   local s=sample;local gen=flight.generation
   if s or recovery then
    local intent=flight:intentView(os.clock())
@@ -268,7 +276,7 @@ local function gasLoop()
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
    else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
-  sleep(C.gasInterval)
+  runtime:heartbeat('Gas',cycleStarted);sleep(C.gasInterval)
  end
 end
 
@@ -405,6 +413,7 @@ end
 
 local function display()
  while true do
+  local cycleStarted=os.clock()
   if not link then
    local ok,res=pcall(B.open)
    if ok then link=res end
@@ -454,41 +463,47 @@ local function display()
   for _,key in ipairs({'Level','Hardware','Drive','Gas','Bearings','Pressure','Physics','Link'}) do
    if issues[key] then print(key..': '..issues[key]) end
   end
-  sleep(0.5)
+  runtime:heartbeat('Display',cycleStarted);sleep(0.5)
  end
 end
 
--- A failed modem/UI task must never tear down the leveling coroutine.
-local function retry(name,run)
- return function()
-  while true do
-   local ok,why=pcall(run)
-   if not ok then
-    if why=='Terminated' then error(why,0) end
-    report(name,tostring(why))
-   end
-   sleep(0.25)
+-- Unexpected critical worker faults revoke route authority before retry.
+-- Only the fast motor owner performs emergency propulsion writes.
+local function workerFailure(name,why,critical)
+ report(name,why);Rec.event('runtime.worker_failed',{worker=name,error=why,critical=critical,generation=flight.generation})
+ if critical then
+  if flight.faultLatched then flight:clearIntent() else fault('Critical worker '..name..': '..why) end
+  if name=='Level' then
+   S.resetPose();sample=estimator:invalidatePose(why,os.clock());E.lastMotorOK=false
+   local ok,stopped,err=pcall(E.stopDrive)
+   if not ok or not stopped then report('Level','Emergency stop failed: '..tostring(ok and err or stopped)) end
   end
  end
 end
+local function retry(name,run) return runtime:wrap(name,run,workerFailure) end
 
 local function pressure()
  while true do
+  local cycleStarted=os.clock()
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
   if C.fixedRadarLayout then local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil) end
   Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState})
-  sleep(C.pressureInterval)
+  runtime:heartbeat('Pressure',cycleStarted);sleep(C.pressureInterval)
  end
 end
 local function bearings()
  while true do
+  local cycleStarted=os.clock()
   local b=E.pollBearings();Rec.record('bearings',b)
   report('Bearings',b.limited and ('Sustained propeller stop - limited cruise: '..table.concat(b.stalled,', ')) or nil)
-  sleep(1)
+  runtime:heartbeat('Bearings',cycleStarted);sleep(1)
  end
 end
+local function recorderLoop()
+ while true do local started=os.clock();Rec.tick();runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval) end
+end
 local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Level',stabilize),retry('Navigation',navigate),
- retry('Gas',gasLoop),retry('Receiver',receive),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',Rec.run))
+ retry('Gas',gasLoop),retry('Receiver',receive),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))
 pcall(E.stopDrive) -- best effort on normal termination; S motors and gas retain last commands.
 if not ok then error(why,0) end

@@ -28,6 +28,7 @@ function S:evaluate(pose,intent,ctx,now)
   d.stopDrive=true;self.last=d;return nil,d
  end
  local h=ctx.health or {}
+ if intent and (intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil) then reason('NAVIGATION_INTENT_EXPIRED');intent=nil end
  local g=intent and State.copy(intent.goal)
  local usingIntent=g~=nil
  if ctx.recovery then
