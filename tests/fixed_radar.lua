@@ -56,4 +56,23 @@ missing.ship_radar_aft_0=nil;s.radar=R.sample(s);final.arrivalX=2;final.x=2;safe
 final.arrivalX=.2;final.x=.2;final.arrivalHeading=20;final.heading=20;safe=V.protect(s,final);check(safe.radarHold and safe.rotationBlocked,'large yaw blocked near ground')
 final.arrivalHeading=0;final.heading=0;contacts.fore_0={kind='terrain',distance=3};s.radar=R.sample(s);safe=V.protect(s,final);check(safe.radarHold,'forward obstacle blocks fine correction')
 contacts.fore_0=nil
+local M=require('domination_mission')
+local function updateRadar(y,agl)
+ s.y=y;s.time=s.time+1;s.physics.time=s.time
+ for n,p in pairs(R.layout) do if n:match('^down') then contacts[n]={kind='terrain',distance=agl+p[2]-.01} end end
+ s.radar=R.sample(s)
+end
+s.x=0;s.z=0;updateRadar(100,1.05)
+local mission=M.new();check(M.plan(mission,{x=.2,z=.25,clearance=1,heading=0},s,'arrival'),'arrival plan')
+check(M.clearance(mission,'arrival',s),'arrival authorized');mission.phase='ALIGN'
+local goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(goal.arrivalPrecision and not goal.radarHold and goal.descentLimit==0,'ALIGN can make light correction before descent permission')
+s.x=.2;s.z=.25
+for i=1,8 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
+check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches ARRIVED at one-block clearance')
+s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
+goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(goal.arrivalRecovery and goal.brakeOnly and goal.rotationBlocked and goal.y>s.y and goal.descentLimit==0,'large correction climbs vertically first')
+updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(mission.phase=='REALIGN' and mission.arrivalReposition and mission.arrivalRepositionY< C.cruiseY,'large correction uses local maneuver height')
 print('PASS: '..count..' fixed-build radar assertions.')

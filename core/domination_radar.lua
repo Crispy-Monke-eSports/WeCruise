@@ -80,7 +80,7 @@ function R.sample(s)
    local gap
    if g=='down' then
     gap=low-oy-dy*d
-    if n=='down_0' then out.down0Distance=d+.01 end
+    if n=='down_0' and k=='terrain' then out.down0Distance=d+.01 end
     if gap<lower then lower=gap;out.limitingRadar=n end
     if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
    else
@@ -162,6 +162,8 @@ function R.protect(s,g)
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
+  -- A failed precision gate must not cap emergency braking authority.
+  safe.precisionDriveLimit=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.

@@ -42,7 +42,7 @@ function P.update(m,s,gas,diag,floor,now)
  if not C.fixedRadarLayout or not m.dest then return end
  -- Compare independently sampled telemetry against the evaluation clock, not the earlier pose timestamp.
  local observed=now or s.observedAt or s.time
- local p=P.physics(s,observed);local target=P.cruise(m)
+ local p=P.physics(s,observed);local target=m.arrivalRepositionY or P.cruise(m)
  local flight=m.phase=='DEPART' or m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN'
  if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
  local gasFresh=gas and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4))
@@ -66,7 +66,7 @@ function P.update(m,s,gas,diag,floor,now)
   local r=s.radar
   local minimum=math.max(floor+C.takeoffClearance,r and r.kind=='terrain' and r.surfaceRefY+C.takeoffClearance or floor+C.takeoffClearance)
   local candidate=math.min(target,s.y-C.liftAltitudeReserve)
-  if r and r.ready and candidate>=minimum and candidate<target-1 then
+  if not m.arrivalReposition and r and r.ready and candidate>=minimum and candidate<target-1 then
    m.effectiveCruiseY=candidate;m.departY=candidate;m.departSettled=nil;m.phase='DEPART'
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.liftHold=true;m.reserveReady=false;m.reserveSince=nil;m.reserveSeconds=0;m.reserveReason='ADAPTIVE_SETTLE';m.plateauSince=nil
    m.performance='ADAPTIVE_CRUISE';return
