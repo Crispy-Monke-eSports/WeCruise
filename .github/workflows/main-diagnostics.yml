@@ -23,6 +23,10 @@ jobs:
         run: |
           git show a322576ea5a688584a4a3ebfa9349a0ef0323017:core/domination_control.lua > "$RUNNER_TEMP/control-before.lua"
           lua5.3 tests/control_equivalence.lua "$RUNNER_TEMP/control-before.lua"
+      - name: Compare guidance decomposition to pre-refactor mission
+        run: |
+          git show a508120d61d329f4a6650f7ebdf2a7c8b5a01706:core/domination_mission.lua > "$RUNNER_TEMP/mission-before.lua"
+          lua5.3 tests/guidance_equivalence.lua "$RUNNER_TEMP/mission-before.lua"
       - name: Run existing and recorder suites independently
         run: |
           failed=0

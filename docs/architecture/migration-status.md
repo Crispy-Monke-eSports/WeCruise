@@ -133,3 +133,7 @@ Raw motor, bearing and burner reads now live in domination_hardware.lua. Engine 
 ### Stage 5: regulator decomposition
 
 Control is the sole final motor allocator and coordinator. Pure submodules isolate lift mixer, attitude demand, vertical collective/ramp, throttle stability envelope, horizontal translation and yaw rate regulation. Existing controller-state fields, call order, public step/mix interfaces and recorder diagnostics are preserved. CI executes 1800 identical input cycles against the actual pre-refactor control source and compares motor outputs, diagnostics and complete mutable controller state, in addition to existing suites. This is open-loop equivalence, not proof of physical flight dynamics.
+
+### Stage 5/6: Guidance and Arrival Guidance
+
+Mission remains the lifecycle and domain-event coordinator. Departure/local route/realignment/cruise goal construction is isolated in domination_guidance.lua, and the arrival state machine (assessment wait, recovery, precision correction, alignment and verified descent) in domination_arrival_guidance.lua. Both operate only on the Flight Manager's supplied draft and observations, without peripheral operations. Performance, avoidance, site search and final safety protection retain their previous call order. CI compares goals, mission draft and published status against the pre-refactor mission source over 2000 input cycles. No intentional policy or calibration change.
