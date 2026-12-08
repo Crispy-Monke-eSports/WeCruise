@@ -42,6 +42,9 @@ end
 local function snapshot(v) return copy(v,{},0) end
 local function queue() return {first=1,last=0,items={}} end
 local function count(q) return q.last-q.first+1 end
+local function pendingCount(a)
+ local n=0;for _,g in pairs(a.pending or {}) do n=n+#g end;return n
+end
 local function push(q,row) q.last=q.last+1;q.items[q.last]=row end
 local function pop(q)
  local row=q.items[q.first];q.items[q.first]=nil;q.first=q.first+1
@@ -99,7 +102,7 @@ end
 function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
- return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical),bytes=a.bytes,
+ return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
   dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
 local function readJSON(path)
@@ -122,7 +125,7 @@ local function manifest(a)
  local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=wecruise_program_commit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
-  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage}
+  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end
 local function saveManifest(a,dir)
@@ -219,36 +222,57 @@ local function setup(a)
  end
  a.ready=true
 end
+-- Reserve-check failures are retryable, unlike ambiguous partial writes.
+-- Keep at most one encoded batch in addition to the bounded producer queues.
+local function hasSpace(a,stage,required)
+ local _,enough=freeSpace(a,latest,stage,required)
+ if enough then return true end
+ local first=not a.storagePaused
+ a.storagePaused=true;a.status='DEGRADED'
+ if first then
+  a.storage.pauseCount=(a.storage.pauseCount or 0)+1
+  a.storage.pausedAt=utc()
+  a.error='Recorder storage reserve reached; retrying'
+  -- Best effort once per pause, not a write on every low-space tick.
+  pcall(saveManifest,a,latest)
+ end
+ return false
+end
 local function flush(a)
- requireSpace(a,latest,'flush_reserve',reserve+1)
- local groups={}
- for i=1,batchSize do
-  local n,c=a.normal.items[a.normal.first],a.critical.items[a.critical.first]
-  if not n and not c then break end
-  local row=pop(c and (not n or c.sequence<n.sequence) and a.critical or a.normal)
-  local ok,line=pcall(json,row)
-  if ok then local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
-  else drop(a,row.stream) end
+ if not hasSpace(a,'flush_reserve',reserve+1) then return false end
+ local groups=a.pending
+ if not groups then
+  groups={};a.pending=groups
+  for i=1,batchSize do
+   local n,c=a.normal.items[a.normal.first],a.critical.items[a.critical.first]
+   if not n and not c then break end
+   local row=pop(c and (not n or c.sequence<n.sequence) and a.critical or a.normal)
+   local ok,line=pcall(json,row)
+   if ok then local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
+   else drop(a,row.stream) end
+  end
  end
  -- Events are written first; storage failure in a later stream cannot lose them.
  for _,name in ipairs({'events','safety','pose','control','motors','radar','navigation','arrival','motor_health','balloons','burners','physics','timing','bearings'}) do
   local g=groups[name]
   if g then
    local data=table.concat(g,'\n')..'\n'
-   local enough,why=pcall(requireSpace,a,latest,'append:'..name,#data+reserve)
-   if not enough then
-    for k,v in pairs(groups) do drop(a,k,#v) end
-    error(why)
-   end
+   if not hasSpace(a,'append:'..name,#data+reserve) then return false end
    local ok,err=pcall(function()
     local h=assert(fs.open(latest..'/'..name..'.jsonl','a'))
     local written,why=pcall(h.write,data);local closed,closeWhy=pcall(h.close)
     assert(written,why);assert(closed,closeWhy)
    end)
-   if not ok then for k,v in pairs(groups) do drop(a,k,#v) end;error(err) end
+   if not ok then error(err) end
    a.bytes=a.bytes+#data;a.written[name]=(a.written[name] or 0)+#g;groups[name]=nil
   end
  end
+ a.pending=nil
+ if a.storagePaused then
+  a.storagePaused=false;a.storage.resumedAt=utc();a.error=nil
+  a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE'
+ end
+ return true
 end
 local function tick()
  local a=active
@@ -272,14 +296,15 @@ local function tick()
    R.event('flight.recording_ended',{reason=a.finishReason});a.finishing=true
   end
   -- Stop accepting samples once post-flight capture ends, but drain the queue.
-  flush(a)
+  if not flush(a) then return end
   if a.finishing and count(a.normal)+count(a.critical)==0 then
    a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true
   end
   saveManifest(a,latest)
  end)
  if not ok then
-  a.status='FAILED';a.error=tostring(err)
+  a.status='FAILED';a.error=tostring(err);a.storagePaused=false
+  for k,v in pairs(a.pending or {}) do drop(a,k,#v) end;a.pending=nil
   while count(a.normal)>0 do drop(a,pop(a.normal).stream) end
   while count(a.critical)>0 do drop(a,pop(a.critical).stream) end
   if a.ready then pcall(saveManifest,a,latest) end

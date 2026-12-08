@@ -42,11 +42,24 @@ now=14;R.begin('two',{x=5},{},{},false);R.tick()
 assert(manifest().flightId=='two' and not files[path..'pose.jsonl'],'new flight replaces latest')
 fs.getCapacity=function()return 2000000000 end
 fs.getDrive=function()return 'hdd' end
-space=0;R.record('pose',{x=5});R.tick();assert(R.status().status=='FAILED','capacity failure isolated')
+space=0;R.record('pose',{x=5});R.tick();assert(R.status().storagePaused and R.status().status=='DEGRADED','capacity pause isolated')
 local storage=manifest().storage
 assert(storage.initial.freeBytes==100000000 and storage.failure.freeBytes==0 and storage.failure.capacityBytes==2000000000 and storage.failure.drive=='hdd')
 assert(storage.failure.requiredBytes>0 and storage.failure.stage=='flush_reserve' and storage.failure.path=='/data/flight_recorder/latest')
 assert(R.status().storage.failure.freeBytes==0,'storage failure observable over telemetry')
+R.record('pose',{x=6});R.tick();assert(R.status().queued==2,'paused samples retained')
+space=100000000;R.tick()
+assert(not R.status().storagePaused and R.status().status=='ACTIVE' and manifest().written.pose==2 and manifest().storage.pauseCount==1,'automatic recovery without lost samples')
+-- Simulate a transient low reading after events have been committed but before
+-- the pose stream can append. The pending encoded batch must resume exactly once.
+local calls=0
+fs.getFreeSpace=function()calls=calls+1;return calls==3 and 0 or space end
+R.event('before_pause',{});R.record('pose',{x=7});R.tick()
+assert(R.status().storagePaused and R.status().queued==1 and manifest().written.events==2,'mid-batch pause retains only unwritten rows')
+fs.getFreeSpace=function()return space end
+R.record('pose',{x=8});R.tick();R.tick()
+assert(not R.status().storagePaused and manifest().written.pose==4 and manifest().written.events==2,'no repeated writes after partial-batch recovery')
+assert(not next(manifest().dropped),'transient false capacity readings drop no records')
 -- A full previous recording must not prevent capture on the next accepted flight.
 space=0;reclaim=true;now=15
 R.begin('three',{x=5},{},{radars={down_0={0,0,0}},radarDirections={down={0,-1,0}},radarRayOffset=.51},false)
