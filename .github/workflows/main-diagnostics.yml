@@ -1,0 +1,33 @@
+name: Main diagnostics
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lua:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.3
+      - name: Syntax
+        run: find core bridge passenger audio boot tests -name '*.lua' -print0 | xargs -0 -n1 luac5.3 -p
+      - name: Run existing and recorder suites independently
+        run: |
+          failed=0
+          for script in tests/*.lua; do
+            case "$script" in *mock_blackbox_fs.lua) continue ;; esac
+            echo "::group::$script"
+            lua5.3 "$script" || failed=1
+            echo "::endgroup::"
+          done
+          for mode in fixed yield; do
+            lua5.3 tests/integration.lua "$mode" || failed=1
+          done
+          exit "$failed"
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
