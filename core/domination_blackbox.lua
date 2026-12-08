@@ -1,10 +1,10 @@
 -- Single replaceable checkpoint. Never executes saved data or restores motor commands.
 local A=require('domination_math')
 local C=require('domination_config')
-local M=require('domination_mission')
+local M=require('domination_mission');local Search=require('domination_site_search')
 local X={path='/blackbox.txt',version=1}
-local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
-local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
+local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
+local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
 local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
 local function pose(p)
  if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
@@ -39,6 +39,8 @@ local function valid(d)
   if d.recordingPending~=nil and type(d.recordingPending)~='boolean' then return nil,'Invalid recording pending state' end
   if d.recordingPending then if d.recordingStarted then return nil,'Conflicting recording flags' end;m.recordingStarted=false else m.recordingStarted=d.recordingStarted end
   m.departY=d.departY;m.arrivalHeading=d.arrivalHeading;m.distanceTotal=d.distanceTotal
+  if d.siteSearch~=nil then if not Search.valid(d.siteSearch,m) then return nil,'Invalid site search authorization' end;m.siteSearch=d.siteSearch end
+  if p=='SEARCH_SITE' and not m.siteSearch then return nil,'Missing site search authorization' end
   m.savedElapsed=d.elapsed;m.savedArrived=d.arrived==true or p=='ARRIVED';m.returning=d.returning==true or (m.savedArrived and p~='ARRIVED')
   if d.arrivalY~=nil then if not A.finite(d.arrivalY) or d.arrivalY<C.minY or d.arrivalY>C.guardY then return nil,'Invalid arrival altitude' end;m.arrivalY=d.arrivalY end
  elseif d.destination~=nil or d.authorized then return nil,'Unauthorized destination in blackbox' end
@@ -58,7 +60,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
-  originalTarget=m.dest and m.originalTarget or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
+  siteSearch=m.dest and m.siteSearch or nil,originalTarget=m.dest and m.originalTarget or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
   recordingStarted=m.dest and m.recordingStarted==true or nil,recordingPending=m.dest~=nil and m.recordingStarted==false or nil,
   destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
@@ -68,7 +70,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({d.phase,d.resumePhase,d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({d.phase,d.resumePhase,d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

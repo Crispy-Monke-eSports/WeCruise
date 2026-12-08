@@ -100,7 +100,15 @@ function K.protect(s,g)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
   if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
  end
- local moving=(g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local searchBlocked=false
+ if g.searchMovement then
+  local origin=g.searchOrigin;local dist=A.norm(g.x-s.x,g.z-s.z)
+  searchBlocked=not origin or not A.finite(g.searchRadius) or g.searchRadius>C.searchRadius or A.norm(s.x-origin.x,s.z-origin.z)>g.searchRadius or A.norm(g.x-origin.x,g.z-origin.z)>g.searchRadius
+   or not low or low<C.takeoffClearance or math.abs(A.angle(g.heading,s.heading))>C.arrivalHeadingTolerance or speed>C.searchSpeed+.1
+  for _,gap in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[gap]) or gaps[gap]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then searchBlocked=true end end
+  if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
+ end
+ local moving=searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating

@@ -16,7 +16,7 @@ local function trimData(cmd)
    heading=type(d.heading)=='number' and d.heading or type(d.heading)=='string' and d.heading:sub(1,32) or d.heading~=nil and 'INVALID' or nil}
  elseif cmd.command=='depart' or cmd.command=='resume' then
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil}
- elseif cmd.command=='arrival.change_height' then
+ elseif cmd.command=='arrival.change_height' or cmd.command=='arrival.authorize_search' then
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil,arrivalDecisionId=type(d.arrivalDecisionId)=='string' and d.arrivalDecisionId:sub(1,141) or nil,clearance=type(d.clearance)=='number' and d.clearance or nil}
  elseif cmd.command=='set_announcements' then
   if type(d.enabled)=='boolean' then return {enabled=d.enabled} end

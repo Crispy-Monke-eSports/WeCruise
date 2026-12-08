@@ -260,7 +260,7 @@ local function navigate()
      if not flight.bootResume then
       local factor=P.observeBrake(brakeState,current,E.diag)
       estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
-      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,os.clock())
+      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,os.clock());gen=flight.generation
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
@@ -269,7 +269,7 @@ local function navigate()
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
-      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
+      if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
      end
     end
@@ -351,6 +351,8 @@ local function executeCommand(cmd)
   E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'Captain hold - braking and holding',not recovery and not checkpointError)
   ok,msg=true,'Flight cancelled; stabilization remains active'
  elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
+ elseif cmd.command=='arrival.authorize_search' then
+  if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:authorizeSearch(cmd.data,require('domination_site_search').clock()) end
  elseif cmd.command=='arrival.change_height' then
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:changeArrivalHeight(cmd.data) end
  elseif cmd.command=='resume' then

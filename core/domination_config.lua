@@ -122,6 +122,8 @@ local sections={
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,
  radarRepeatVertical=.10,radarRepeatHorizontal=.20, -- detect reused terrain ranges during near-vertical movement
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
+ -- Alternative site authorization: fixed limits shown in Bridge before approval.
+ searchRadius=24,searchSpacing=12,searchAttempts=8,searchSeconds=1200,searchCandidateSeconds=180,searchSpeed=.35,searchRPM=24,
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,
  avoidMaxAttempts=4,avoidTimeout=1200,avoidTurnTimeout=240,avoidMaxDistance=600,

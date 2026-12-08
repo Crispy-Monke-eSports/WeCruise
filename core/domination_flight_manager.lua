@@ -8,7 +8,7 @@ local A=require('domination_math')
 local F={};F.__index=F
 local phases={STANDBY='STANDBY',WAIT_CLEARANCE='PLANNED',DEPART='DEPARTURE',
  REALIGN='CRUISE',CRUISE='CRUISE',ALT_HOLD='CRUISE',ALIGN='APPROACH',
- WAIT_CAPTAIN_DECISION='APPROACH',DESCEND='APPROACH',ARRIVED='ARRIVED',HOLD='HOLD',FAULT='HOLD'}
+ SEARCH_SITE='APPROACH',WAIT_CAPTAIN_DECISION='APPROACH',DESCEND='APPROACH',ARRIVED='ARRIVED',HOLD='HOLD',FAULT='HOLD'}
 function F.new(restored,loadError,savedFault)
  local m=S.copy(restored or M.new())
  local f=setmetatable({store=S.new(m),generation=0,intentRevision=0,
@@ -82,6 +82,12 @@ function F:changeArrivalHeight(data)
  if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
+function F:authorizeSearch(data,utc)
+ if self.awaitingResume or self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
+ local m=self.store:snapshot();local ok,msg=M.authorizeSearch(m,data,utc)
+ if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
+ return ok,msg
+end
 function F:requestHold()
  self:clearIntent();self.holdPending=true
 end
@@ -140,7 +146,9 @@ end
 function F:step(pose,gas,diag,now)
  if self.bootResume or self.holdPending then return nil end
  local m=self.store:snapshot()
+ local previous=self:view().dest
  local goal=M.step(m,pose,gas,diag,now)
+ if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent() end
  self.store:publish(m);return goal
 end
 return F
