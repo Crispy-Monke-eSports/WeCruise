@@ -70,7 +70,12 @@ check(goal.arrivalPrecision and not goal.radarHold and goal.descentLimit==0,'ALI
 s.x=.2;s.z=.25
 for i=1,8 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
 check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches ARRIVED at one-block clearance')
+-- A completed flight cannot automatically take off/reorient due to drift.
 s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
+goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(mission.arrivalBlocker=='PARKED_HOLD' and goal.rotationBlocked and not goal.travel and goal.descentLimit==0,'completed arrival holds instead of reapproach')
+-- A fresh, not-yet-completed approach may still climb for a major correction.
+mission.arrivedAt=nil;mission.savedArrived=nil;s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(goal.arrivalRecovery and goal.brakeOnly and goal.rotationBlocked and goal.y>s.y and goal.descentLimit==0,'large correction climbs vertically first')
 updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
@@ -94,4 +99,19 @@ updateRadar(C.cruiseY,100);reverse.z=-9
 check(not V.protect(s,reverse).reverseAuthorized,'long reverse disallowed')
 reverse.z=-4;reverse.x=4
 check(not V.protect(s,reverse).reverseAuthorized,'off-axis reverse disallowed')
+-- Reproduce the reported false arrival: center four blocks above the ground,
+-- one outlying beam makes the conservative hull estimate one block.
+s.x=0;s.z=0;s.heading=0;updateRadar(100,4)
+contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
+check(near(R.centerClearance(s),4) and near(s.radar.clearance,1),'central clearance differs from limiting beam')
+local ok,why=R.arrivalEvidence(s,1,.25,false)
+check(not ok and why=='CENTER_TOO_HIGH','four-block central clearance cannot confirm one-block arrival')
+local landing=M.new();check(M.plan(landing,{x=0,z=0,heading=0,clearance=1},s,'central'),'central arrival plan')
+check(M.clearance(landing,'central',s),'central arrival clearance');landing.phase='ALIGN'
+for i=1,12 do
+ updateRadar(100,4);contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
+ goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
+end
+check(landing.phase~='ARRIVED' and not landing.arrivedAt and landing.arrivalBlocker=='CENTER_TOO_HIGH','no false arrival after dwell')
+check(goal.y>=100-.001,'do not lower through limiting terrain to reach center target')
 print('PASS: '..count..' fixed-build radar assertions.')

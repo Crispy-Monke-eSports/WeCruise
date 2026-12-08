@@ -52,6 +52,7 @@ return {
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  -- Local low-altitude corrections only: no reverse search or wide-angle turn.
  arrivalPrecisionDistance=1,arrivalPrecisionHeading=3,arrivalPrecisionSpeed=.15,arrivalPrecisionRPM=12,arrivalPrecisionGap=.75,
+ arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Short straight reverse corrections at effective cruise altitude only.
  reverseCorrectionDistance=8,reverseCorrectionSpeed=.35,reverseCorrectionRPM=24,
  reverseCorrectionAltitude=1.5,reverseCorrectionCone=15,reverseCorrectionClearance=12,

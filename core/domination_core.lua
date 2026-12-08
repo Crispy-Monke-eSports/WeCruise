@@ -347,6 +347,7 @@ local function status()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=received,rawCount,netCount,rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
+ st.centerClearance=R.centerClearance(s);st.arrivalBlocker=mission.arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=mission.reserveReason;st.reserveSeconds=mission.reserveSeconds;st.departBlocker=mission.departBlocker
@@ -398,10 +399,12 @@ local function display()
    print('F/MA/MB/A: '..B.num(fore.volume,'%.0f')..'/'..B.num(ma.volume,'%.0f')..'/'..B.num(mb.volume,'%.0f')..'/'..B.num(aft.volume,'%.0f'))
    print('Drive cap '..B.num(st.driveLimit,'%.0f')..' | Gyro '..B.num(st.gyroUse and st.gyroUse*100,'%.0f')..'%')
    print('Pressure '..B.num(st.pressure,'%.3f')..' | Loop '..B.num(st.regHz,'%.1f')..' Hz')
-   if st.phase=='ALIGN' or st.phase=='DESCEND' then
+   if st.phase=='ALIGN' or st.phase=='DESCEND' or st.phase=='ARRIVED' then
     print('Arrival gate: '..tostring(mission.arrivalBlocker or '--'))
     print('Dist '..B.num(st.distanceRemaining,'%.2f')..' | HE '..B.num(mission.arrivalHeading and math.abs(A.angle(mission.arrivalHeading,st.heading)),'%.2f')..' | VY '..B.num(st.vy,'%.2f'))
-    print('Down0 '..B.num(radar and radar.down0Distance,'%.2f')..' | Limit '..tostring(radar and radar.limitingRadar or '--'))
+    print('Center '..B.num(st.centerClearance,'%.2f')..' | Down0 '..B.num(radar and radar.down0Distance,'%.2f')..' | Limit '..tostring(radar and radar.limitingRadar or '--'))
+    local ds=st.downReadings or {};local raw={};for i=0,5 do local v=ds['down_'..i];raw[#raw+1]=B.num(v and v.raw,'%.1f') end
+    print('Down raw 0-5: '..table.concat(raw,'/'))
    end
    if st.phase=='DEPART' then
     print('Target Y '..B.num(st.departureY,'%.1f')..' | VY '..B.num(st.vy,'%.2f')..' | S '..B.num(st.collective,'%.1f'))

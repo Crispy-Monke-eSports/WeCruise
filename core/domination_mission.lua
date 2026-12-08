@@ -83,8 +83,26 @@ local function navigate(m,s,gas)
  -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
  -- Keep the normal radar, XY/Z, heading, rate and stability gates.
  local gap=ground and (seaLimited and s.y-floor or radar.clearance-d.clearance) or nil
+ local parked=C.fixedRadarLayout and (m.arrivedAt~=nil or m.savedArrived==true)
+ local centerOK,centerReason=true,nil
+ if C.fixedRadarLayout then centerOK,centerReason=R.arrivalEvidence(s,d.clearance,M.clearanceTolerance,seaLimited) end
  local function atHeight(tolerance)
   return validTarget and s.y>=floor and math.abs(gap)<=tolerance
+ end
+ -- A completed flight is not renewed just because its parked pose drifts.
+ -- Small corrections may revalidate the arrival. Larger corrections require
+ -- a new captain clearance; safety/sea-floor recovery remains active.
+ if parked then
+  local h=math.rad(s.heading)
+  local behind=(d.x-s.x)*math.sin(h)+(d.z-s.z)*math.cos(h)<-.35
+  if not ground or not R.clearances(s).ready or dist>1 or behind or math.abs(A.angle(m.arrivalHeading,s.heading))>C.arrivalPrecisionHeading then
+   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
+   m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil
+   m.arrivalBlocker='PARKED_HOLD';m.message='Arrival disturbed - holding; captain clearance required for reapproach'
+   return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor,ground and target or s.y),brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,vlimit=.35}
+  end
+  -- No reverse/cruise/realignment state can re-enter flight after arrival.
+  if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
  if m.phase=='DEPART' then
   local clearance=ground and radar.clearance>=C.takeoffClearance
@@ -126,7 +144,7 @@ local function navigate(m,s,gas)
  -- For a short overshoot behind the bow at cruise height, preserve heading
  -- rather than starting a 180-degree turn. If the fast guard loses permission,
  -- it brakes; the next planner iteration can fall back to ordinary reapproach.
- if C.fixedRadarLayout and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
+ if C.fixedRadarLayout and not parked and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN')
   and dist>.35 and dist<=C.reverseCorrectionDistance then
   local reverseGoal={x=d.x,z=d.z,y=P.cruise(m),heading=m.arrivalHeading,
@@ -189,7 +207,7 @@ local function navigate(m,s,gas)
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
  -- Small final corrections can be made near the ground; substantial movement
  -- or a target behind the ship needs a vertical-only climb and reapproach.
- if C.fixedRadarLayout then
+ if C.fixedRadarLayout and not parked then
   local gaps=R.clearances(s);local h=math.rad(s.heading)
   local behind=(d.x-s.x)*math.sin(h)+(d.z-s.z)*math.cos(h)<-.35
   local reposition=dist>1 or behind
@@ -213,9 +231,9 @@ local function navigate(m,s,gas)
    g.x,g.z,g.heading=s.x,s.z,s.heading;g.y=s.y;g.brakeOnly=true;g.rotationBlocked=true;g.descentLimit=0;g.climbLimit=.35;g.vlimit=.35
    m.message='Reapproaching arrival position';return g
   end
-  g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading
  end
- if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) then
+ if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
+ if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
@@ -244,12 +262,16 @@ local function navigate(m,s,gas)
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local measuredOK=finite(radar.measured) and (seaLimited and radar.measured>=d.clearance-M.clearanceTolerance or not seaLimited and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance)
- local settled=atHeight(M.clearanceTolerance) and measuredOK
+ local settled=atHeight(M.clearanceTolerance) and measuredOK and centerOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate
- m.arrivalBlocker=not atHeight(M.clearanceTolerance) and 'HEIGHT' or not measuredOK and 'RADAR_MEASURED' or math.abs(s.vyWorld)>.06 and 'VERTICAL_SPEED' or dist>.35 and 'POSITION' or s.speed>.10 and 'HORIZONTAL_SPEED' or math.abs(s.yawRate)>.25 and 'YAW_RATE' or (s.tilt>C.arrivalTilt or math.abs(s.pitchRate)>C.arrivalRate or math.abs(s.rollRate)>C.arrivalRate) and 'ATTITUDE' or 'ARRIVAL_DWELL'
+ m.arrivalBlocker=not atHeight(M.clearanceTolerance) and 'HEIGHT' or not measuredOK and 'RADAR_MEASURED' or not centerOK and centerReason or math.abs(s.vyWorld)>.06 and 'VERTICAL_SPEED' or dist>.35 and 'POSITION' or s.speed>.10 and 'HORIZONTAL_SPEED' or math.abs(s.yawRate)>.25 and 'YAW_RATE' or (s.tilt>C.arrivalTilt or math.abs(s.pitchRate)>C.arrivalRate or math.abs(s.rollRate)>C.arrivalRate) and 'ATTITUDE' or 'ARRIVAL_DWELL'
  m.dwell=settled and (m.dwell or s.time) or nil
- if m.dwell and s.time-m.dwell>=C.arrivalDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';m.arrivedAt=m.arrivedAt or s.time end
+ if C.fixedRadarLayout and atHeight(M.clearanceTolerance) and not centerOK then
+  m.message='Arrival not confirmed - '..tostring(centerReason)
+ end
+ local requiredDwell=C.fixedRadarLayout and C.arrivalVerifiedDwell or C.arrivalDwell
+ if m.dwell and s.time-m.dwell>=requiredDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position' end
  return g
 end
 -- Reacquire an already authorized route with a fresh pose and radar.
@@ -268,6 +290,7 @@ function M.resume(m,s)
  local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
  local landing=prior=='ARRIVED' or prior=='DESCEND' or prior=='ALIGN'
  if prior=='ARRIVED' or m.savedArrived then m.savedArrived=true;m.returning=true end
+ if C.fixedRadarLayout and m.savedArrived then m.phase='ALIGN';m.message='Revalidating parked arrival';return end
  local near=dist<=(m.returning and 0.35 or 1)
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance
  if landing and near and headingOK then
@@ -279,7 +302,6 @@ function M.resume(m,s)
 end
 function M.step(m,s,gas,diag,now)
  P.update(m,s,gas,diag,V.floorY(s),now)
- if C.fixedRadarLayout and m.dest and m.phase=='ARRIVED' and A.norm(m.dest.x-s.x,m.dest.z-s.z)>1 then M.resume(m,s) end
  local g
  if m.avoid or m.avoidBlocked then g=D.step(m,s) end
  if not g then g=navigate(m,s,gas);if not m.arrivalReposition then g=D.step(m,s,g) or g end end
@@ -290,6 +312,12 @@ function M.step(m,s,gas,diag,now)
  end
  g=V.protect(s,g)
  if C.fixedRadarLayout and m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
+ -- Only commit completion after the final actuator safety guard has accepted
+ -- the goal; otherwise the blackbox could record arrived without its event.
+ if m.phase=='ARRIVED' and C.fixedRadarLayout and g and g.radarHold and not m.arrivedAt and not m.savedArrived then
+  m.phase='DESCEND';m.dwell=nil;m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
+ end
+ if m.phase=='ARRIVED' then m.arrivedAt=m.arrivedAt or s.time end
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour blocked - captain action required'
  elseif m.avoid then m.safetyStatus='DETOUR_'..m.avoid.stage;m.message='Obstacle avoidance - '..m.avoid.stage
  elseif C.fixedRadarLayout and g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end

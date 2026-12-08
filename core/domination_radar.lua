@@ -80,6 +80,7 @@ function R.sample(s)
    local gap
    if g=='down' then
     gap=low-oy-dy*d
+    out.downReadings=out.downReadings or {};out.downReadings[n]={kind=k,raw=d,clearance=gap}
     if n=='down_0' and k=='terrain' then out.down0Distance=d+.01 end
     if gap<lower then lower=gap;out.limitingRadar=n end
     if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
@@ -117,6 +118,31 @@ function R.clearances(s)
   down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
   up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
   ready=r.ready}
+end
+-- The central radar and the swept hull minimum describe different locations.
+-- Keep the conservative hull clearance for protection; never silently use it
+-- as evidence that the central underside is at the requested landing height.
+function R.centerClearance(s)
+ local r=s.radar
+ local hit=r and r.hits and r.hits.down_0
+ if not r or not r.ready or r.kind~='terrain' or not hit or hit.kind~='terrain' or not A.finite(hit.y)
+  or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return nil end
+ local _,y=R.worldPoint(s,.5,0,.5)
+ if A.finite(y) then return y-hit.y end
+end
+function R.arrivalEvidence(s,requested,tolerance,seaLimited)
+ local gaps=R.clearances(s)
+ if not gaps.ready then return false,'RADAR' end
+ for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do
+  if not A.finite(gaps[n]) then return false,'RADAR_'..n:upper() end
+ end
+ local center=R.centerClearance(s)
+ if not A.finite(center) then return false,'CENTER_RADAR' end
+ if seaLimited then return center>=requested-tolerance,'CENTER_HEIGHT' end
+ if math.abs(center-requested)>tolerance then
+  return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'
+ end
+ return true
 end
 -- A low-clearance exception only for bounded final-position corrections.
 -- The full directional radar and braking checks below remain mandatory.
