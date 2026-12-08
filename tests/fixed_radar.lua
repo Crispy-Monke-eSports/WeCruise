@@ -112,6 +112,14 @@ for i=1,12 do
  updateRadar(100,4);contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
  goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
 end
-check(landing.phase~='ARRIVED' and not landing.arrivedAt and landing.arrivalBlocker=='CENTER_TOO_HIGH','no false arrival after dwell')
+check(landing.phase=='WAIT_CAPTAIN_DECISION' and not landing.arrivedAt and landing.arrivalAssessment.assessmentStatus=='BLOCKED','no false arrival after dwell')
 check(goal.y>=100-.001,'do not lower through limiting terrain to reach center target')
+check(near(landing.arrivalAssessment.requestedArrivalY,97) and near(landing.arrivalAssessment.minimumSafeY,100),'central request distinct from hull safety bound')
+check(not M.changeArrivalHeight(landing,{arrivalDecisionId='stale',clearance=4}),'stale decision rejected')
+check(M.changeArrivalHeight(landing,{arrivalDecisionId=landing.arrivalDecisionId,clearance=4}),'captain may select new clearance')
+for i=1,12 do
+ updateRadar(100,4);contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
+ goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
+end
+check(landing.phase=='ARRIVED' and landing.originalTarget.clearance==1 and landing.dest.clearance==4,'new clearance requires reassessment and preserves original')
 print('PASS: '..count..' fixed-build radar assertions.')

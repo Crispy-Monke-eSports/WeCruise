@@ -8,7 +8,7 @@ local A=require('domination_math')
 local F={};F.__index=F
 local phases={STANDBY='STANDBY',WAIT_CLEARANCE='PLANNED',DEPART='DEPARTURE',
  REALIGN='CRUISE',CRUISE='CRUISE',ALT_HOLD='CRUISE',ALIGN='APPROACH',
- DESCEND='APPROACH',ARRIVED='ARRIVED',HOLD='HOLD',FAULT='HOLD'}
+ WAIT_CAPTAIN_DECISION='APPROACH',DESCEND='APPROACH',ARRIVED='ARRIVED',HOLD='HOLD',FAULT='HOLD'}
 function F.new(restored,loadError,savedFault)
  local m=S.copy(restored or M.new())
  local f=setmetatable({store=S.new(m),generation=0,intentRevision=0,
@@ -67,6 +67,12 @@ function F:clearance(data,pose)
  if not self:matches(data) or not self:view().pending then return false,'No matching pending flight plan revision' end
  local m=self.store:snapshot();local ok,msg=M.clearance(m,data.planId,pose)
  if ok then self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m) end
+ return ok,msg
+end
+function F:changeArrivalHeight(data)
+ if self.awaitingResume or self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
+ local m=self.store:snapshot();local ok,msg=M.changeArrivalHeight(m,data)
+ if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
 function F:requestHold()

@@ -1,7 +1,7 @@
 -- Graphical bridge dashboard. The renderer returns the exact active mouse-click regions.
 local G=require('domination_bridge_graphics');local B=require('domination_bus');local C=G.C
 local V={}
-local phases={STANDBY='KLAR FÖR AVGÅNG',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='STIGER',REALIGN='RIKTAR SKEPPET',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='PAUSAD',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
+local phases={STANDBY='KLAR FÖR AVGÅNG',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='STIGER',REALIGN='RIKTAR SKEPPET',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='PAUSAD',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
 local function native(s)
  return tostring(s or ''):gsub('Å',string.char(197)):gsub('Ä',string.char(196)):gsub('Ö',string.char(214)):gsub('å',string.char(229)):gsub('ä',string.char(228)):gsub('ö',string.char(246))
 end
@@ -30,7 +30,7 @@ function V.draw(t,m)
  if s.departurePending and s.phase~='FAULT' and not s.recovering then phase=phases.WAIT_CLEARANCE elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
  if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION / '..(phases[s.phase] or '') end
  if s.resumePending and not s.recovering and s.phase~='FAULT' then phase='INVÄNTAR NYTT KLARTECKEN' end
- local phaseColor=(s.phase=='FAULT' or s.phase=='ESTOP') and C.red or (not m.fresh or s.recovering or s.returning or s.departurePending or s.phase=='HOLD') and C.amber or C.green
+ local phaseColor=(s.phase=='FAULT' or s.phase=='ESTOP') and C.red or (not m.fresh or s.recovering or s.returning or s.departurePending or s.phase=='HOLD' or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.green
  local allow=m.fresh and (not s.captainId or s.captainId==m.computer)
  local canPlan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local large=w>=36 and h>=23
@@ -106,11 +106,17 @@ function V.draw(t,m)
   local bw=math.floor((w-3)/2)
   button(2,by,bw,bh,'TILLBAKA','cancel',C.panel)
   button(3+bw,by,w-bw-3,bh,'NÄSTA','nextinfo',C.panel)
+ elseif m.dialog and m.dialog.kind=='arrival' then
+  local a=s.arrivalAssessment or {};local by=noticeY-3;local bw=math.floor((w-3)/2)
+  for _,line in ipairs({'ANKOMSTBESLUT',tostring(a.assessmentStatus or 'UNKNOWN')..': '..tostring(a.reason or '--'),'Beställd Y: '..G.number(a.requestedArrivalY,2),'Minsta säker Y: '..G.number(a.minimumSafeY,2),'Begränsar: '..table.concat(a.limitingSensors or {},', ')}) do if y<by then text(t,2,y,w-2,line,C.white);y=y+1 end end
+  button(2,by,bw,2,'TILLBAKA','cancel',C.panel)
+  button(3+bw,by,w-bw-3,2,'ÄNDRA HÖJD','height',C.done,allow and s.phase=='WAIT_CAPTAIN_DECISION' and not s.recovering)
  elseif m.dialog then
-  local dlg=m.dialog;local title=dlg.kind=='resume' and 'ÅTERUPPTA SPARAD FÄRD' or dlg.kind=='depart' and 'AVGÅNGSKLARTECKEN' or dlg.kind=='hold' and 'AVBRYT / HÅLL' or dlg.kind=='plan' and 'SPARA FLYGPLAN' or dlg.kind=='input' and 'PLANERA FLYGNING' or 'SKICKAR ORDER'
+  local dlg=m.dialog;local title=dlg.kind=='height' and 'NY MARKFRIGÅNG' or dlg.kind=='height_confirm' and 'BEKRÄFTA NY MARKFRIGÅNG' or dlg.kind=='resume' and 'ÅTERUPPTA SPARAD FÄRD' or dlg.kind=='depart' and 'AVGÅNGSKLARTECKEN' or dlg.kind=='hold' and 'AVBRYT / HÅLL' or dlg.kind=='plan' and 'SPARA FLYGPLAN' or dlg.kind=='input' and 'PLANERA FLYGNING' or 'SKICKAR ORDER'
   local top=y;local titleH=1
   centered(t,2,top,w-2,title,C.accent,C.navy)
   y=top+titleH
+  if dlg.kind=='height_confirm' then text(t,2,y,w-2,'Central markfrigång: '..G.number(dlg.clearance,2));y=y+1 end
   if dlg.destination then
    local q=dlg.destination
    text(t,2,y,w-2,'Mål: '..tostring(q.label or '?'));y=y+1
@@ -119,7 +125,7 @@ function V.draw(t,m)
   end
   local caption=dlg.kind=='resume' and 'Ny rörelsebehörighet efter Core-omstart.' or dlg.kind=='depart' and 'Kontrollera fri väg uppåt och framåt.' or dlg.kind=='hold' and 'Flygplan avbryts. Stabilisering fortsätter.' or dlg.kind=='plan' and 'Sparar nästa mål. Skeppet avgår inte.' or dlg.kind=='input' and 'Ange uppgifter på datorns tangentbord.' or 'Inväntar svar från Core.'
   if y<noticeY-2 then text(t,2,y,w-2,caption,C.muted);y=y+1 end
-  if dlg.kind=='input' then
+  if dlg.kind=='input' or dlg.kind=='height' then
    local bh=large and 3 or desktop and 2 or 1;local by=noticeY-bh-1
    if y<by then text(t,2,y,w-2,(dlg.index and (dlg.index..'/5  ') or '')..(dlg.prompt or 'Ange värde'),C.accent);y=y+1 end
    if y<by then
@@ -136,7 +142,7 @@ function V.draw(t,m)
    local bh=large and 3 or desktop and 2 or 1;local by=noticeY-bh-1;local bw=math.floor((w-3)/2)
    button(2,by,bw,bh,'AVBRYT','cancel',C.panel)
    local valid=allow and (dlg.kind=='hold' or not s.recovering) and (dlg.kind~='depart' or (s.departurePending and s.flightId==dlg.planId)) and (dlg.kind~='resume' or (s.resumePending and s.resumeReady and s.flightId==dlg.planId))
-   button(3+bw,by,w-bw-3,bh,dlg.kind=='resume' and 'ÅTERUPPTA' or dlg.kind=='depart' and 'AVGÅ' or dlg.kind=='plan' and 'SPARA' or 'HÅLL','confirm',dlg.kind=='hold' and C.red or C.done,valid)
+   button(3+bw,by,w-bw-3,bh,dlg.kind=='resume' and 'ÅTERUPPTA' or dlg.kind=='depart' and 'AVGÅ' or dlg.kind=='height_confirm' and 'BEKRÄFTA' or dlg.kind=='plan' and 'SPARA' or 'HÅLL','confirm',dlg.kind=='hold' and C.red or C.done,valid)
    if by-1>y then centered(t,2,by-1,w-2,'Klicka för att bekräfta eller avbryta.',C.muted,C.navy) end
   end
  else
@@ -160,7 +166,7 @@ function V.draw(t,m)
   end
   local bh=(large or desktop) and 2 or 1;local gap=(large or desktop) and 1 or 0;local bw=math.floor((w-3)/2)
   local aw=math.floor((w-4)/3);local dw=w-4-2*aw
-  button(2,cy,aw,bh,'PLANERA','plan',C.panel,canPlan)
+  if s.phase=='WAIT_CAPTAIN_DECISION' then button(2,cy,aw,bh,'ANKOMST','arrival',C.amber,allow and not s.recovering) else button(2,cy,aw,bh,'PLANERA','plan',C.panel,canPlan) end
   button(3+aw,cy,aw,bh,s.resumePending and 'ÅTERUPPTA' or 'AVGÅNG','depart',C.done,allow and not s.recovering and (s.departurePending or (s.resumePending and s.resumeReady)) and s.flightId~=nil)
   local audioKnown=type(s.announcementsEnabled)=='boolean'
   local audioLabel=audioKnown and (s.announcementsEnabled and 'UTROP PÅ' or 'UTROP AV') or 'UTROP --'

@@ -6,6 +6,7 @@ return {
  arrivalTilt=0.8,arrivalRate=0.6,arrivalDwell=3,arrivalMargin=0.0,
  cruiseY=185,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
+ arrivalHullClearance=1, -- provisional minimum swept-hull clearance, in blocks
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,

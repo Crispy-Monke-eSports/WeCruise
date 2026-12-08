@@ -1,0 +1,27 @@
+-- Central height, surrounding obstruction and unknown observations remain distinct.
+package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
+local C=require('domination_config');local G=require('domination_geometry');local E=require('domination_environment');local L=require('domination_arrival')
+local s={x=0,y=120,z=0,time=1,observedAt=1,tilt=0,heading=0,yawRate=0,speed=0,vyWorld=0,
+ q={w=1,x=0,y=0,z=0},pivot={20481039.5,119,20485128.5},unitScale=true,
+ physics={time=1,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}}
+local rows={}
+local function terrain(center,outside)
+ for name,p in pairs(G.layout)do
+  local down=name:match('^down');local gap=name=='down_1' and outside or center
+  rows[name]={kind=down and 'terrain' or 'NO RETURN',raw=down and gap+p[2]-.01 or 256,range=256}
+ end
+ s.radar=E.project(s,rows)
+end
+local target={x=0,z=0,clearance=1}
+terrain(4,1)
+local a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='BLOCKED' and math.abs(a.requestedArrivalY-117)<.001 and math.abs(a.minimumSafeY-120)<.001)
+assert(a.limitingSensors[1]=='down_1' and not a.approvedArrivalY)
+target.clearance=4;a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='SAFE' and math.abs(a.approvedArrivalY-120)<.001)
+rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='UNKNOWN' and not a.minimumSafeY and a.knownLowerBoundY)
+terrain(50,50);target.clearance=1;a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='UNREACHABLE' and a.reason=='SEA_LEVEL_LIMIT' and not a.approvedArrivalY)
+assert(L.assess(s,target,0,3).assessmentStatus=='UNKNOWN')
+print('PASS: central arrival Y, known hull limit, captain height, unknown observations and sea floor')

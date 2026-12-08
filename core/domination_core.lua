@@ -244,7 +244,7 @@ local function navigate()
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
-      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
+      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
       if flight:view().phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
      end
     end
@@ -318,6 +318,8 @@ local function executeCommand(cmd)
   E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'Captain hold - braking and holding',not recovery and not checkpointError)
   ok,msg=true,'Flight cancelled; stabilization remains active'
  elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
+ elseif cmd.command=='arrival.change_height' then
+  if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:changeArrivalHeight(cmd.data) end
  elseif cmd.command=='resume' then
   if not flight.awaitingResume or not flight.bootResume or not flight:view().dest or not flight:matches(cmd.data) then ok,msg=false,'No matching saved flight awaiting clearance'
   elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'

@@ -3,8 +3,8 @@ local A=require('domination_math')
 local C=require('domination_config')
 local M=require('domination_mission')
 local X={path='/blackbox.txt',version=1}
-local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,DESCEND=true,ARRIVED=true}
-local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,DESCEND=true,ARRIVED=true}
+local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
+local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
 local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
 local function pose(p)
  if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
@@ -23,6 +23,16 @@ local function valid(d)
   if d.effectiveCruiseY~=nil then if not A.finite(d.effectiveCruiseY) or d.effectiveCruiseY<C.minY or d.effectiveCruiseY>C.guardY then return nil,'Invalid effective cruise altitude' end;m.effectiveCruiseY=d.effectiveCruiseY end
   if d.avoidAttempts~=nil then if not A.finite(d.avoidAttempts) or d.avoidAttempts<0 or d.avoidAttempts%1~=0 or d.avoidAttempts>C.avoidMaxAttempts then return nil,'Invalid detour attempts' end;m.avoidAttempts=d.avoidAttempts end
   if d.avoidBlocked~=nil then if type(d.avoidBlocked)~='boolean' then return nil,'Invalid detour latch' end;m.avoidBlocked=d.avoidBlocked end
+  m.originalTarget=d.originalTarget and M.validate(d.originalTarget) or M.validate(m.dest)
+  if d.originalTarget and not M.validate(d.originalTarget) then return nil,'Invalid original target' end
+  if d.arrivalDecisionSerial~=nil then
+   if not A.finite(d.arrivalDecisionSerial) or d.arrivalDecisionSerial<1 or d.arrivalDecisionSerial%1~=0 then return nil,'Invalid arrival decision serial' end
+   m.arrivalDecisionSerial=d.arrivalDecisionSerial
+  end
+  if p=='WAIT_CAPTAIN_DECISION' then
+   if type(d.arrivalDecisionId)~='string' or #d.arrivalDecisionId>140 or not m.arrivalDecisionSerial then return nil,'Missing arrival decision' end
+   m.arrivalDecisionId=d.arrivalDecisionId
+  end
   m.departY=d.departY;m.arrivalHeading=d.arrivalHeading;m.distanceTotal=d.distanceTotal
   m.savedElapsed=d.elapsed;m.savedArrived=d.arrived==true or p=='ARRIVED';m.returning=d.returning==true or (m.savedArrived and p~='ARRIVED')
   if d.arrivalY~=nil then if not A.finite(d.arrivalY) or d.arrivalY<C.minY or d.arrivalY>C.guardY then return nil,'Invalid arrival altitude' end;m.arrivalY=d.arrivalY end
@@ -43,6 +53,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
+  originalTarget=m.dest and m.originalTarget or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
   destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
   effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
@@ -51,7 +62,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({d.phase,d.resumePhase,d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

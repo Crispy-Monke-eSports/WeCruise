@@ -1,7 +1,7 @@
 -- Collision policy over the latest observed environment and braking envelope.
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
-local K={}
+local L=require('domination_arrival');local K={}
 -- A low-clearance exception only for bounded final-position corrections.
 -- The full directional radar and braking checks below remain mandatory.
 function K.arrivalPrecision(s,g,gaps)
@@ -83,7 +83,12 @@ function K.protect(s,g)
    if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
   end
  end
- if g.arrivalAligned and low and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
+ if g.arrivalAligned and g.arrivalRequestedY then
+  local a=L.assess(s,{x=g.arrivalX,z=g.arrivalZ,clearance=g.arrivalClearance},g.arrivalHeading,s.time)
+  if a.assessmentStatus~='SAFE' or math.abs(a.requestedArrivalY-g.arrivalRequestedY)>.25 then
+   safe.y=math.max(s.y,safe.y or s.y);safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.descentLimit=0
+  end
+ elseif g.arrivalAligned and low and r and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
  if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then
   safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true
  end

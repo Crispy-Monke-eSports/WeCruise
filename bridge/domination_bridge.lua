@@ -61,7 +61,13 @@ local function newFlight()
  dialog={kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label}
 end
 local function nextField()
- local d=dialog;local f=fields[d.index]
+ local d=dialog
+ if d.kind=='height' then
+  local h=tonumber(d.value)
+  if not h or h~=h or h<1 or h>255 then notice='Clearance must be 1..255 blocks';return end
+  d.clearance=h;d.kind='height_confirm';return
+ end
+ local f=fields[d.index]
  d.values[d.index]=d.value~='' and d.value or f.default or ''
  if d.index<#fields then
   d.index=d.index+1;f=fields[d.index];d.value='';d.cursor=0;d.prompt=f.label;d.hint=f.hint;d.default=f.default;return
@@ -87,6 +93,10 @@ local function editField(ev,a)
   elseif a==keys['end'] then d.cursor=#v end
  end
 end
+local function openArrival()
+ if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or not status.arrivalDecisionId then notice='No current arrival decision';return end
+ dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=session}
+end
 local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='No pending flight with live Core link';return end
  if status.resumePending then
@@ -104,6 +114,9 @@ local function confirm()
   local resume=d.kind=='resume'
   if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
   perform(resume and 'resume' or 'depart',{planId=d.planId,planRevision=d.planRevision})
+ elseif d.kind=='height_confirm' then
+  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or status.flightId~=d.planId or status.planRevision~=d.planRevision or status.arrivalDecisionId~=d.decisionId or session~=d.session then notice='Arrival decision changed';dialog=nil;return end
+  perform('arrival.change_height',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId,clearance=d.clearance})
  elseif d.kind=='plan' then perform('plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
@@ -148,15 +161,18 @@ local function ui()
   if ev=='timer' and a==timer then draw();timer=os.startTimer(.5)
   elseif ev=='mouse_click' and a==1 then action=V.action(buttons,b,c)
   elseif ev=='term_resize' or ev=='domination_ack' then draw()
-  elseif dialog and dialog.kind=='input' and (ev=='char' or ev=='paste' or ev=='key') then editField(ev,a);draw() end
+  elseif dialog and (dialog.kind=='input' or dialog.kind=='height') and (ev=='char' or ev=='paste' or ev=='key') then editField(ev,a);draw() end
   if action then
    if action=='quit' and not dialog then running=false;return
    elseif action=='cancel' then dialog=nil;notice='Cancelled'
    elseif action=='hold' then perform('hold')
    elseif action=='confirm' then confirm()
+   elseif action=='height' and dialog and dialog.kind=='arrival' then
+    dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska'
    elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
-    if action=='plan' then newFlight()
+    if action=='arrival' then openArrival()
+    elseif action=='plan' then newFlight()
     elseif action=='depart' then clearDeparture()
     elseif action=='info' then dialog={kind='info'}
     elseif action=='audio' then
