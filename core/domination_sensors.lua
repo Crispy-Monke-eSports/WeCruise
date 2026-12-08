@@ -108,6 +108,8 @@ function S.sample()
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil
  s.physics=S.physics
+ -- Native pose and slow physics reads can finish on different ticks.
+ s.observedAt=os.clock()
  S.previous=s;return s
 end
 return S

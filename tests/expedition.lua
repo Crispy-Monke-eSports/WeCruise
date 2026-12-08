@@ -17,4 +17,25 @@ for i=1,5 do time(80+i);s.speed=7-i*.05;P.observeBrake(state,{time=s.time,speed=
 check(state.brakeFactor and state.brakeFactor<1,'measured poor braking only reduces model')
 local stopped={};for i=1,5 do P.observeBrake(stopped,{time=100+i,speed=7,tilt=0,yawRate=0,pressure=1},diag) end
 check(stopped.brakeUnavailable,'no measured braking inhibits further propulsion')
+-- The independently sampled gas/physics data may be newer than pose but must
+-- already exist at evaluation, and still satisfy the maximum-age limits.
+local hover={phase='DEPART',dest={x=0,z=2000},departY=185,liftHold=true}
+s.y=186.1;s.vyWorld=.05;s.speed=0;s.tilt=0;s.pressure=.613;diag.collective=50;diag.saturated=false
+local gas={ready=true,full=false}
+for i=0,60 do
+ time(110+i*.1);gas.time=s.time+.02;s.physics.time=s.time+.03;s.observedAt=s.time+.04
+ P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+end
+check(hover.reserveReady and not hover.liftHold and hover.reserveReason=='READY','fresh async telemetry permits reserve dwell at small altitude deviation')
+check(P.physics(s)~=nil,'physics published after pose but before observation accepted')
+gas.time=s.time+.2;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+check(not hover.reserveReady and hover.reserveReason=='GAS_STALE','truly future gas rejected')
+gas.time=s.time-5;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+check(not hover.reserveReady and hover.reserveReason=='GAS_STALE','stale gas rejected')
+gas.time=s.time;s.physics.time=s.time+.2;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+check(not hover.reserveReady and hover.reserveReason=='PHYSICS_STALE','truly future physics rejected')
+s.physics.time=s.time;diag.collective=52;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+check(not hover.reserveReady and hover.reserveReason=='COLLECTIVE_HIGH','lift reserve threshold retained')
+diag.collective=50;s.vyWorld=-.26;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
+check(not hover.reserveReady and hover.reserveReason=='VERTICAL_SPEED','vertical settling threshold retained')
 print('PASS: '..count..' expedition performance and geometry assertions.')

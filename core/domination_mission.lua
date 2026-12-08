@@ -64,6 +64,7 @@ local function terrain(s)
  return r and r.kind=='terrain' and r.ready and finite(r.clearance) and finite(r.surfaceRefY) and s.tilt<8
 end
 local function navigate(m,s,gas)
+ m.departBlocker=nil
  if not m.dest then
   if (m.phase=='HOLD' or m.phase=='FAULT') and not m.hold then m.hold={x=s.x,y=s.y,z=s.z,heading=s.heading} end
   if m.hold then return {x=m.hold.x,z=m.hold.z,y=m.hold.y,heading=m.hold.heading,vlimit=0.3,noTranslate=m.phase=='FAULT',brakeOnly=(m.phase=='HOLD' or m.phase=='WAIT_CLEARANCE') and s.speed>0.6} end
@@ -91,11 +92,22 @@ local function navigate(m,s,gas)
   -- Small yaw corrections are stabilization, never navigation toward the destination.
   local radarOK=not C.requireRadarDeparture or (radar and radar.ready and (ground or radar.kind=='NO RETURN'))
   if radarOK then m.departRadarHold=nil end
-  local settled=radarOK and canDepart and math.abs(s.y-m.departY)<=1 and math.abs(s.vyWorld)<=0.25
-   and s.tilt<2 and math.abs(s.yawRate)<=0.5 and math.abs(A.angle(m.depart.heading,s.heading))<=C.alignExit and s.speed<=0.3 and gas and gas.ready and (not C.fixedRadarLayout or m.reserveReady)
+  local blocker
+  if not radarOK then blocker='RADAR'
+  elseif not canDepart then blocker='CLEARANCE'
+  elseif math.abs(s.y-m.departY)>P.departTolerance() then blocker='ALTITUDE'
+  elseif math.abs(s.vyWorld)>0.25 then blocker='VERTICAL_SPEED'
+  elseif s.tilt>=2 then blocker='TILT'
+  elseif math.abs(s.yawRate)>0.5 then blocker='YAW_RATE'
+  elseif math.abs(A.angle(m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
+  elseif s.speed>0.3 then blocker='HORIZONTAL_SPEED'
+  elseif not gas or not gas.ready then blocker='GAS'
+  elseif C.fixedRadarLayout and not m.reserveReady then blocker='LIFT_RESERVE' end
+  local settled=not blocker
+  m.departBlocker=blocker or 'DWELL'
   m.departSettled=settled and (m.departSettled or s.time) or nil
   if m.departSettled and s.time-m.departSettled>=2 then
-   m.phase=dist<=1 and 'ALIGN' or 'REALIGN';m.message='Climb complete - aligning'
+   m.phase=dist<=1 and 'ALIGN' or 'REALIGN';m.message='Climb complete - aligning';m.departBlocker=nil
   else
    g.x,g.z,g.heading=m.depart.x,m.depart.z,m.depart.heading
    g.y=m.departY
@@ -206,8 +218,8 @@ function M.resume(m,s)
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end
-function M.step(m,s,gas,diag)
- P.update(m,s,gas,diag,V.floorY(s))
+function M.step(m,s,gas,diag,now)
+ P.update(m,s,gas,diag,V.floorY(s),now)
  if C.fixedRadarLayout and m.dest and m.phase=='ARRIVED' and A.norm(m.dest.x-s.x,m.dest.z-s.z)>1 then M.resume(m,s) end
  local g
  if m.avoid or m.avoidBlocked then g=D.step(m,s) end

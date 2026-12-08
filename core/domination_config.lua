@@ -58,6 +58,7 @@ return {
  -- Survey reference and conservative provisional sweep envelope; verify in-game.
  referenceMass=13323.75,referenceYawInertia=7409856.573736254,physicsMaxAge=4,
  liftReserveCollective=52,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,
+ departAltitudeTolerance=1.5, -- cruise settling only; terrain and all rate/reserve limits unchanged
  rotorLiftRadius=16,rotorMainRadius=12,rotorSideRadius=8,rotorAxialMargin=3,
  requireRadarDeparture=true,
  -- Candidate bearing groups reconstructed from names and command/rotation time series of session_0001.

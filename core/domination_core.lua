@@ -230,7 +230,7 @@ local function navigate()
      local passed,g=true,nil
      if not bootResume then
       current.brakeFactor=P.observeBrake(brakeState,current,E.diag);current.brakeUnavailable=brakeState.brakeUnavailable
-      passed,g=pcall(M.step,mission,current,E.gas,E.diag)
+      passed,g=pcall(M.step,mission,current,E.gas,E.diag,os.clock())
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
@@ -348,6 +348,7 @@ local function status()
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
+ st.reserveReason=mission.reserveReason;st.reserveSeconds=mission.reserveSeconds;st.departBlocker=mission.departBlocker
  st.faultReason=faultReason
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil
@@ -396,6 +397,11 @@ local function display()
    print('F/MA/MB/A: '..B.num(fore.volume,'%.0f')..'/'..B.num(ma.volume,'%.0f')..'/'..B.num(mb.volume,'%.0f')..'/'..B.num(aft.volume,'%.0f'))
    print('Drive cap '..B.num(st.driveLimit,'%.0f')..' | Gyro '..B.num(st.gyroUse and st.gyroUse*100,'%.0f')..'%')
    print('Pressure '..B.num(st.pressure,'%.3f')..' | Loop '..B.num(st.regHz,'%.1f')..' Hz')
+   if st.phase=='DEPART' then
+    print('Target Y '..B.num(st.departureY,'%.1f')..' | VY '..B.num(st.vy,'%.2f')..' | S '..B.num(st.collective,'%.1f'))
+    print('Reserve '..tostring(st.reserveReason or '--')..' '..B.num(st.reserveSeconds,'%.1f')..'/'..C.liftReserveDwell..'s')
+    print('Depart gate: '..tostring(st.departBlocker or '--'))
+   end
    if checkpointError then print('BLACKBOX: '..tostring(checkpointError)) end
    end
   end
