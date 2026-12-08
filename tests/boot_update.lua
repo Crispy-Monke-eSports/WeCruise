@@ -239,6 +239,12 @@ core.rollback=B
 ok,why=core.boot('offline',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'compatible confirmed rollback offline')
 ok,why=core.boot('ok',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'rollback remains pinned')
 check(core.files['/data/blackbox.txt']=='checkpoint','rollback preserves checkpoint')
+core.checkpoint.phase='CRUISE';core.checkpoint.resumePhase='CRUISE';core.checkpoint.authorized=true;core.checkpoint.destination={x=1,z=2}
+ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==B,'same pinned Core can resume approved flight after reboot')
+core.rollback=C
+ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'changing pin with active route refused')
 core.rollback=nil
 ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==C,'unpin restores normal selection')
+core.rollback=B
+ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'old pin cannot bypass safe-state gate after unpin')
 print("PASS: "..count.." boot updater assertions")

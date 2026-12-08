@@ -277,12 +277,24 @@ local function compatible(commit)
  if not d then return true end
  return supportsCheckpoint(commit,d.schema,false)
 end
+local rollbackMarker=join(root,".rollback-active")
 local function rollbackRequest()
  if role~="core" or not settings then return nil end
  local commit=settings.get("wecruise.rollback_commit")
- if commit==nil or commit==false or commit=="" then return nil end
+ if commit==nil or commit==false or commit=="" then
+  if fs.exists(rollbackMarker) then fs.delete(rollbackMarker) end
+  return nil
+ end
  assert(hash(commit),"Invalid explicit rollback commit")
  assert(readyGeneration(commit),"Rollback requires a retained confirmed package")
+ -- The safe-state gate applies to a version change, not a restart of
+ -- exactly the same explicitly selected version. New approved flights on
+ -- that version may resume automatically under its normal Core policy.
+ if fs.exists(rollbackMarker) and read(rollbackMarker)==commit then
+  assert(compatible(commit),"Pinned version cannot read current checkpoint schema")
+  log("Restarting the existing pinned Core "..commit)
+  return commit
+ end
  local d,why,absent=checkpointInfo()
  assert(not why,why)
  if not absent then
@@ -293,6 +305,7 @@ local function rollbackRequest()
  else
   assert(supportsCheckpoint(commit,2,true),"Rollback package does not declare checkpoint compatibility")
  end
+ fs.makeDir(root);write(rollbackMarker,commit)
  log("Explicit rollback pinned to "..commit.."; unset wecruise.rollback_commit to resume main updates")
  return commit
 end
