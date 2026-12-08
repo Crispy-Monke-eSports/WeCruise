@@ -63,7 +63,12 @@ reset();m=new();tick(1,0,0,0,6);step(m);forced={aft=35};tick(1,0,0,0,0);step(m);
 -- Budget exhaustion on repeated blocked rejoin, and deadline bound.
 reset();m=new();m.avoidAttempts=C.avoidMaxAttempts;tick(1,0,0,0,6);g=step(m);check(m.avoidBlocked and g.brakeOnly,'no unbounded repeat')
 reset();m=new();tick(1,0,0,0,6);step(m);tick(C.avoidTimeout+1);g=step(m);check(m.avoidBlocked and g.brakeOnly,'deadline bounded')
--- Keep a reserve for turning even if no contact yet, without changing existing world border validation.
-reset();mountain=nil;tick(1);m=new();g=step(m);local _,_,radius=R.envelope(s);local f=s.radar.groups.fore.distance;local expected=math.sqrt((C.brakeAccel*C.brakeDelay)^2+2*C.brakeAccel*(f-radius-25))-C.brakeAccel*C.brakeDelay
-check(g.speedLimit<=expected+.0001,'cruise preserves turning reserve');check(M.validate({x=29999984,z=0,clearance=1})~=nil,'no new world border protection')
+-- Clear scans retain the stopping margin, not a speculative detour margin.
+-- As soon as actual terrain is observed the turning reserve is restored.
+reset();mountain=nil;tick(1);m=new();g=step(m);local _,_,radius=R.envelope(s);local f=s.radar.groups.fore.distance
+local function limit(gap,margin)return math.sqrt((C.brakeAccel*C.brakeDelay)^2+2*C.brakeAccel*math.max(0,gap-margin))-C.brakeAccel*C.brakeDelay end
+check(math.abs(g.speedLimit-limit(f,10))<.0001 and g.forwardStoppingMargin==10,'clear cruise retains stopping reserve only')
+mountain={xmin=-65,xmax=65,zmin=230,zmax=320};tick(1);g=step(m)
+check(g.forwardStoppingMargin==radius+25 and g.speedLimit<=limit(s.radar.groups.fore.distance,radius+25)+.0001,'observed terrain restores turning reserve')
+check(M.validate({x=29999984,z=0,clearance=1})~=nil,'no new world border protection')
 print('PASS: '..count..' obstacle avoidance assertions.')
