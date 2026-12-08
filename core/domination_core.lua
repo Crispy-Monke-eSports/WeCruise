@@ -274,7 +274,15 @@ local function gasLoop()
    local g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),os.clock())
    local ok,gas=pcall(E.setGas,g,s,function()
     local now=os.clock();local latest=flight:intentView(now)
-    return Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now)
+    return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now)
+   end,function()
+    -- The 42 burner reads may yield across several pose/intent revisions.
+    -- Refresh the inputs immediately before the pure regulator, but never
+    -- let a worker begun under an earlier generation authorize new writes.
+    if gen~=flight.generation then return nil,sample end
+    local now=os.clock();s=sample;intent=flight:intentView(now)
+    g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
+    return g,s
    end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
    else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end

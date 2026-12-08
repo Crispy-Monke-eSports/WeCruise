@@ -178,7 +178,7 @@ function E.pollBearings()
  E.bearingState={time=now,rows=rows,stalled=stalled,missing=missing,limited=#stalled>0}
  return E.bearingState
 end
-function E.setGas(g,s,stillValid)
+function E.setGas(g,s,stillValid,refresh)
  local list=discoverBurners();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
@@ -237,7 +237,8 @@ function E.setGas(g,s,stillValid)
  for _,key in ipairs(Z.order) do local z=state.zones[key];if z.volume then volume=volume+z.volume else volumeKnown=false end end
  state.volume=volumeKnown and volume or nil
  local now=os.clock();local dt=A.clamp(now-(E.lastGasTime or (now-C.gasInterval)),0.05,3);E.lastGasTime=now
- if g and g.y and not state.fault and (not stillValid or stillValid()) then
+ if refresh then g,s=refresh() end
+ if g and s and g.y and not state.fault and (not stillValid or stillValid()) then
   local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt);E.gasPlan=plan
   if targets then
    jobs={}

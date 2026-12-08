@@ -200,4 +200,15 @@ s.vyWorld=0;updateRadar(140,50)
 local descent={x=s.x,z=s.z,y=91,heading=0,arrivalX=s.x,arrivalZ=s.z,arrivalHeading=0,arrivalAligned=true,arrivalClearance=1,arrivalRequestedY=91,descentLimit=1.5}
 _,plan=Z.plan(gas,s,descent,{collective=48,pitchDemand=0,desiredV=-.11,goalY=91.4,controlTime=s.time-.1,verticalMode='ARRIVAL'},nil,1)
 check(plan.followedFastRamp and near(plan.desiredV,-.11),'gas tracks current ramp through minor radar target changes')
+-- Actual descent transition: fast loop still at -.077 block/s while the
+-- old gas plan requested -1.36 block/s error against a -.137 block/s sink.
+-- No large deflation is permitted before a matching fast arrival sample.
+s.vyWorld=-.137;updateRadar(185,96)
+local entry={x=s.x,z=s.z,y=90,heading=0,arrivalX=s.x,arrivalZ=s.z,arrivalHeading=0,arrivalAligned=true,arrivalClearance=1,arrivalRequestedY=90,descentLimit=1.5}
+_,plan=Z.plan(gas,s,entry,{collective=54,pitchDemand=0,desiredV=0,goalY=185,controlTime=s.time-.05,verticalMode='ALIGN_HOLD'},nil,.8)
+check(plan.waitingFastRamp and plan.total>=gas.totalTarget,'arrival entry cannot bypass vertical slew')
+_,plan=Z.plan(gas,s,entry,{collective=54,pitchDemand=0,desiredV=-.077,goalY=89.9,controlTime=s.time-.05,verticalMode='ARRIVAL'},nil,.8)
+check(not plan.waitingFastRamp and plan.followedFastRamp and near(plan.desiredV,-.077) and plan.total>=gas.totalTarget,'fresh measured entry follows ramp instead of full deflation')
+_,plan=Z.plan(gas,s,entry,{collective=54,pitchDemand=0,desiredV=-1.5,goalY=90,controlTime=s.time-1,verticalMode='ARRIVAL'},nil,.8)
+check(plan.waitingFastRamp and plan.total>=gas.totalTarget,'stale same-height diagnostics cannot bypass ramp')
 print('PASS: '..count..' fixed-build radar assertions.')

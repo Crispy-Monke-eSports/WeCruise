@@ -107,5 +107,14 @@ for i=1,100 do now=now+.75;local gas=E.setGas(g,s,function()return true end);che
 check(groupSum('MID_B')>groupSum('MID_A')+100,'real engine sends different middle zone commands')
 check(math.abs(E.gas.totalTarget-10000)<=4,'engine preserves collective within integer quantization')
 local held=groupSum('MID_B');now=now+.75;E.setGas(g,s,function()return false end);check(groupSum('MID_B')==held,'invalidated goal blocks burner writes')
+local refreshed=0
+local oldPlan=E.gasPlan
+now=now+.75
+E.setGas(g,s,function()return true end,function()refreshed=refreshed+1;return nil,s end)
+check(refreshed==1 and E.gasPlan==oldPlan and groupSum('MID_B')==held,'post-acquisition refresh can revoke old gas goal')
+now=now+.75
+local freshPose=s;local newGoal={x=s.x,z=s.z,y=s.y+10,heading=s.heading,vlimit=.6}
+E.setGas(nil,s,function()return true end,function()refreshed=refreshed+1;return newGoal,freshPose end)
+check(refreshed==2 and E.gasPlan~=oldPlan,'regulator uses refreshed goal after hardware acquisition')
 local removed=names[#names];devices[removed]=nil;now=now+.75;local faulty=E.setGas(g,s,function()return true end);check(faulty.fault and not faulty.ready,'missing burner still blocks regulator')
 print('PASS: '..n..' v1.5.2 independent-zone allocation, saturation, reserve, feedback and slew assertions.')
