@@ -294,7 +294,7 @@ local function receive()
      commandSequence=cmd.sequence
      received=received+1
      local ok,msg
-     if cmd.command=='ping' then ok,msg=true,'Core online | '..mission.phase
+     if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
      elseif cmd.command=='set_announcements' then
       if type(cmd.data)~='table' or type(cmd.data.enabled)~='boolean' then ok,msg=false,'Expected boolean enabled'
       else
