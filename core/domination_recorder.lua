@@ -64,7 +64,7 @@ local function drop(a,name,n)
 end
 function R.record(name,data,critical)
  local a=active
- if not a or a.closed or a.finishing or not known[name] then return end
+ if not a or a.closed or a.finishing or a.parkedBoot or not known[name] then return end
  a.sequence=a.sequence+1
  if a.status=='FAILED' then drop(a,name);return end
  local q=critical and a.critical or a.normal
@@ -90,11 +90,11 @@ function R.record(name,data,critical)
  push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row})
 end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
-local function begin(id,plan,config,hardware,resume)
+local function begin(id,plan,config,hardware,resume,parked,allowReplace)
  if type(id)~='string' or id=='' or (active and active.flightId==id) then return end
  session=session or tostring(os.getComputerID and os.getComputerID() or 0)..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
  active={flightId=id,plan=snapshot(plan),config=snapshot(config),hardware=snapshot(hardware),
-  resume=resume,normal=queue(),critical=queue(),sequence=0,dropped={},written={},status='STARTING',
+  resume=resume,allowReplace=allowReplace==true and not parked,normal=queue(),critical=queue(),sequence=0,dropped={},written={},status='STARTING',
   startedUtc=utc(),started=os.clock(),bytes=0}
  active.gitCommit=bootCommit
  if resume then
@@ -102,19 +102,21 @@ local function begin(id,plan,config,hardware,resume)
   active.restartRow=active.critical.items[active.critical.last]
  end
  R.event(resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
+ -- A restart while docked records provenance only, not a new telemetry tail.
+ if parked then active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED' end
 end
 function R.begin(...) local ok,err=pcall(begin,...);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
-function R.finish(reason)
- local a=active;if not a or a.closed or a.finishAt then return end
+function R.finish(reason,id)
+ local a=active;if not a or (id and a.flightId~=id) or a.closed or a.finishAt then return end
  a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
 end
-function R.cancelFinish()
+function R.cancelFinish(id,details)
  local a=active
- if a and a.status~='FAILED' and a.finishReason=='ARRIVED' then
+ if a and (not id or a.flightId==id) and a.status~='FAILED' and a.finishReason=='ARRIVED' then
   local wasClosed=a.closed or false
-  a.closed=false;a.finishing=false;a.finishAt=nil;a.finishReason=nil
+  a.closed=false;a.finishing=false;a.parkedBoot=false;a.finishAt=nil;a.finishReason=nil;a.endedUtc=nil
   if wasClosed then a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE' end
-  R.event('flight.arrival_reopened',{previouslyClosed=wasClosed})
+  R.event('flight.arrival_reopened',{previouslyClosed=wasClosed,correction=details});return true
  end
 end
 function R.status()
@@ -143,7 +145,7 @@ local function manifest(a)
  local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=a.gitCommit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
-  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
+  endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end
 local function saveManifest(a,dir)
@@ -214,7 +216,9 @@ local function setup(a)
  -- A new accepted clearance is the only permission to replace a recording.
  -- If the previous flight filled the disk, release its space before staging
  -- metadata; never do this on same-flight recovery.
- if not a.resume and a.freeSpace<=reserve+C.recorderStartHeadroom then
+ local existing=manifestAt(latest)
+ local replacement=not a.resume or (a.allowReplace and existing and existing.flightId~=a.flightId)
+ if replacement and a.freeSpace<=reserve+C.recorderStartHeadroom then
   for _,dir in ipairs({staging,previous,latest}) do if fs.exists(dir) then fs.delete(dir) end end
   a.freeSpace=freeSpace(a,root,'after_reclaim')
   R.event('recorder.previous_reclaimed',{freeSpace=a.freeSpace<math.huge and a.freeSpace or nil})
@@ -230,6 +234,7 @@ local function setup(a)
  if a.resume and m and m.flightId==a.flightId then
   assert(m.formatVersion==1,'Unsupported recorder format')
   a.startedUtc=m.startedUtc;a.segments=m.segments or {};a.bytes=m.bytes or 0;a.written=m.written or {}
+  if a.parkedBoot then a.endedUtc=m.endedUtc end
   for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
   appendSegment(a,m)
   if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
@@ -243,11 +248,11 @@ local function setup(a)
  else
   -- Never destroy an unrelated latest recording simply because a checkpoint
   -- cannot be matched. A genuine new clearance is the only replacement trigger.
-  assert(not a.resume or not fs.exists(latest),'Restored flight does not match readable latest recording')
+  assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
   fs.makeDir(staging)
   a.segments={};appendSegment(a,nil)
-  if a.resume then drop(a,'unrecorded_before_migration') end
+  if a.resume then drop(a,a.allowReplace and 'recording_start_interrupted' or 'unrecorded_before_migration') end
   if a.status=='STARTING' then a.status='ACTIVE' end
   write(staging..'/flight_plan.json',json(a.plan or {}))
   write(staging..'/configuration.json',json(a.config or {}))
@@ -333,7 +338,7 @@ local function tick()
   -- Stop accepting samples once post-flight capture ends, but drain the queue.
   if not flush(a) then return end
   if a.finishing and count(a.normal)+count(a.critical)==0 then
-   a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true
+   a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true;a.endedUtc=a.endedUtc or utc()
   end
   saveManifest(a,latest)
  end)

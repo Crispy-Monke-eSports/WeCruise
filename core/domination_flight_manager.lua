@@ -60,6 +60,12 @@ function F:plan(data,pose,id)
  if ok then m.planRevision=1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
+-- Recording authority is durable, distinct from accepting a flight plan.
+function F:markRecordingStarted()
+ local m=self.store:snapshot()
+ if not m.dest or not self:contract().movementAuthorized or m.recordingStarted~=false then return false end
+ m.recordingStarted=true;self.store:publish(m);return true
+end
 function F:matches(data)
  local m=self:view()
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
@@ -126,7 +132,7 @@ end
 function F:arrivalLost()
  self:clearIntent();local m=self.store:snapshot()
  m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
- if C.fixedRadarLayout and (m.arrivedAt or m.savedArrived) then
+ if C.fixedRadarLayout and not m.returning and (m.arrivedAt or m.savedArrived) then
   m.phase='ARRIVED';m.parkedStatus='REVALIDATING';m.message='Parked hold revalidating - descent inhibited'
  else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end
  self.store:publish(m)

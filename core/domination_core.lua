@@ -12,8 +12,8 @@ local X=require('domination_blackbox')
 local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
-local function startRecording(m,resume)
- Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
+local function startRecording(m,resume,parked,allowReplace)
+ Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume,parked,allowReplace)
 end
 local brakeState={}
 local bootReady=false
@@ -29,7 +29,10 @@ assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
 local saved,restored,loadError=X.load()
 local flight=Flight.new(restored,loadError,saved and saved.faultReason)
 if loadError then runtime:setMode('FAILED') end
-if flight.bootResume then startRecording(flight:view(),true) end
+if flight.bootResume and flight:view().recordingStarted~=false then
+ local m=flight:view()
+ startRecording(m,true,C.fixedRadarLayout and m.savedArrived and not m.returning,m.recordingStarted==true and not m.savedArrived)
+end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
@@ -182,10 +185,26 @@ local function stabilize()
    if decision.staleIntentFault then
     fault('Flight goal stale');g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock())
    elseif decision.arrivalLost then
-    Rec.cancelFinish();Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
+    Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
     -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
     g,decision=safety:evaluate(s,fallback,safetyContext(s,g),os.clock())
+   end
+   -- The first accepted non-recovery maneuver is the recording boundary.
+   -- Planning/clearance by themselves cannot replace a completed flight.
+   local m=flight:view();local p=decision.permissions
+   local maneuver=g and not recovery and not g.seaRecovery and not g.recovery and flight:contract().movementAuthorized and
+    ((p.climb and V.goal(s,g)>.01) or (p.descend and V.goal(s,g)<-.01)
+      or (p.translate and A.norm(g.x-s.x,g.z-s.z)>.1)
+      or (p.rotate and math.abs(A.angle(g.heading,s.heading))>2))
+   if maneuver then
+    if m.recordingStarted==false and flight:markRecordingStarted() then
+     if persist() then
+      startRecording(flight:view(),false);Rec.record('pose',pose)
+     else g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock()) end
+    elseif m.returning then
+     if Rec.cancelFinish(m.flightId,{distance=A.norm(m.dest.x-s.x,m.dest.z-s.z),goalY=g.y,phase=m.phase}) then Rec.record('pose',pose) end
+    end
    end
    local motorStart=os.clock();local motorGen=flight.generation
    local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end)
@@ -247,14 +266,11 @@ local function navigate()
      else
       if flight.faultLatched and g then g.noTranslate=true end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
-      local arrivedStable=flight:view().phase=='ARRIVED' and (not C.fixedRadarLayout or flight:view().parkedStatus=='HOLDING')
-      -- Reopen the same recording if post-arrival holding becomes unsettled,
-      -- even after the initial ten-second tail was written.
-      if not arrivedStable then Rec.cancelFinish() end
+      local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
       if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
-      if arrivedStable then Rec.finish('ARRIVED') end
+      if arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
      end
     end
    end
@@ -356,7 +372,6 @@ local function executeCommand(cmd)
   if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
   else ok,msg=false,'Blackbox write failed; flight inhibited' end
  end
- if ok and cmd.command=='depart' then startRecording(flight:view(),false) end
  Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
  if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
  return ok,msg

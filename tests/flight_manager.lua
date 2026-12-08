@@ -9,6 +9,12 @@ assert(not f:clearance({planId='flight-1',planRevision=2},p))
 assert(not f:clearance({planId='flight-1'},p))
 assert(f:clearance({planId='flight-1',planRevision=1},p))
 assert(f:contract().movementAuthorized and f:contract().missionPhase=='DEPARTURE')
+assert(f:view().recordingStarted==false,'accepted plan is not recording start')
+local X=require('domination_blackbox');local pending=X.snapshot(f:view(),true,false,nil,1)
+assert(pending.recordingPending and not pending.recordingStarted)
+assert(f:markRecordingStarted() and not f:markRecordingStarted(),'recording start is one-shot')
+local begun=X.snapshot(f:view(),true,false,nil,1)
+assert(begun.recordingStarted and not begun.recordingPending and X.key(begun)~=X.key(pending),'start authorization persisted independently')
 local gen=f.generation;local goal={x=1,y=2,z=3}
 assert(f:publishIntent(goal,gen,1,7));goal.x=999
 local intent=f:intent(1.1);assert(intent.goal.x==1 and intent.sensorRevision==7);intent.goal.x=100

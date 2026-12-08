@@ -99,7 +99,27 @@ assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.
 assert(not data.readings.down_0.mount and not data.readings.down_0.hit and not data.readings.down_0.ray.localOrigin and row.mount and row.hit,'compact detached duplicate geometry')
 R.finish('ARRIVED');now=30;R.tick();assert(manifest().completed,'normal arrival tail closes')
 local countBefore=manifest().written.events
-R.cancelFinish();R.record('pose',{x=9});R.tick()
+local savedPose=manifest().written.pose or 0
+local oldBytes=manifest().bytes
+for j=1,100 do R.record('pose',{x=j});R.event('safety.arrival_revoked',{}) end
+now=31;R.tick();assert(manifest().completed and manifest().bytes==oldBytes,'ordinary parked telemetry does not reopen')
+assert(not R.cancelFinish('different-flight'),'unrelated correction cannot reopen old log')
+R.cancelFinish('three',{distance=2,goalY=100});R.record('pose',{x=9});R.tick()
 assert(not manifest().completed and manifest().flightId=='three' and manifest().written.events==countBefore+1 and manifest().written.pose==1,'late parked disturbance reopens same recording')
 R.finish('ARRIVED');now=45;R.tick();assert(manifest().completed,'second stable tail closes')
+local closedPose=manifest().written.pose;local closedAt=manifest().endedUtc
+now=46;wecruise_program_commit=commitB;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+R.begin('three',{x=5},{},{},true,true)
+for j=1,100 do R.record('pose',{x=j}) end
+R.tick();assert(manifest().completed and manifest().written.pose==closedPose and manifest().endedUtc==closedAt,'parked reboot records version but no flight telemetry')
+seg=manifest().segments[#manifest().segments]
+assert(seg.restart.previousGitCommit==commitA and seg.restart.newGitCommit==commitB and restartEvent(seg.sessionId),'parked reboot retains commit event')
+R.cancelFinish('three',{distance=3});R.record('pose',{x=10});R.tick()
+assert(not manifest().completed and manifest().flightId=='three' and manifest().written.pose==closedPose+1,'major correction after reboot resumes same recording')
+R.finish('ARRIVED');now=60;R.tick()
+-- A crash after the persisted start boundary but before staging a new
+-- recording can replace the prior log when the new authorized route resumes.
+now=61;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+R.begin('four',{x=9},{},{},true,false,true);R.record('pose',{x=11});R.tick()
+assert(manifest().flightId=='four' and manifest().written.pose==1,'durable new-start authority permits recovery of interrupted setup')
 print('recorder lifecycle/queue/failure tests passed')

@@ -96,8 +96,12 @@ local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
 if fixed then
  modem=true;run(5);check(status.mass==C.referenceMass and status.radarGroups.down.online==6 and status.radarGroups.aft.online==1,'fixed Core live physics and all down/aft radars')
+ -- Approval alone, with an unavailable downward beam, cannot begin capture.
+ missingRadar='ship_radar_down_3';run(2)
  check(flight('fixed',{x=0,z=50000,clearance=1}),'fixed layout authorized')
- run(3);check(status.phase=='DEPART','departure gated')
+ run(3);check(status.phase=='DEPART' and disk.history[#disk.history].recordingPending and not disk.history[#disk.history].recordingStarted,'blocked departure preserves recorder boundary')
+ missingRadar=nil;run(3)
+ check(disk.history[#disk.history].recordingStarted and status.recorder.flightId=='fixed','first permitted maneuver starts recording')
  pose.position.y=C.cruiseY;run(50)
  check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1<0,'fixed Core can cruise after reserve dwell')
  obstacle=20;run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive(),'ship ahead prevents forward commands')

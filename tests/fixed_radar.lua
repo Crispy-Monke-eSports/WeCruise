@@ -70,11 +70,15 @@ check(goal.arrivalPrecision and not goal.radarHold and goal.descentLimit==0,'ALI
 s.x=.2;s.z=.25
 for i=1,8 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
 check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches ARRIVED at one-block clearance')
--- A completed flight cannot automatically take off/reorient due to drift.
-s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
+-- Unknown terrain blocks a major parked correction; small deviations
+-- remain parked and never become a new departure.
+s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;missing.ship_radar_down_3=true;updateRadar(99.95,1)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
-check(mission.arrivalBlocker=='PARKED_HOLD' and goal.rotationBlocked and not goal.travel and goal.descentLimit==0,'completed arrival holds instead of reapproach')
-check(mission.phase=='ARRIVED' and mission.parkedStatus=='REVALIDATING','completion retained during parked displacement')
+check(mission.arrivalBlocker=='PARKED_HOLD' and goal.rotationBlocked and not goal.travel and goal.descentLimit==0,'missing terrain blocks parked reapproach')
+check(mission.phase=='ARRIVED' and mission.parkedStatus=='REVALIDATING' and not mission.returning,'parked arrival retained without safe correction')
+missing.ship_radar_down_3=nil
+s.x=.4;s.z=.25;updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(mission.phase=='ARRIVED' and not mission.returning and not goal.arrivalRecovery,'small parked drift never starts correction')
 s.x=.2;s.z=.25;updateRadar(99.95,1);missing.ship_radar_down_3=true;s.radar=R.sample(s)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(mission.phase=='ARRIVED' and not mission.arrivalDecisionId and goal.descentLimit==0,'parked radar loss never becomes another flight')
@@ -83,12 +87,20 @@ for j=1,10 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collectiv
 check(mission.phase=='ARRIVED' and mission.parkedStatus=='HOLDING','parked hold recovers automatically')
 local FM=require('domination_flight_manager');local manager=FM.new(mission);manager:arrivalLost()
 check(manager:view().phase=='ARRIVED' and manager:view().parkedStatus=='REVALIDATING','fast revocation preserves completed mission')
--- A fresh, not-yet-completed approach may still climb for a major correction.
-mission.arrivedAt=nil;mission.savedArrived=nil;s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
+-- Major displacement restarts the same authorized route, not a new flight.
+local arrivalTime=mission.arrivedAt;local announcements=table.concat(mission.announcements,',')
+s.x=2;s.z=0;mission.phase='ARRIVED';mission.arrivalAligned=false;updateRadar(99.95,1)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(goal.arrivalRecovery and goal.brakeOnly and goal.rotationBlocked and goal.y>s.y and goal.descentLimit==0,'large correction climbs vertically first')
+check(mission.returning and mission.savedArrived and mission.flightId=='arrival' and mission.arrivedAt==arrivalTime,'same completed flight enters correction')
 updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(mission.phase=='REALIGN' and mission.arrivalReposition and mission.arrivalRepositionY< C.cruiseY,'large correction uses local maneuver height')
+local X=require('domination_blackbox');local checkpoint=X.snapshot(mission,true,false,nil,s.time)
+check(checkpoint.returning and checkpoint.arrived,'checkpoint preserves correction and original arrival')
+-- Return to intended pose, revalidate and descend without new announcements.
+s.x=.2;s.z=.25;updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+for j=1,14 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
+check(mission.phase=='ARRIVED' and not mission.returning and table.concat(mission.announcements,',')==announcements,'correction ends at same arrival without duplicate audio')
 -- Short reverse correction at cruise height, never at landing height.
 s.x=0;s.z=0;s.heading=0;s.yawRate=0;s.vyWorld=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.pressure=1
 updateRadar(C.cruiseY,100)
