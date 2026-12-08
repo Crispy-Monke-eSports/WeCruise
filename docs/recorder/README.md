@@ -1,0 +1,18 @@
+# Initial Flight Recorder (migration stage 1)
+
+Core writes /data/flight_recorder/latest independently from its checkpoint. On a new accepted departure clearance the previous recording is replaced; planning alone does not erase it. No hardware sampling is added. A Core restart with a matching checkpoint appends a session segment.
+
+The initial schema uses one JSONL file per stream, rather than the final planned CSV format. Each record has flightId, sessionId, stream, sequence, time (local seconds), utc (Unix milliseconds, when available) and data (detached snapshot). Sequences are global within a session, not per stream. Unknown/unavailable fields are omitted. Raw radar NO RETURN is distinct from UNKNOWN. Motor commanded targets are not measured propeller RPM. The hardware and configuration metadata contain the existing provisional mapping, not a fresh survey.
+
+On the server copy the entire latest directory from the Core computer's persistent computer storage (including manifest, configuration, hardware and all JSONL files). For a stable copy stop recording first; a copy while active is partial and manifest counts may lag. Do not copy an incomplete staging directory as a completed flight. Do not delete the checkpoint to export recorder files.
+
+Run locally with Python 3.10+:
+
+```sh
+python tools/flight_analysis/validate_recording.py /path/to/latest
+python tools/flight_analysis/analyze.py /path/to/latest --output report.json
+```
+
+Validation reports invalid/truncated rows, mismatched counts, duplicate sequence numbers, gaps visible between retained rows, and declared drops. It cannot infer unrecorded final samples after abrupt interruption. The report summarizes observed route bounds/distance (not interpolated through gaps), speed, tilt, phase transitions and events. More advanced PID/arrival/replay analysis and CSV schema are pending.
+
+Storage reserve: initially 256 KiB; queue: 512 normal + 64 critical; batch: 256 rows, nominal 1-second writer interval. Real server capacity and throughput are not verified. Recorder FAILED/DEGRADED must not be interpreted as a flight fault. Existing bootloaders download the new flat module automatically; gitCommit is only available when the updated local bootloader passes its program commit into the environment.

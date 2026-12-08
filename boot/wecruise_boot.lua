@@ -241,7 +241,7 @@ end
 local function build(commit)
  local dir=commit and join(root,commit) or "/"
  local path=join(dir=="/" and "" or dir,entry)
- local env=setmetatable({}, {__index=_ENV});env._G=env;env.fs=dataFS()
+ local env=setmetatable({}, {__index=_ENV});env._G=env;env.fs=dataFS();env.wecruise_program_commit=commit
  env.require,env.package=require("cc.require").make(env,dir)
  local normal=env.require
  env.require=function(n)

@@ -73,6 +73,7 @@ function V.draw(t,m)
    {'TIMEOUT / SENASTE',tostring(stats.timeouts or '--')..' / '..G.number(stats.lastSeconds,1)..' s'},
    {'STABIL DATA',s.recovering and (G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s') or (m.fresh and 'OK' or '--')},
    {'MASSA',s.mass and G.grouped(s.mass,0) or '--'},
+   {'RECORDER',s.recorder and (tostring(s.recorder.status)..' / '..G.grouped((s.recorder.bytes or 0)/1024,0)..' KiB') or '--'},
    {'KRYS Y / MÅL',G.number(s.cruiseY,1)..' / '..G.number(s.requestedCruiseY,0)},
   }
   if page==3 then
@@ -183,12 +184,14 @@ function V.draw(t,m)
    text(t,2,h,width,msg:sub(cut+1):gsub('^ +',''),fg,C.head)
   else
    text(t,2,noticeY,width,msg,fg,C.head)
-   local detail=s.recovering and ('Stabil data '..G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s | '..G.number(s.sensorElapsed,1)..' s totalt') or (s.phase=='FAULT' and 'HÅLL för att återställa när felet är borta') or (s.recorder and ('REC '..tostring(s.recorder.status)..' | '..tostring(s.recorder.bytes or 0)..' B'..(s.recorder.error and (' | '..s.recorder.error) or '')) or m.notice)
+   local detail=s.recovering and ('Stabil data '..G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s | '..G.number(s.sensorElapsed,1)..' s totalt') or (s.phase=='FAULT' and 'HÅLL för att återställa när felet är borta') or m.notice
    text(t,2,h,width,detail or '',C.muted,C.head)
   end
  else
   text(t,2,noticeY,w-2,m.notice or '',C.amber,C.head)
-  local detail=s.issue or (m.fresh and ('Gyro '..(s.leveling and 'ON' or 'WAIT')..' | Radar '..tostring(s.radarKind or '--')..' | Kurs '..G.number(s.heading,0)) or 'Kontrollera anslutningen')
+  local rec=s.recorder
+  local recDetail=rec and ('REC '..tostring(rec.status)..' | '..G.grouped((rec.bytes or 0)/1024,0)..' KiB'..(rec.error and (' | '..rec.error) or ''))
+  local detail=s.issue or recDetail or (m.fresh and ('Gyro '..(s.leveling and 'ON' or 'WAIT')..' | Radar '..tostring(s.radarKind or '--')..' | Kurs '..G.number(s.heading,0)) or 'Kontrollera anslutningen')
   text(t,2,h,w-2,detail,C.muted,C.head)
  end
  return buttons

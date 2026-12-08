@@ -7,8 +7,8 @@ local staging=root..'/staging'
 local previous=root..'/previous'
 local reserve=262144
 local maxNormal,maxCritical=512,64
-local batchSize=128
-local session=tostring(os.getComputerID())..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
+local batchSize=256
+local session
 local active,lastStatus
 local streams={'pose','control','motors','motor_health','balloons','burners','radar','physics','navigation','arrival','safety','timing','events','bearings'}
 local known={}
@@ -66,6 +66,7 @@ end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
 local function begin(id,plan,config,hardware,resume)
  if type(id)~='string' or id=='' or (active and active.flightId==id) then return end
+ session=session or tostring(os.getComputerID and os.getComputerID() or 0)..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
  active={flightId=id,plan=snapshot(plan),config=snapshot(config),hardware=snapshot(hardware),
   resume=resume,normal=queue(),critical=queue(),sequence=0,dropped={},written={},status='STARTING',
   startedUtc=utc(),started=os.clock(),bytes=0}
@@ -77,13 +78,13 @@ function R.finish(reason)
  a.finishAt=os.clock()+10;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
 end
 function R.cancelFinish()
- if active and not active.closed and active.finishReason=='ARRIVED' then active.finishAt=nil;active.finishReason=nil;R.event('flight.arrival_reopened',{}) end
+ if active and not active.closed and not active.finishing and active.finishReason=='ARRIVED' then active.finishAt=nil;active.finishReason=nil;R.event('flight.arrival_reopened',{}) end
 end
 function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
  return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical),bytes=a.bytes,
-  dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace}
+  dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil}
 end
 local function readJSON(path)
  if not fs.exists(path) then return nil end
@@ -98,13 +99,14 @@ end
 local function json(v) return textutils.serializeJSON(v) end
 local function manifestAt(dir)
  if not fs.exists(dir) then return nil end
- return readJSON(dir..'/manifest.json') or readJSON(dir..'/manifest.json.bak')
+ local m=readJSON(dir..'/manifest.json') or readJSON(dir..'/manifest.json.bak')
+ return type(m)=='table' and m or nil
 end
 local function manifest(a)
  local m={formatVersion=1,format='jsonl',programVersion='1.6.1',gitCommit=wecruise_program_commit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
-  endedUtc=a.closed and utc() or nil,updatedUtc=utc(),error=a.error}
+  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error}
  return m
 end
 local function saveManifest(a,dir)
@@ -123,14 +125,16 @@ local function promote()
  if fs.exists(previous) then fs.delete(previous) end
 end
 local function freeSpace()
- local free=fs.getFreeSpace(root)
- return type(free)=='number' and free or math.huge
+ local free=assert(fs.getFreeSpace,'Filesystem capacity API unavailable')(root)
+ if free=='unlimited' then return math.huge end
+ assert(type(free)=='number' and free>=0,'Invalid filesystem capacity');return free
 end
 local function setup(a)
  fs.makeDir(root)
  a.freeSpace=freeSpace();assert(a.freeSpace>reserve,'Recorder storage reserve reached')
  local m=manifestAt(latest);local staged=manifestAt(staging)
  if a.resume and staged and staged.flightId==a.flightId and (not m or m.flightId~=a.flightId) then promote();m=manifestAt(latest) end
+ if m and m.flightId==a.flightId and fs.exists(previous) then fs.delete(previous) end
  if a.resume and not m and fs.exists(previous) then
   local old=manifestAt(previous)
   if old and old.flightId==a.flightId then fs.move(previous,latest);m=old end
@@ -160,7 +164,7 @@ local function setup(a)
   write(staging..'/flight_plan.json',json(a.plan or {}))
   write(staging..'/configuration.json',json(a.config or {}))
   write(staging..'/hardware.json',json(a.hardware or {}))
-  write(staging..'/schema.json',json({version=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams}))
+  write(staging..'/schema.json',json({version=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}))
   saveManifest(a,staging);promote()
  end
  a.ready=true
@@ -199,7 +203,16 @@ end
 local function tick()
  local a=active
  if not a then
-  if not lastStatus then local m=manifestAt(latest);lastStatus=m and {status=m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped} or {status='IDLE'} end
+  if not lastStatus then
+   -- If the previous process stopped during promotion, a complete staged
+   -- recording represents the newest accepted clearance, even after HOLD.
+   local staged=manifestAt(staging)
+   if staged and staged.flightId and staged.formatVersion==1 then promote() end
+   if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
+   local m=manifestAt(latest)
+   if m and fs.exists(previous) then fs.delete(previous) end
+   lastStatus=m and {status=m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped} or {status='IDLE'}
+  end
   return
  end
  if a.closed or a.status=='FAILED' then return end
