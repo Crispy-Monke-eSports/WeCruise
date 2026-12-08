@@ -14,7 +14,7 @@ def analyze(rec: Recording) -> dict:
     samples = 0
     bounds = {}
     max_speed = max_tilt = None
-    for row in rec.rows("pose"):
+    for row in rec.rows("pose", track_issues=False):
         data = row["data"]
         if not isinstance(data, dict):
             continue
@@ -36,7 +36,7 @@ def analyze(rec: Recording) -> dict:
             max_tilt = tilt if max_tilt is None else max(max_tilt, tilt)
     phases = []
     last = None
-    for row in rec.rows("navigation"):
+    for row in rec.rows("navigation", track_issues=False):
         data = row["data"]
         mission = data.get("mission", {}) if isinstance(data, dict) else {}
         phase = mission.get("phase")
@@ -44,7 +44,7 @@ def analyze(rec: Recording) -> dict:
             phases.append({"sessionId": row["sessionId"], "time": row["time"], "phase": phase})
             last = phase
     events = [{"sessionId": row["sessionId"], "time": row["time"], **row["data"]}
-              for row in rec.rows("events") if isinstance(row["data"], dict)]
+              for row in rec.rows("events", track_issues=False) if isinstance(row["data"], dict)]
     return {"validation": validation, "poseSamples": samples, "positionBounds": bounds,
             "observedDistanceBlocks": distance, "maxHorizontalSpeedBlocksPerSecond": max_speed,
             "maxTiltDegrees": max_tilt, "phases": phases, "events": events}

@@ -7,6 +7,8 @@ from load_recording import Recording
 
 
 def validate(rec: Recording) -> dict:
+    rec.bad_rows = 0
+    rec.issues = []
     segments = rec.manifest.get("segments", [])
     order = {s["sessionId"]: i for i, s in enumerate(segments)}
     counts = {}
@@ -46,7 +48,8 @@ def validate(rec: Recording) -> dict:
             "counts": counts, "countMismatches": mismatches,
             "observableSequenceGaps": missing, "duplicateSequences": duplicates,
             "declaredDrops": rec.manifest.get("dropped", {}),
-            "invalidRows": rec.bad_rows, "issues": rec.issues,
+            "invalidRows": rec.bad_rows, "issues": list(rec.issues),
+            "manifestSource": rec.manifest_name,
             "valid": not (rec.bad_rows or duplicates or mismatches)}
 
 

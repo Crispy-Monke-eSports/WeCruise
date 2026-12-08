@@ -1,4 +1,6 @@
+import csv
 import json
+from zipfile import ZipFile
 from pathlib import Path
 import sys
 import tempfile
@@ -8,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "flight_a
 from load_recording import Recording
 from validate_recording import validate
 from analyze import analyze
+from export_csv import export
 
 
 class TestRecording(unittest.TestCase):
@@ -52,6 +55,52 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(report["observableSequenceGaps"], 1)
         self.assertFalse(report["valid"])
 
+    def test_zip_reader_and_csv_export(self):
+        # Nested objects, missing vs null vs zero, booleans and arrays.
+        self.write("pose", [(1, 1, {"x": 0, "nested": {"a/b": False, "zero": 0}, "null": None}),
+                            (3, 1.1, {"x": 3, "nested": {"a/b": True}, "array": [1, 2]})])
+        archive = self.path / "latest.zip"
+        with ZipFile(archive, "w") as z:
+            for p in self.path.glob("*.json*"):
+                z.write(p, "latest/" + p.name)
+        rec = Recording(archive)
+        self.assertTrue(validate(rec)["valid"])
+        out = self.path / "csv"
+        manifest = export(rec, out)
+        self.assertFalse(manifest["incomplete"])
+        with (out / "pose.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(rows[0]["/data/nested/a~1b"], "false")
+        self.assertEqual(rows[0]["/data/nested/zero"], "0")
+        self.assertEqual(rows[1]["/data/nested/zero"], "")
+        self.assertEqual(rows[0]["/data/null"], "null")
+        self.assertEqual(rows[1]["/data/array"], "[1,2]")
+        self.assertTrue((out / "events.jsonl").exists())
+        self.assertTrue((out / "source_manifest.json").exists())
+
+    def test_zip_rejects_multiple_recordings(self):
+        archive = self.path / "ambiguous.zip"
+        with ZipFile(archive, "w") as z:
+            z.write(self.path / "manifest.json", "one/manifest.json")
+            z.write(self.path / "manifest.json", "two/manifest.json")
+        with self.assertRaises(ValueError):
+            Recording(archive)
+
+    def test_invalid_rows_not_counted_twice(self):
+        with (self.path / "pose.jsonl").open("a") as f:
+            f.write('{"flightId":')
+        rec = Recording(self.path)
+        self.assertEqual(analyze(rec)["validation"]["invalidRows"], 1)
+        self.assertEqual(rec.bad_rows, 1)
+        self.assertEqual(validate(rec)["invalidRows"], 1)
+
+    def test_export_marks_incomplete(self):
+        self.manifest["completed"] = False
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest))
+        with tempfile.TemporaryDirectory() as output:
+            result = export(Recording(self.path), Path(output) / "export")
+            self.assertTrue(result["incomplete"])
+            self.assertTrue(result["exportFinished"])
 
 if __name__ == "__main__":
     unittest.main()
