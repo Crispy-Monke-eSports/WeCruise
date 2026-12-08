@@ -198,10 +198,13 @@ local function dataFS()
  for _,k in ipairs({"move","copy"}) do local fn=fs[k];proxy[k]=function(a,b)return fn(permanent(a),permanent(b)) end end
  return proxy
 end
-local function cleanup(commit)
+local function cleanup(commit,promoted)
  for _,n in ipairs(fs.list(root)) do
   local managed=hash(n) or hash(n:match("^%.partial%-(.+)$")) or hash(n:match("^%.invalid%-(.+)$"))
-  local p=join(root,n);if managed and n~=commit and fs.isDir(p) then fs.delete(p) end
+  local p=join(root,n)
+  -- A fallback boot must not erase the failed candidate's retry latch.
+  local rejected=hash(n) and fs.exists(join(p,".trying")) and not fs.exists(join(p,".ready"))
+  if managed and n~=commit and fs.isDir(p) and (promoted or not rejected) then fs.delete(p) end
  end
  -- Delete only known legacy program files for this role, not arbitrary Lua.
  for _,n in ipairs(required) do local p="/"..n..".lua";if fs.exists(p) and not fs.isDir(p) then fs.delete(p) end end
@@ -212,7 +215,7 @@ local function activate(commit)
  local tmp=join(dir,".ready.tmp");write(tmp,marker)
  local p=join(dir,".ready");assert(not fs.exists(p),"Ready marker already exists")
  fs.move(tmp,p);assert(read(p)==marker,"Ready marker not durable")
- cleanup(commit)
+ cleanup(commit,true)
 end
 local function build(commit)
  local dir=commit and join(root,commit) or "/"
@@ -253,7 +256,7 @@ local cwd=shell.dir();shell.setDir("")
 local ran,result=pcall(function()
  if not candidate then
   -- Finish interrupted cleanup only for an already confirmed version.
-  if chosen then local good,e=pcall(cleanup,chosen);if not good then print("Cleanup deferred: "..tostring(e)) end end
+  if chosen then local good,e=pcall(cleanup,chosen,false);if not good then print("Cleanup deferred: "..tostring(e)) end end
   return chunk(table.unpack(args))
  end
  local value
