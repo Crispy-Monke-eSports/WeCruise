@@ -67,12 +67,12 @@ function R.sample(s)
  local low=R.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true
  for g in pairs(dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
- local readings,jobs={},{};out.raw={}
- for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local d,k=read(name);readings[name]={d,k} end end
+ local readings,jobs={},{};out.raw={};out.scanStarted=os.clock()
+ for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local d,k=read(name);readings[name]={d,k,os.clock()} end end
  if parallel and parallel.waitForAll then parallel.waitForAll(table.unpack(jobs)) else for _,job in ipairs(jobs) do job() end end
  for n,p in pairs(R.layout) do
   local g=group(n);local v=dirs[g];local a=out.groups[g];a.count=a.count+1
-  local d,k=table.unpack(readings[n]);out.raw[n]={distance=d,kind=k or 'UNAVAILABLE'}
+  local d,k,measuredAt=table.unpack(readings[n],1,3);out.raw[n]={distance=d,kind=k or 'UNAVAILABLE',observedAt=measuredAt}
   if d then
    a.online=a.online+1
    local x,y,z=p[1]+.5+v[1]*.51,p[2]+.5+v[2]*.51,p[3]+.5+v[3]*.51
@@ -93,6 +93,7 @@ function R.sample(s)
   end
  end
  for g,a in pairs(out.groups) do a.ready=a.online==a.count;a.distance=a.distance<math.huge and a.distance or nil;if g~='down' then out.obstacles[g]=a end end
+ out.scanFinished=os.clock()
  local down=out.groups.down;out.ready=down.ready and landable;out.range=lower<math.huge and math.max(0,lower) or nil
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out

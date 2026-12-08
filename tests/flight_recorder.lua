@@ -50,7 +50,10 @@ for i=1,8000 do
  F.flush(restarted)
  check(restarted.used<=F.maxBytes and used()<=quota-F.reserveBytes,"hard cap and reserved disk")
 end
-F.complete(restarted,"arrival",{altitude=80},30);time=time+31;F.flush(restarted)
+F.arrival(restarted,true,{altitude=80});time=time+10
+F.arrival(restarted,false,{reason="drift"});time=time+31;F.flush(restarted)
+check(restarted.active and not files[root.."final.jsonl"],"revoked arrival does not finalize")
+F.arrival(restarted,true,{altitude=80});time=time+31;F.flush(restarted)
 check(not restarted.active and files[root.."final.jsonl"] and files[root.."final.jsonl"]:find("arrival"),"final outcome retained")
 local previous=files[root.."events.jsonl"];local parked=F.new();F.resume(parked,"flight-a",{},true);F.flush(parked)
 check(not parked.active and files[root.."events.jsonl"]==previous,"completed parked restart preserves recording")

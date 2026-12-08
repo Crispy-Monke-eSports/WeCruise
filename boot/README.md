@@ -70,3 +70,7 @@ Korta korrigeringar mot en destination bakom skeppet kan göras utan en helomvä
 ## Verifierad ankomst (LZ 01)
 
 Den centrala nedåtradarns frigång och skrovets konservativa minsta radarfrigång måste båda motsvara ankomstmålet i fem sammanhängande sekunder. Havsnivåbegränsningen är fortsatt ett uttryckligt undantag. Om en annan stråle begränsar nedstigning medan mitten ligger för högt visas `CENTER_TOO_HIGH`; skeppet får inte sjunka genom den begränsande terrängen för att uppfylla centrummålet. Efter en bekräftad ankomst får mindre lokala avvikelser korrigeras, men större positions- eller kursfel medför hållning i stället för en ny autonom inflygning. För en ny inflygning använder kaptenen Hold och en ny flygplan med avgångsklartecken. Core visar `Center`, `Down0`, `Limit` och `Down raw 0-5` även efter ankomst. Ingen fast höjdoffset har ändrats utan en verifierad råmätning.
+
+## Färdregistrering
+
+Core sparar senaste färd i `/data/flight_recorder/`. Bootloadern lämnar denna katalog orörd vid versionsrensning. Se [FLIGHT_RECORDER.md](../FLIGHT_RECORDER.md).

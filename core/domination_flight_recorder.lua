@@ -90,7 +90,6 @@ end
 function F.resume(f,id,header,arrived)
  if type(id)~="string" or id=="" then return end
  F.begin(f,id,header);f.urgent={};f.pending.resume=true;f.pending.arrived=arrived
- if arrived then f.finish={at=os.clock()+30,reason="arrival_revalidated",data=copy(header,8)} end
  F.event(f,"core_restart",header)
 end
 function F.complete(f,reason,data,delay)
@@ -105,6 +104,16 @@ function F.complete(f,reason,data,delay)
  end
  f.finish={at=os.clock()+(delay or 0),reason=reason,data=copy(data,8)}
  F.event(f,"completion_requested",{reason=reason,postSeconds=delay or 0,data=data})
+end
+-- Only finish after a continuously valid arrival. Revoke the finish timer
+-- on a loss of arrival permission, retaining all subsequent correction data.
+function F.arrival(f,arrived,data)
+ if not f.active then return end
+ if arrived then
+  F.complete(f,"arrival",data,30)
+ elseif f.finish and (f.finish.reason=="arrival" or f.finish.reason=="arrival_revalidated") then
+  f.finish=nil;F.event(f,"arrival_revoked",data)
+ end
 end
 local function append(f,stream,r)
  local ok,line=pcall(encode,r)

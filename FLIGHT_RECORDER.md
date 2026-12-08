@@ -6,7 +6,7 @@ Detta är en separat analys-blackbox. `/data/blackbox.txt` (äldre installatione
 
 - Startar efter att kaptenens plan har accepterats och kontrollpunkten sparats. Även väntetiden före avgång registreras.
 - Samma flyg-ID återupptas efter omstart, med ny session och tydlig restart-händelse; om tidigare logg saknas markeras den som partiell. En färdig ankomstlogg bevaras vid senare omstart.
-- Vid ankomst spelas ytterligare 30 sekunder in för att upptäcka höjdpendling eller återkallad ankomst. Vid avbrott eller fel avslutas loggen med orsak. Ny accepterad flygplan ersätter föregående logg (exportera först om den ska sparas).
+- Vid ankomst spelas ytterligare 30 sekunder in för att upptäcka höjdpendling. Återkallad ankomst nollställer avslutstimern och registreringen fortsätter tills en ny stabil ankomst eller ett avbrott. Vid avbrott eller fel avslutas loggen med orsak. Ny accepterad flygplan ersätter föregående logg (exportera först om den ska sparas).
 - Inga extra radaranrop eller motoranrop görs för FDR; loggarna hämtas från befintlig telemetri. Snabbloopen kopierar begränsade data till RAM, en egen coroutine serialiserar och skriver. Diskfel stänger av registrering utan att avsiktligt påverka flygningen. Kontinuerlig loggning kan ändå kosta server-CPU; verifiera loopfrekvens i Minecraft.
 
 ## Filer och datainnehåll
@@ -25,7 +25,7 @@ Detta är en separat analys-blackbox. `/data/blackbox.txt` (äldre installatione
   final.jsonl     # terminalt resultat, slutstatus, bortfall och utrymme
 ```
 
-Varje JSONL-rad är ett objekt med schema, flightId, session, seq, t (os.clock i sekunder inom datorns uppstart), utc (epoch ms om tillgänglig), kind och data. Sortera per session/seq, eller utc där tillgängligt; streamarnas fysiska ordning är inte gemensam. Sensorernas egna tidsstämplar är kvar. Core visar FDR-status, MB och droppar i terminalen. `wecruise_commit` sätts av den nya bootloadern; äldre bootloaders kan lämna commit-fältet tomt. Inga ändringar av startup krävs.
+Varje JSONL-rad är ett objekt med schema, flightId, session, seq, t (os.clock i sekunder inom datorns uppstart), utc (epoch ms om tillgänglig), kind och data. Sortera per session/seq, eller utc där tillgängligt; streamarnas fysiska ordning är inte gemensam. Sensorernas egna tidsstämplar är kvar. Core visar FDR-status, MB och droppar i terminalen. `wecruise_commit` sätts av den nya bootloadern; äldre bootloaders identifieras i första hand via rollens lokala module path. Vid manuell rootinstallation kan commit-fältet saknas. Inga ändringar av startup krävs.
 
 ## Hård gräns och begränsningar
 

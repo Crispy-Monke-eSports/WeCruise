@@ -7,6 +7,9 @@ local S=require('domination_sensors')
 local C=require('domination_config')
 local X=require('domination_blackbox')
 local F=require('domination_flight_recorder');local recorder=F.new()
+-- cc.require's role-local path also identifies the version on older bootloaders.
+local recorderCommit=wecruise_commit or (package and package.path and package.path:match('%.wecruise/versions/core/([0-9a-f]+)/'))
+if type(recorderCommit)~='string' or #recorderCommit~=40 then recorderCommit=nil end
 local function rec(fn,...) return F.guard(recorder,fn,...) end
 local V=require('domination_vertical');local P=require('domination_performance')
 local brakeState={}
@@ -108,7 +111,8 @@ local function sensorBad(reason,now)
  if not recovery then
   recovery={started=now,reason=reason}
   sensorStats.interruptions=sensorStats.interruptions+1
-  rec(F.event,'sensor_recovery_started',{reason=reason,pose=sample})
+  rec(F.event,'sensor_recovery_started',{reason=reason,pose=F.pose(sample)})
+  rec(F.arrival,false,{reason=reason})
   clearGoal();resetDwell();E.controller.desiredV=0;E.controller.yTrim=0
  end
  recovery.reason=reason;recovery.stableSince=nil;recovery.y=nil;persist()
@@ -184,6 +188,8 @@ local function stabilize()
    if g and g.arrivalAligned and not V.arrivalSafe(s,g) then
     mission.arrivalAligned=false;mission.arrivalAlignSince=nil;mission.dwell=nil
     mission.phase='ALIGN';mission.message='Arrival alignment lost - descent inhibited'
+    rec(F.event,'arrival_permission_lost',{pose=F.pose(s),goal=g,mission=mission})
+    rec(F.arrival,false,{phase=mission.phase,reason=mission.message})
     if not persist() then g.noTranslate=true;g.recovery=true end
     g.arrivalAligned=false;g.y=math.min(C.guardY,math.max(s.y,s.y+math.max(0,-s.vyWorld)*2));g.climbLimit=0.35;g.descentLimit=0;g.vlimit=0.35
    end
@@ -248,7 +254,12 @@ local function navigate()
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
-      if persist() then goal,goalTime=g,os.clock();if mission.phase=='ARRIVED' then rec(F.complete,'arrival',{mission=mission,pose=F.pose(current),goal=g},30) end else goal,goalTime=nil,nil end;report('Drive',nil)
+      if persist() then
+       goal,goalTime=g,os.clock()
+       if recorder.active and (mission.phase=='ARRIVED' and not recorder.finish or mission.phase~='ARRIVED' and recorder.finish) then
+        rec(F.arrival,mission.phase=='ARRIVED',{mission=mission,pose=F.pose(current),goal=g})
+       end
+      else goal,goalTime=nil,nil end;report('Drive',nil)
       if faultLatched and goal then goal.noTranslate=true end
      end
     end
@@ -324,7 +335,7 @@ local function receive()
      if ok and cmd.command~='ping' and not persist() then ok,msg=false,'Blackbox write failed; flight inhibited' end
      reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted'}
      if ok and (cmd.command=='go' or cmd.command=='plan') then
-      rec(F.begin,mission.flightId,{plan=mission.pending,pose=sample,mission=mission,config=C,radarLayout=R.layout,radarBounds=R.bounds,core=os.getComputerID(),captain=captain,commit=wecruise_commit,version='1.6.1'})
+      rec(F.begin,mission.flightId,{plan=mission.pending,pose=sample,mission=mission,config=C,radarLayout=R.layout,radarBounds=R.bounds,core=os.getComputerID(),captain=captain,commit=recorderCommit,version='1.6.1'})
       recorder.decisionKey=nil
      end
      if cmd.command~='ping' then rec(F.event,'captain_command',{id=id,transport=transport,command=cmd,reply=reply,priorFlight=priorFlight,mission=mission}) end
@@ -473,14 +484,16 @@ local function bearings()
  end
 end
 -- Restore the recording only for the same flight; keep finished logs until a new plan.
-if restored and mission.flightId then rec(F.resume,mission.flightId,{mission=mission,checkpoint=saved,config=C,commit=wecruise_commit,version='1.6.1'},mission.savedArrived) end
+if restored and mission.flightId then rec(F.resume,mission.flightId,{mission=mission,checkpoint=saved,config=C,commit=recorderCommit,version='1.6.1'},mission.savedArrived) end
 local function recording()
  while true do
   if recorder.active then
    local now=os.clock()
    if now>=(recorder.next.timeline or 0) then local st=status();if st then st.radarGroups=nil;st.radarObstacles=nil;st.downReadings=nil;st.flightRecorder=nil end;rec(F.sample,'timeline',{status=st,goal=goal,mission=mission,issues=issues,recovery=recovery}) end
    if now>=(recorder.next.systems or 0) then rec(F.sample,'systems',{health=E.health,gas=E.gas,gasPlan=E.gasPlan,bearings=E.bearingState,physics=S.physics,controller=E.controller,brake=brakeState,sensorStats=sensorStats,issues=issues,loopWork=E.loopWork,sampleWork=E.sampleWork,motorWork=E.motorWork}) end
-   rec(F.flush,{phase=mission.phase,pose=F.pose(sample),goal=goal,issues=issues,radar=radar and {clearance=radar.clearance,center=sample and R.centerClearance(sample),limitingRadar=radar.limitingRadar}})
+   if recorder.finish and now>=recorder.finish.at then
+    rec(F.flush,{phase=mission.phase,pose=F.pose(sample),goal=goal,issues=issues,radar=radar and {clearance=radar.clearance,center=sample and R.centerClearance(sample),limitingRadar=radar.limitingRadar}})
+   else rec(F.flush) end
   end
   sleep(.25)
  end
