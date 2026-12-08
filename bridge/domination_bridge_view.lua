@@ -166,11 +166,12 @@ function V.draw(t,m)
   if dw<8 then audioLabel=audioKnown and (s.announcementsEnabled and 'LJUD PÅ' or 'LJUD AV') or 'LJUD --' end
   button(4+aw*2,cy,dw,bh,audioLabel,'audio',audioKnown and (s.announcementsEnabled and C.done or C.panel) or C.panel,allow and audioKnown)
   local yy=cy+bh+gap;local tw=math.floor((w-5)/4)
-  button(2,yy,tw,bh,'HÅLL','hold',C.panel,allow)
+  button(2,yy,tw,bh,'HÅLL','hold',C.red,true)
   button(3+tw,yy,tw,bh,'LÄNK','ping',C.panel,allow)
   button(4+tw*2,yy,tw,bh,'DATA','info',C.panel,true)
   button(5+tw*3,yy,w-5-tw*3,bh,'STÄNG','quit',C.panel,true)
  end
+ if m.dialog then button(w-7,1,7,1,'HÅLL','hold',C.red,true) end
  G.rect(1,noticeY,w,2,C.head)
  -- Never hide the latched reason behind a stale command receipt or a cleared issue.
  if diagnostic then

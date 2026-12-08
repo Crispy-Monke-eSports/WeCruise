@@ -1,5 +1,6 @@
 local B=require('domination_bus');local args={...};local core=tonumber(args[1]);assert(core and core>=0 and core==math.floor(core),'Usage: domination_bridge CORE_ID');assert(core~=os.getComputerID(),'Core ID must differ from Bridge ID');local link=B.open()
-local status,seen,notice=nil,nil,'Awaiting core';local serial=0;local running=true;local acks={};local waiting=nil;local receipt=false
+local status,seen,notice=nil,nil,'Awaiting core';local serial=0;local running=true
+local pending,urgent;local session,lastStatusSequence,sessionStartedUtc
 local V=require('domination_bridge_view');local G=require('domination_bridge_graphics')
 -- Always use the computer's own terminal, never an external monitor.
 local target=term.current()
@@ -14,29 +15,40 @@ local function draw()
  buttons=V.draw(canvas,{status=status,fresh=fresh(),notice=notice,link=link,core=core,computer=os.getComputerID(),dialog=dialog})
  canvas.setVisible(true)
 end
+-- Queue commands without waiting for a receipt in the UI coroutine.
+-- HOLD supersedes an ordinary queued/retrying command and has its own slot.
 local function send(cmd,data)
- if not seen or os.clock()-seen>=3 then return 'No live link; command not sent' end
- if status and status.captainId and status.captainId~=os.getComputerID() then return 'Wrong captain ID: Core expects #'..status.captainId..', this is #'..os.getComputerID() end
- serial=serial+1;local id=tostring(os.getComputerID())..'-'..tostring(os.epoch('utc'))..'-'..serial
- local p={id=id,command=cmd,data=data or {}};waiting=id;receipt=false
- local function done(msg) waiting=nil;acks[id]=nil;return msg end
- local deadline=os.clock()+20;local attempt=0
- while os.clock()<deadline do
-  if not receipt then
-   if attempt>=4 then break end
-   B.send(core,'command',p);attempt=attempt+1
+ local hold=cmd=='hold' or cmd=='stop'
+ if not status or not session then return 'No Core session; command not sent' end
+ if not hold and not fresh() then return 'No live link; command not sent' end
+ if status.commandVersion~=3 then return 'Incompatible Core command protocol; update Core' end
+ if status.captainId and status.captainId~=os.getComputerID() then return 'Wrong captain ID: Core expects #'..status.captainId end
+ if urgent then return 'HOLD awaiting result; check Core' end
+ if pending and not hold then return 'Order awaiting result; HOLD remains available' end
+ serial=math.max(serial,status.commandSequence or 0)+1
+ local id=tostring(os.getComputerID())..'-'..tostring(os.epoch('utc'))..'-'..serial
+ local p={id=id,command=cmd,data=data or {},commandVersion=3,coreSession=session,sequence=serial,issuedAt=os.epoch('utc')}
+ local q={packet=p,nextAt=0,deadline=os.clock()+20}
+ if hold then pending=nil;urgent=q else pending=q end
+ return hold and 'HOLD queued; delivery not confirmed' or 'Order queued; awaiting Core'
+end
+local function sender()
+ while running do
+  local q=urgent or pending
+  if q then
+   local now=os.clock()
+   if now>=q.deadline then
+    if urgent==q then urgent=nil elseif pending==q then pending=nil end
+    notice=(q.packet.command=='hold' and 'HOLD result unknown; check Core' or 'Order result unknown; check Core')
+    os.queueEvent('domination_ack')
+   elseif now>=q.nextAt then
+    q.nextAt=now+2
+    -- A peripheral call may yield; receive/UI coroutines remain responsive.
+    pcall(B.send,core,'command',q.packet)
+   end
   end
-  local t=os.startTimer(2)
-  while true do
-   if acks[id] then local r=acks[id];os.cancelTimer(t);return done((r.ok and 'OK: ' or 'REJECTED: ')..r.message) end
-   local ev,a=os.pullEvent();if ev=='timer' and a==t then break end
-  end
-  if receipt and not acks[id] then
-   -- Poll using the SAME ID; core must never execute it twice.
-   B.send(core,'command',p)
-  end
+  sleep(.1)
  end
- return done(receipt and 'Core received order; result unknown - check Core' or 'No receipt; check Core packet counters')
 end
 local fields={
  {label='Destination X'}, {label='Destination Z'},
@@ -80,7 +92,7 @@ local function clearDeparture()
  dialog={kind='depart',planId=status.flightId,destination=status.destination}
 end
 local function perform(cmd,data)
- dialog={kind='busy'};draw();notice=send(cmd,data);dialog=nil
+ dialog=nil;notice=send(cmd,data)
 end
 local function confirm()
  local d=dialog;if not d then return end
@@ -91,9 +103,38 @@ local function confirm()
  elseif d.kind=='hold' then perform('hold') end
 end
 local function receive()
- while running do local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d);if id==core and transport then
-  if B.valid(p,'status') then if not seen and notice=='Awaiting core' then notice='Ansluten till Core' end;status=p.body;seen=os.clock() elseif B.valid(p,'ack') and waiting and p.body.id==waiting then acks[p.body.id]=p.body;os.queueEvent('domination_ack') elseif B.valid(p,'receipt') and waiting and p.body.id==waiting then receipt=true;os.queueEvent('domination_ack') end
- end end
+ while running do
+  local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d)
+  if id==core and transport then
+   if B.valid(p,'status') then
+    local body=p.body
+    if body.commandVersion==3 and type(body.coreSession)=='string' and type(body.statusSequence)=='number' and type(body.commandSequence)=='number' then
+     local new=body.coreSession~=session
+     local older=new and sessionStartedUtc and body.sessionStartedUtc and body.sessionStartedUtc<=sessionStartedUtc
+     if not older and (new or not lastStatusSequence or body.statusSequence>lastStatusSequence) then
+      if new then
+       if urgent or pending then notice='Core restarted; prior order result unknown' end
+       urgent,pending=nil,nil;session=body.coreSession;sessionStartedUtc=body.sessionStartedUtc;serial=body.commandSequence
+      end
+      lastStatusSequence=body.statusSequence;status=body;seen=os.clock()
+      if notice=='Awaiting core' then notice='Ansluten till Core' end
+     end
+    elseif not session then
+     status=body;seen=os.clock();notice='Incompatible Core command protocol; update Core'
+    end
+   elseif B.valid(p,'ack') or B.valid(p,'receipt') then
+    local q=urgent or pending;local ack=p.body
+    if q and ack.id==q.packet.id and ack.commandVersion==3 and ack.coreSession==session and ack.sequence==q.packet.sequence then
+     if p.kind=='receipt' then notice='Core received order; awaiting result'
+     elseif type(ack.ok)=='boolean' and type(ack.message)=='string' then
+      if urgent==q then urgent=nil else pending=nil end
+      notice=(ack.ok and 'OK: ' or 'REJECTED: ')..ack.message
+     end
+     os.queueEvent('domination_ack')
+    end
+   end
+  end
+ end
 end
 local function ui()
  draw();if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end;local timer=os.startTimer(.5)
@@ -101,17 +142,17 @@ local function ui()
   local ev,a,b,c=os.pullEvent();local action
   if ev=='timer' and a==timer then draw();timer=os.startTimer(.5)
   elseif ev=='mouse_click' and a==1 then action=V.action(buttons,b,c)
-  elseif ev=='term_resize' then draw()
+  elseif ev=='term_resize' or ev=='domination_ack' then draw()
   elseif dialog and dialog.kind=='input' and (ev=='char' or ev=='paste' or ev=='key') then editField(ev,a);draw() end
   if action then
    if action=='quit' and not dialog then running=false;return
    elseif action=='cancel' then dialog=nil;notice='Cancelled'
+   elseif action=='hold' then perform('hold')
    elseif action=='confirm' then confirm()
    elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
     if action=='plan' then newFlight()
     elseif action=='depart' then clearDeparture()
-    elseif action=='hold' then perform('hold')
     elseif action=='info' then dialog={kind='info'}
     elseif action=='audio' then
      if fresh() and type(status.announcementsEnabled)=='boolean' then perform('set_announcements',{enabled=not status.announcementsEnabled}) end
@@ -121,6 +162,6 @@ local function ui()
   end
  end
 end
-parallel.waitForAny(receive,ui)
+parallel.waitForAny(receive,ui,sender)
 target.setBackgroundColor(colors.black);target.setTextColor(colors.white);target.clear();target.setCursorPos(1,1)
 if target.setCursorBlink then target.setCursorBlink(false) end

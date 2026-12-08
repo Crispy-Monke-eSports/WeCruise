@@ -14,7 +14,7 @@ local threads={}
 parallel={waitForAny=function(...)for i,f in ipairs({...})do threads[i]=coroutine.create(f)end end}
 local function resume(i,...)local ok,v=coroutine.resume(threads[i],...);assert(ok,v);return v end
 package.loaded.domination_audio_player={play=function(s,m,v,cancel)
- check(s==speaker and m=='/music.dfpwm','correct player inputs')
+ check(s==speaker and m=='/audio/music.dfpwm','correct player inputs')
  starts=starts+1;coroutine.yield('playing')
  if cancel() then cancelled=cancelled+1;return false end
  return true

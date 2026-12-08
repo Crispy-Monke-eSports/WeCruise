@@ -28,11 +28,15 @@ if bootResume then startRecording(mission,true) end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
-local audioBoot=tostring(os.getComputerID())..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
+local sessionStartedUtc=os.epoch and os.epoch('utc') or nil
+local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc or os.clock())
+local commandSequence,statusSequence=0,0
 local audioSkipFlightId,audioSkipEvents=mission.flightId,{}
 for i,e in ipairs(mission.announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
+ statusSequence=statusSequence+1
+ st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=commandSequence
  st.recorder=Rec.status()
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
@@ -222,9 +226,10 @@ local function navigate()
   local s=sample;local gen=generation
   if not recovery and poseFresh(s) then
    local ok,result=pcall(R.sample,s)
-   radar=ok and result or {kind='RADAR ERROR',ready=false}
-   Rec.record('radar',{snapshot=radar,poseTime=s.time,generation=gen,error=not ok and tostring(result) or nil})
+   local scan=ok and result or {kind='RADAR ERROR',ready=false}
+   Rec.record('radar',{snapshot=scan,poseTime=s.time,generation=gen,discarded=not not recovery or generation~=gen,error=not ok and tostring(result) or nil})
    if not recovery and generation==gen then
+    radar=scan
     local current=sample
     if current and os.clock()-current.time<C.sensorTimeout then
      if radar and radar.kind=='terrain' then
@@ -290,8 +295,17 @@ local function receive()
    if transport=='RAW' then rawCount=rawCount+1 else netCount=netCount+1 end
    if id==captain and B.valid(p,'command') and type(p.body.id)=='string' and #p.body.id<=100 then
     local cmd=p.body
+    local function reject(reason) return {id=cmd.id,ok=false,message=reason,state='REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence} end
     local reply=replies[cmd.id]
-    if not reply then
+    local validSequence=A.finite(cmd.sequence) and cmd.sequence>=1 and cmd.sequence<=9007199254740991 and cmd.sequence==math.floor(cmd.sequence)
+    if cmd.commandVersion~=3 then reply=reject('Incompatible command protocol; update Bridge')
+    elseif cmd.coreSession~=audioBoot then reply=reject('Stale Core session; refresh status')
+    elseif not validSequence or #cmd.id==0 or type(cmd.command)~='string' or #cmd.command>40 or (cmd.data~=nil and type(cmd.data)~='table') then reply=reject('Malformed command')
+    elseif reply and reply.sequence~=cmd.sequence then reply=reject('Request ID already used')
+    elseif not reply and cmd.sequence<=commandSequence then reply=reject('Stale command sequence')
+    elseif not reply and sessionStartedUtc and (not A.finite(cmd.issuedAt) or math.abs(os.epoch('utc')-cmd.issuedAt)>30000) then reply=reject('Expired command')
+    elseif not reply then
+     commandSequence=cmd.sequence
      received=received+1
      local ok,msg
      if cmd.command=='ping' then ok,msg=true,'Core online | '..mission.phase
@@ -328,7 +342,7 @@ local function receive()
      if ok and cmd.command=='depart' then startRecording(mission,false) end
      Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
      if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
-     reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted'}
+     reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted',state=ok and 'COMMITTED' or 'REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence}
      replies[cmd.id]=reply
      history[#history+1]=cmd.id
      if #history>32 then replies[table.remove(history,1)]=nil end

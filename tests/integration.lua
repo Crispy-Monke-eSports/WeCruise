@@ -57,6 +57,7 @@ local disk=dofile('tests/mock_blackbox_fs.lua')
 B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)assert(k=='ack');acks[b.id]=b end
 term={clear=function()end,setCursorPos=function()end}
 local console=print;print=function()end;os.clock=function()return clock end;os.getComputerID=function()return 2 end
+local epochBase=100000;os.epoch=function()return epochBase+math.floor(clock*1000)end
 sleep=function(t)coroutine.yield(math.max(0.05,t))end;os.pullEvent=function()return coroutine.yield('event')end
 local tasks={};parallel={waitForAll=function(...)
  if not yielding then for _,job in ipairs({...})do job()end;return end
@@ -76,8 +77,11 @@ end
 local function run(sec)
  for i=1,math.ceil(sec*20)do clock=clock+0.05;for _,t in ipairs(tasks)do if t.wake and clock+1e-8>=t.wake then resume(t)end end end
 end
+local sequence,commandPackets=0,{}
 local function command(id,cmd,data)
- local packet=B.packet('command',{id=id,command=cmd,data=data or {}},2)
+ local original=commandPackets[id]
+ if not original then sequence=sequence+1;original={sequence=sequence,issuedAt=os.epoch('utc'),coreSession=status.coreSession};commandPackets[id]=original end
+ local packet=B.packet('command',{id=id,command=cmd,data=data or {},commandVersion=3,coreSession=original.coreSession,sequence=original.sequence,issuedAt=original.issuedAt},2)
  for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',0,packet,B.protocol)end end
  assert(acks[id],'Missing ack');return acks[id].ok
 end
@@ -197,8 +201,8 @@ check(status.announcementsEnabled==false and not status.flightId,'mute survives 
 check(command('plan-muted','plan',d),'new flight while muted');run(.6)
 check(status.announcementsEnabled==false and status.departurePending,'mute survives new plan')
 local function reboot()
- tasks={};status=nil;acks={};clock=0
- for _,module in ipairs({'domination_engine','domination_sensors','domination_radar','domination_control','domination_blackbox','domination_mission'}) do package.loaded[module]=nil end
+ tasks={};status=nil;acks={};epochBase=epochBase+10000000;clock=0;sequence=0;commandPackets={}
+ for _,module in ipairs({'domination_engine','domination_sensors','domination_radar','domination_control','domination_blackbox','domination_mission','domination_recorder'}) do package.loaded[module]=nil end
  assert(loadfile('core/domination_core.lua'))('0');run(1)
 end
 local function saved()return assert(textutils.unserialize(disk.files['/blackbox.txt']))end

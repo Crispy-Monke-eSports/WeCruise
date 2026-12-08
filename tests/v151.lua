@@ -131,14 +131,15 @@ B.send=function(core,kind,p)commands[#commands+1]=p end
 local realprint=print;print=function()end
 assert(loadfile('bridge/domination_bridge.lua'))('2')
 local function ui(ev,a,b,c)resume(2,ev,a,b,c)end
-local function tele()resume(1,'rednet_message',2,B.packet('status',status))end
+local teleSequence=0
+local function tele()teleSequence=teleSequence+1;status.commandVersion=3;status.coreSession='test-core';status.sessionStartedUtc=1000;status.statusSequence=teleSequence;status.commandSequence=0;resume(1,'rednet_message',2,B.packet('status',status))end
 local function ack()
- local p=commands[#commands];resume(1,'rednet_message',2,B.packet('ack',{id=p.id,ok=true,message='accepted'}));ui('domination_ack')
+ local p=commands[#commands];resume(1,'rednet_message',2,B.packet('ack',{id=p.id,ok=true,message='accepted',commandVersion=3,coreSession=p.coreSession,sequence=p.sequence}));ui('domination_ack')
 end
 local function buttonAt(id,dialog)
  return assert(has(V.draw(makeScreen(51,19),{status=status,fresh=true,notice='',link='TEST',core=2,computer=0,dialog=dialog}),id),'button missing '..id)
 end
-local function tap(id,dialog)local b=buttonAt(id,dialog);ui('mouse_click',1,b.x,b.y)end
+local function tap(id,dialog)local b=buttonAt(id,dialog);ui('mouse_click',1,b.x,b.y);resume(3)end
 status.phase='STANDBY';status.departurePending=false;status.flightId=nil;status.destination=nil;status.armed=false
 tele();ui('timer',timer)
 local function typeWord(word)for c in word:gmatch('.') do ui('char',c)end end
