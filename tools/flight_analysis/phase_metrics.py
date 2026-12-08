@@ -7,6 +7,12 @@ def number(v):
     return type(v) in (int, float) and math.isfinite(v)
 
 
+def mapping(v):
+    # Empty Lua tables may serialize as arrays. Unknown optional objects are
+    # not measurements, and must never be treated as measured zero.
+    return v if isinstance(v, dict) else {}
+
+
 class Stats:
     def __init__(self):
         self.n = 0
@@ -51,7 +57,7 @@ def phase_metrics(rec):
         def bucket(name):
             return phases.setdefault(name, {"seconds": 0.0, "stats": {}, "counts": Counter()})
         if stream == "navigation":
-            mission = data.get("mission") or {}
+            mission = mapping(data.get("mission"))
             next_phase = mission.get("phase") or "UNKNOWN"
             if last_nav is not None:
                 dt = row["time"] - last_nav
@@ -73,11 +79,11 @@ def phase_metrics(rec):
             for key in ("speed", "vyWorld", "tilt", "yawRate", "pressure", "y"):
                 add(key, data.get(key))
         elif stream == "control":
-            diag = data.get("diagnostics") or {}
+            diag = mapping(data.get("diagnostics"))
             for key in ("appliedMain", "mainDemand", "driveCap", "speedGoal", "radarSpeedLimit",
                         "destinationSpeedLimit", "collective", "desiredV", "verticalError", "yTrim", "vTrim"):
                 add(key, diag.get(key))
-            for controller, terms in (diag.get("components") or {}).items():
+            for controller, terms in mapping(diag.get("components")).items():
                 if isinstance(terms, dict):
                     for key, value in terms.items():
                         add(f"regulator:{controller}:{key}", value)
@@ -85,23 +91,48 @@ def phase_metrics(rec):
                 if diag.get(key):
                     counts[key] += 1
         elif stream == "motors":
-            requested, commanded = data.get("requested") or {}, data.get("commanded") or {}
-            for motor in ("M1", "M2", "T1", "S1", "S2", "S3", "S4"):
-                a, c = requested.get(motor), commanded.get(motor)
-                add(motor + ":requestedRPM", a)
-                add(motor + ":commandedRPM", c)
+            motors = ("M1", "M2", "T1", "S1", "S2", "S3", "S4")
+            if data.get("cycle") or isinstance(data.get("requested"), dict):
+                # Full control cycles are sampled at a different rate from
+                # individual writes. Never weight one as the other.
+                requested, commanded = mapping(data.get("requested")), mapping(data.get("commanded"))
+                counts["motorCycles"] += 1
+                for motor in motors:
+                    a, c = requested.get(motor), commanded.get(motor)
+                    add(motor + ":requestedRPM", a)
+                    add(motor + ":commandedRPM", c)
+                    if number(a) and number(c):
+                        add(motor + ":commandMismatchRPM", abs(a-c))
+                if data.get("stale"):
+                    counts["staleMotorCycle"] += 1
+            elif data.get("motor") in motors:
+                motor = data["motor"]
+                counts["motorWriteRecords"] += 1
+                counts[motor + ":writeRecords"] += 1
+                if data.get("attempted") is True:
+                    counts[motor + ":writeAttempted"] += 1
+                if data.get("ok") is False:
+                    counts[motor + ":writeFailed"] += 1
+                if data.get("stale"):
+                    counts[motor + ":staleWrite"] += 1
+                a, c = data.get("requested"), data.get("commanded")
+                add(motor + ":writeRequestedRPM", a)
+                add(motor + ":writeCommandedRPM", c)
                 if number(a) and number(c):
-                    add(motor + ":commandMismatchRPM", abs(a-c))
-            if data.get("stale"):
-                counts["staleMotorCycle"] += 1
+                    add(motor + ":writeMismatchRPM", abs(a-c))
+                started, finished = data.get("started"), data.get("finished")
+                if number(started) and number(finished) and finished >= started:
+                    add(motor + ":writeSeconds", finished-started)
+            else:
+                counts["unrecognizedMotorRows"] += 1
         elif stream == "radar":
             if data.get("discarded"):
                 counts["radarDiscarded"] += 1
                 continue
-            snapshot = data.get("snapshot") or {}
+            snapshot = mapping(data.get("snapshot"))
             for key in ("clearance", "localClearance"):
                 add("radar:" + key, snapshot.get(key))
-            for name, ray in (snapshot.get("readings") or {}).items():
+            for name, ray in mapping(snapshot.get("readings")).items():
                 if isinstance(ray, dict):
                     counts["radar:" + name + ":" + str(ray.get("kind", "UNKNOWN"))] += 1
                     add("radar:" + name + ":range", ray.get("raw"))
@@ -110,22 +141,25 @@ def phase_metrics(rec):
                 counts["arrival:" + str(data["blocker"])] += 1
             for key in ("centerClearance", "hoverClearance", "arrivalY"):
                 add("arrival:" + key, data.get(key))
-            assessment = data.get("assessment") or {}
+            assessment = mapping(data.get("assessment"))
             if assessment.get("reason"):
                 counts["assessment:" + str(assessment["reason"])] += 1
         elif stream == "timing":
             for key in ("dt", "elapsed", "sample", "motor"):
                 add("timing:" + key, data.get(key))
         elif stream == "safety":
-            for reason in (data.get("decision") or {}).get("reasons") or []:
+            # Pose-loss records can contain the decision itself, not a wrapper.
+            decision = mapping(data.get("decision")) or data
+            reasons = decision.get("reasons")
+            for reason in reasons if isinstance(reasons, list) else []:
                 counts["safety:" + str(reason)] += 1
         elif stream == "balloons":
             add("gasVolume", data.get("volume"))
-            plan = data.get("plan") or {}
+            plan = mapping(data.get("plan"))
             for key in ("total", "error", "trim", "desiredV"):
                 add("gas:" + key, plan.get(key))
         elif stream == "physics":
-            add("mass", (data.get("physics") or {}).get("mass"))
+            add("mass", mapping(data.get("physics")).get("mass"))
     return {"sessions": sessions, "transitions": transitions,
             "phaseMetrics": {name: {"observedSeconds": b["seconds"], "counts": dict(b["counts"]),
                                       "measurements": {k: v.report() for k, v in b["stats"].items()}}

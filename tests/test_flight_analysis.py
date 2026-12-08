@@ -127,6 +127,33 @@ class TestRecording(unittest.TestCase):
         self.assertNotIn("speed", report["phaseMetrics"]["CRUISE"]["measurements"])
         self.assertEqual(report["phaseMetrics"]["UNKNOWN"]["measurements"]["speed"]["max"], 10)
 
+    def test_motor_cycles_and_individual_writes_are_separate(self):
+        self.manifest["streams"] += ["motors", "safety"]
+        self.manifest["written"].update({"navigation": 1, "motors": 4, "safety": 2})
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest))
+        self.write("navigation", [(4, 1.2, {"mission": {"phase": "CRUISE"}})])
+        self.write("motors", [
+            (5, 1.3, {"cycle": True, "requested": {"M1": -256}, "commanded": {"M1": -250}}),
+            (6, 1.4, {"motor": "M1", "requested": -220, "commanded": -220,
+                       "attempted": True, "ok": True, "started": 1.3, "finished": 1.4}),
+            (7, 1.5, {"motor": "M1", "requested": 0, "commanded": -220, "stale": True, "attempted": False, "ok": False}),
+            (8, 1.6, {"cycle": True, "requested": {"M1": -180}, "commanded": {"M1": -180}, "stale": True})])
+        self.write("safety", [(9, 1.7, {"decision": {"reasons": ["RADAR_HOLD"]}}),
+                              (10, 1.8, {"reasons": ["POSE_INVALID_OR_STALE"]})])
+        report = analyze(Recording(self.path))
+        self.assertTrue(report["validation"]["valid"])
+        phase = report["phaseMetrics"]["CRUISE"]
+        self.assertEqual(phase["counts"]["motorCycles"], 2)
+        self.assertEqual(phase["counts"]["motorWriteRecords"], 2)
+        self.assertEqual(phase["counts"]["staleMotorCycle"], 1)
+        self.assertEqual(phase["counts"]["M1:staleWrite"], 1)
+        self.assertEqual(phase["counts"]["M1:writeAttempted"], 1)
+        self.assertEqual(phase["counts"]["M1:writeFailed"], 1)
+        self.assertEqual(phase["counts"]["safety:POSE_INVALID_OR_STALE"], 1)
+        self.assertEqual(phase["measurements"]["M1:requestedRPM"]["mean"], -218)
+        self.assertEqual(phase["measurements"]["M1:writeRequestedRPM"]["mean"], -110)
+        self.assertAlmostEqual(phase["measurements"]["M1:writeSeconds"]["mean"], .1)
+
     def test_nonfinite_json_row_is_rejected(self):
         with (self.path / "pose.jsonl").open("a") as f:
             f.write('{"stream":"pose","flightId":"f","sessionId":"s","sequence":4,"time":2,"data":{"x":1e999}}\n')
