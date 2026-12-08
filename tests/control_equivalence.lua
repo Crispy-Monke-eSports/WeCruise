@@ -43,6 +43,12 @@ for i=1,1800 do
  local health={degraded=block==8,blockDrive=block==8 and i%2==0,gyroFault=block==8 and i%3==0}
  local a,b=Old.step(old,State.copy(s),State.copy(goal),health)
  local x,y=New.step(new,State.copy(s),State.copy(goal),health)
+ local components=y.components;assert(components and components.attitude and components.vertical and components.translation and components.yaw)
+ assert(components.translation.mainAllocated==y.appliedMain and components.translation.sideAllocated==x.T1)
+ local aDetail=components.attitude
+ assert(math.abs((aDetail.pitchP+aDetail.pitchD+aDetail.pitchI+aDetail.finalPitchFF)*y.pressureGain-y.pitchDemand)<1e-8,'pitch decomposition')
+ assert(math.abs((aDetail.rollP+aDetail.rollD+aDetail.rollI+aDetail.finalRollFF)*y.pressureGain-y.rollDemand)<1e-8,'roll decomposition')
+ y.components=nil -- the only additive telemetry field, not part of legacy equality
  compare(a,x,'motor '..i);compare(b,y,'diagnostics '..i);compare(old,new,'state '..i)
 end
 print('PASS: 1800 exact pre/post refactor motor, diagnostic and controller-state comparisons')

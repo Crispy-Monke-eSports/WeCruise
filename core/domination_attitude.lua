@@ -38,6 +38,7 @@ function M.step(f,s,g,health,dt)
  local rp,rd=C.roll.kp,C.roll.kd
  local forward=(f.appliedMain or f.main)*C.forwardSign/C.mainMax;local side=f.side*C.sideSign/C.sideMax
  local ff=C.feedforward
+ local pitchTrim,rollTrim=f.pTrim,f.rTrim
  local p=(-kp*pe-kd*s.pitchRate+f.pTrim+ff.pitchMain*forward+ff.pitchSide*side)*pressure
  local r=(-rp*re-rd*s.rollRate+f.rTrim+ff.rollMain*forward+ff.rollSide*side)*pressure
  local capacity=Mix.capacity
@@ -46,6 +47,6 @@ function M.step(f,s,g,health,dt)
   f.pTrim=trim(f.pTrim,pe,s.pitchRate,p,spare,C.pitch.ki,dt)
   f.rTrim=trim(f.rTrim,re,s.rollRate,r,spareR,C.roll.ki,dt)
  end
- return heading,err,pressure,forward,side,p,r
+ return heading,err,pressure,forward,side,p,r,{pitchError=pe,rollError=re,pitchP=-kp*pe,pitchD=-kd*s.pitchRate,pitchI=pitchTrim,rollP=-rp*re,rollD=-rd*s.rollRate,rollI=rollTrim,pitchFF=ff.pitchMain*forward+ff.pitchSide*side,rollFF=ff.rollMain*forward+ff.rollSide*side,pitchTrimDelta=f.pTrim-pitchTrim,rollTrimDelta=f.rTrim-rollTrim}
 end
 return M

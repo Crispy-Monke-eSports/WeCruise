@@ -3,10 +3,12 @@ local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
- local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
+ local detail={};local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local aBrake=P.brake(s)
+  detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
+  detail.stoppingDistance=s.speed*C.brakeDelay+s.speed*s.speed/(2*aBrake)
   local brake=math.sqrt(2*aBrake*math.max(0,distance-C.brakeDelay*s.speed))
   local fullPowerCruise=C.fixedRadarLayout and cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
@@ -36,6 +38,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
   local sideCap=math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
   local demand=(g.travel and 120 or 45)*forwardError
+  detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=(g.travel and 180 or 110)*sideError;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
   if cruiseBiasActive and s.speed<speedGoal then
    local bias=f.cruiseBias or 0
    if forwardError<0 then bias=slew(bias,0,C.cruiseBiasRelease,dt)
@@ -50,6 +53,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
     demand=math.max(demand,cap*cruisePowerFraction)
    end
   end
+  detail.forwardDemandBeforeLimit=demand
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
   -- demand immediately if already at/above the available envelope.
@@ -83,6 +87,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   f.side=slew(f.side,t,C.sideSlew,dt)
   f.main=clamp(f.main,-driveCap,driveCap);f.side=clamp(f.side,-driveCap,driveCap)
  end
- return m,t,speedGoal,trackingGoal,destinationSpeedLimit,cruiseBiasActive,cruisePowerFraction,emergencyBrakeFraction,hard
+ detail.mainAfterSlew=f.main;detail.sideAfterSlew=f.side
+ return m,t,speedGoal,trackingGoal,destinationSpeedLimit,cruiseBiasActive,cruisePowerFraction,emergencyBrakeFraction,hard,detail
 end
 return M

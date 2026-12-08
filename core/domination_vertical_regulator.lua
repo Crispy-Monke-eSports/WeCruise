@@ -6,7 +6,7 @@ function M.step(f,s,g,health,dt,p,r)
  local verticalTarget=V.goal(s,g)
  local desiredV=V.ramp(f.desiredV or 0,verticalTarget,dt);f.desiredV=desiredV
  local eV=desiredV-s.vyWorld
- local collective=force(C.liftNeutral)
+ local collective=force(C.liftNeutral);local trimBefore=f.vTrim;local rampActive=g and g.y~=nil
  if g and g.y then
   collective=clamp(collective+C.verticalKp*eV+f.vTrim,force(C.liftLow),force(C.liftHigh))
  else f.vTrim=0 end
@@ -18,6 +18,6 @@ function M.step(f,s,g,health,dt,p,r)
    f.vTrim=clamp(f.vTrim+C.verticalKi*eV*dt,-C.verticalTrimMax,C.verticalTrimMax)
   end
  end
- return verticalTarget,desiredV,eV,collective,out,use,scale,actual
+ return verticalTarget,desiredV,eV,collective,out,use,scale,actual,{active=not not rampActive,neutralForce=force(C.liftNeutral),p=rampActive and C.verticalKp*eV or 0,i=rampActive and trimBefore or 0,trimDelta=f.vTrim-trimBefore,requestedForce=collective,initialAllocatedForce=actual,initialScale=scale}
 end
 return M

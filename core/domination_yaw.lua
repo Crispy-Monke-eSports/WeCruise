@@ -27,12 +27,13 @@ function M.step(f,s,g,dt,heading,err,hard,max,use)
  end
  if g and g.rotationBlocked then rateGoal=0;f.yTrim=0 end
  local yawError=rateGoal-s.yawRate
+ local trimUsed=f.yTrim;local sideFF=g and g.rotationBlocked and 0 or ff.yawSide*f.side
  local yawRaw=C.yawKd*yawError+f.yTrim+ff.yawSide*f.side
  if g and g.rotationBlocked then yawRaw=C.yawKd*yawError;if math.abs(s.yawRate)<.1 then f.yaw=0 end end
  if not hard and not (g and g.rotationBlocked) and (not C.fixedRadarLayout or not yawRateLimited)
   and (math.abs(yawRaw)<yawMax or yawRaw*err<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
  f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or C.yawSlew,dt),-yawMax,yawMax)
- return turn,yawMax,rateGoal,yawRateLimited,yawError,d
+ return turn,yawMax,rateGoal,yawRateLimited,yawError,d,{headingP=C.yawKp*err,rateCap=rateCap,stopRate=stopRate,rateBound=rateBound,rateFeedback=C.yawKd*yawError,i=trimUsed,sideFF=sideFF,rawRPM=yawRaw,trimDelta=f.yTrim-trimUsed,allocatedYawRPM=f.yaw}
 end
 return M

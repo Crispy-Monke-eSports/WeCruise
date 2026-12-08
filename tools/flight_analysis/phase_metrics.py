@@ -77,6 +77,10 @@ def phase_metrics(rec):
             for key in ("appliedMain", "mainDemand", "driveCap", "speedGoal", "radarSpeedLimit",
                         "destinationSpeedLimit", "collective", "desiredV", "verticalError", "yTrim", "vTrim"):
                 add(key, diag.get(key))
+            for controller, terms in (diag.get("components") or {}).items():
+                if isinstance(terms, dict):
+                    for key, value in terms.items():
+                        add(f"regulator:{controller}:{key}", value)
             for key in ("radarHold", "warning", "saturated", "emergencyBrake", "yawRateLimited"):
                 if diag.get(key):
                     counts[key] += 1
