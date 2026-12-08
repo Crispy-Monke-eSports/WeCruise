@@ -178,12 +178,24 @@ function F.step(f,s,g,health)
  if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
  -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
- local rateGoal=clamp(C.yawKp*err,-math.min(rateCap,stopRate),math.min(rateCap,stopRate))
+ local rateBound=math.min(rateCap,stopRate)
+ local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
+ local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
+ if C.fixedRadarLayout then
+  -- Integral bias is useful for a steady heading, not for accelerating a
+  -- rate-limited turn. Drop the old heading's bias at a command transition.
+  if f.yawHeading and math.abs(A.angle(heading,f.yawHeading))>C.yawTrimGoalChange then f.yTrim=0 end
+  if yawRateLimited or (f.yTrim*err<0 and math.abs(err)>.1) then
+   f.yTrim=slew(f.yTrim,0,C.yawTrimReleaseRate,dt)
+  end
+  f.yawHeading=heading
+ end
  if g and g.rotationBlocked then rateGoal=0;f.yTrim=0 end
  local yawError=rateGoal-s.yawRate
  local yawRaw=C.yawKd*yawError+f.yTrim+ff.yawSide*f.side
  if g and g.rotationBlocked then yawRaw=C.yawKd*yawError;if math.abs(s.yawRate)<.1 then f.yaw=0 end end
- if not hard and not (g and g.rotationBlocked) and (math.abs(yawRaw)<yawMax or yawRaw*yawError<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
+ if not hard and not (g and g.rotationBlocked) and (not C.fixedRadarLayout or not yawRateLimited)
+  and (math.abs(yawRaw)<yawMax or yawRaw*err<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
  f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or C.yawSlew,dt),-yawMax,yawMax)
  -- Intentional reverse requires fresh actuator-level permission. Otherwise
@@ -204,6 +216,6 @@ function F.step(f,s,g,health)
  out,use,scale,actual=F.mix(p,r,collective)
  out.M1,out.M2,out.T1=main+yaw,main-yaw,round(f.side)
  f.appliedMain=main;f.wasCruise=not not cruise
- return out,{reverseActive=g and g.reverseAuthorized and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
+ return out,{controlTime=s.time,verticalMode=g and g.arrivalAligned and 'ARRIVAL' or g and g.alignmentHold and 'ALIGN_HOLD' or 'OTHER',arrivalBraking=g and g.arrivalBraking or false,yawRateLimited=yawRateLimited,reverseActive=g and g.reverseAuthorized and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
 end
 return F

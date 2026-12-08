@@ -115,8 +115,14 @@ function Z.plan(state,s,g,diag,previous,dt)
  if not total then return nil,p end
  if not g or not g.y then return nil,p end
  local desired=V.goal(s,g)
- if diag and diag.goalY==g.y and A.finite(diag.desiredV) then
-  -- Respect any newer safety cap even if fast-loop output is one sample old.
+ local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
+ local sameGoal=diag and diag.goalY==g.y
+ local recentArrival=C.fixedRadarLayout and mode~='OTHER' and diag and diag.verticalMode==mode
+  and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
+  and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
+ if diag and (sameGoal or recentArrival) and A.finite(diag.desiredV) then
+  -- Small radar target changes must not bypass the fast loop's acceleration
+  -- ramp; preserve the newest safety cap and reject stale mode changes.
   desired=desired>=0 and A.clamp(diag.desiredV,0,desired) or A.clamp(diag.desiredV,desired,0)
  end
  local error=desired-s.vyWorld
@@ -139,7 +145,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (not C.fixedRadarLayout or error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
- if s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked) then step=math.max(0,step) end
+ if s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked or g.arrivalBraking or (g.arrivalAligned and g.descentLimit==0)) then step=math.max(0,step) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
@@ -212,6 +218,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{followedFastRamp=not not (sameGoal or recentArrival),desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

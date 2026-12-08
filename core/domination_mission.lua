@@ -64,6 +64,7 @@ function M.start(m,d,s)
  local dx,dz=dest.x-s.x,dest.z-s.z
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
+ m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -75,6 +76,7 @@ end
 function M.hold(m,s,reason)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
+ m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.effectiveCruiseY=nil;m.localManeuver=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
  m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
@@ -86,7 +88,7 @@ function M.changeArrivalHeight(m,data)
  local d=M.validate({x=m.dest.x,z=m.dest.z,heading=m.dest.heading,label=m.dest.label,clearance=data.clearance})
  if not d then return false,'Clearance must be 1..255 blocks' end
  m.originalTarget=m.originalTarget or M.validate(m.dest);m.dest=d
- m.phase='ALIGN';m.arrivalConflictSince=nil;m.message='Captain selected arrival clearance - reassessing';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil;m.waitHoldY=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalY=nil
+ m.phase='ALIGN';m.arrivalConflictSince=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.message='Captain selected arrival clearance - reassessing';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil;m.waitHoldY=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalY=nil
  return true,'Arrival clearance updated; safety reassessment required'
 end
 local function waitDecision(m,s,a)
@@ -106,7 +108,7 @@ local function waitDecision(m,s,a)
  if not confirmed then m.arrivalDecisionId=nil end
  m.phase=confirmed and 'WAIT_CAPTAIN_DECISION' or 'ALIGN';m.arrivalAssessment=a;m.arrivalBlocker=a.reason
  m.message=(confirmed and 'Arrival needs captain decision: ' or 'Holding for automatic arrival reassessment: ')..a.reason
- m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalY=nil
+ m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalY=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.waitHoldY=m.waitHoldY or math.min(C.guardY,s.y+math.max(0,-s.vyWorld)*2)
  return {x=s.x,z=s.z,y=math.max(s.y,m.waitHoldY),heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,vlimit=.35}
 end
@@ -238,7 +240,7 @@ local function navigate(m,s,gas)
   end
  end
  if (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and dist>18 and courseError>C.alignEnter then
-  m.phase='REALIGN';m.alignSince=nil;m.aligned=false
+  m.phase='REALIGN';m.alignSince=nil;m.aligned=false;m.approachHeading=nil
  end
  local approachDistance=m.arrivalReposition and .35 or 1
  local approachY=m.arrivalRepositionY or P.cruise(m)
@@ -267,7 +269,15 @@ local function navigate(m,s,gas)
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.preferGas500=false
-   if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24 end
+   if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
+   elseif C.fixedRadarLayout then
+    -- Do not turn toward final docking heading during horizontal approach.
+    -- Near the target a bearing to the target becomes noisy; hold the
+    -- already achieved course until translation is settled.
+    if dist<=C.approachHeadingLockDistance then
+     m.approachHeading=m.approachHeading or s.heading;g.heading=m.approachHeading
+    else m.approachHeading=nil;g.heading=course end
+   end
    if ground and radar.clearance<C.minTravelClearance then
     g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
     g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
@@ -311,8 +321,16 @@ local function navigate(m,s,gas)
   local a=L.assess(s,d,m.arrivalHeading,s.time);m.arrivalAssessment=a
   if a.assessmentStatus~='SAFE' then return waitDecision(m,s,a) end
   m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.waitHoldY=nil;m.arrivalDecisionId=nil
-  target=a.approvedArrivalY;gap=s.y-target;validTarget=target<=M.guard and target>=floor
-  centerOK,centerReason=R.arrivalEvidence(s,a.effectiveCenterClearance,M.clearanceTolerance,false)
+  -- The recorded stationary terrain produced a .86-block oscillating
+  -- arrival target during descent. Raise immediately on new terrain evidence;
+  -- permit lowering only at a bounded rate, never below the live safe bound.
+  local rawY=a.approvedArrivalY
+  local dt=m.arrivalCommandTime and clamp(s.time-m.arrivalCommandTime,0,1) or 0
+  target=math.max(rawY,(m.arrivalCommandY or rawY)-C.arrivalTargetLowerRate*dt)
+  m.arrivalCommandY=target;m.arrivalCommandTime=s.time
+  a.commandedArrivalY=target;a.commandedCenterClearance=d.clearance+target-a.requestedArrivalY
+  gap=s.y-target;validTarget=target<=M.guard and target>=floor
+  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then
@@ -379,6 +397,7 @@ function M.resume(m,s)
  end
  m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
+ m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  local wasLocal=m.localManeuver;m.localManeuver=nil
  if prior=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.message='Revalidating previous terrain assessment';m.waitHoldY=nil;m.arrivalDecisionId=nil;m.arrivalConflictSince=nil;return end
  local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)

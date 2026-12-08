@@ -14,6 +14,28 @@ function V.seaSinkLimit(s)
  if gap<=v*delay+v*v/(2*a) then return 0 end
  return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay)
 end
+-- The landing target can be much higher than the sea floor. Use measured
+-- sink rate, not just desired rate, to stop before the approved hull margin.
+function V.arrivalSinkLimit(s,y)
+ local gap=math.max(0,s.y-y)
+ local a,delay=C.descentBrake*P.factor(s),C.seaBrakeDelay
+ local v=math.max(0,-(s.vyWorld or 0))
+ local braking=v>0 and gap<=v*delay+v*v/(2*a)
+ if braking then return 0,true end
+ return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay),false
+end
+local function protected(s,g)
+ local safe=R.protect(s,g)
+ if C.fixedRadarLayout and safe and safe.arrivalAligned and safe.arrivalRequestedY and A.finite(safe.y) then
+  local cap,braking=V.arrivalSinkLimit(s,safe.y)
+  safe.descentLimit=math.min(safe.descentLimit or safe.vlimit or C.descentNear,cap)
+  safe.arrivalBraking=braking
+  -- If a fresh safe bound is above us, allow a slow corrective climb,
+  -- provided overhead radar and the sea-floor guard have not blocked it.
+  if safe.y>s.y and not safe.radarClimbBlocked then safe.climbLimit=math.max(safe.climbLimit or 0,C.descentNear) end
+ end
+ return safe
+end
 -- Preserve the mission/clearance; apply the floor to its actuator goal. A submerged
 -- ship may climb for safety but cannot translate/turn toward an unauthorized route.
 -- Copy rather than mutating the shared goal observed by the other Core workers.
@@ -21,7 +43,7 @@ function V.protect(s,g)
  local floor=V.floorY(s)
  local below=s.y<floor
  local emergency=not g and (s.y<=floor+0.25 or V.seaSinkLimit(s)==0)
- if not below and not emergency and (not g or not g.y or g.y>=floor) then return R.protect(s,g) end
+ if not below and not emergency and (not g or not g.y or g.y>=floor) then return protected(s,g) end
  local safe={};for k,v in pairs(g or {}) do safe[k]=v end
  safe.y=math.max(floor,safe.y or floor)
  if below or emergency then
@@ -31,7 +53,7 @@ function V.protect(s,g)
   safe.climbLimit=math.max(C.climbSpeed,safe.climbLimit or safe.vlimit or 0)
   safe.descentLimit=0
  end
- return R.protect(s,safe)
+ return protected(s,safe)
 end
 function V.clearance(s)
  local r=s.radar

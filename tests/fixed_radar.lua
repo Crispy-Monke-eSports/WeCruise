@@ -161,4 +161,43 @@ local _,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
 check(plan.fineSettling and near(plan.total,9976),'fine gas mode offloads measured collective')
 s.vyWorld=.7;_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
 check(not plan.fineSettling,'large vertical excursion retains ordinary gas response')
+-- Old flight: yaw integral saturated throughout rate-limited REALIGN.
+s.vyWorld=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.pitch=0;s.roll=0;s.pitchRate=0;s.rollRate=0;s.rate=0;s.yawRate=0;s.dt=.05
+updateRadar(185,100)
+local steer=F.new();steer.yTrim=12;steer.yawHeading=0
+local turnGoal={x=s.x,z=s.z,y=s.y,heading=-30,alignTurn=true,brakeOnly=true}
+local control
+for j=1,80 do _,control=F.step(steer,s,turnGoal) end
+check(control.yawRateLimited and math.abs(steer.yTrim)<.001,'large rate-limited turn does not accumulate yaw trim')
+steer.yTrim=-12;steer.yawHeading=-30
+_,control=F.step(steer,s,{x=s.x,z=s.z,y=s.y,heading=0})
+check(math.abs(steer.yTrim)<.01,'new heading does not inherit obsolete turn trim')
+-- Hold the acquired travel course until the final alignment phase.
+s.x=0;s.z=0;updateRadar(185,100)
+local approach=M.new();check(M.start(approach,{x=0,z=7,heading=90,clearance=1},s),'short cruise approach fixture')
+approach.phase='ALT_HOLD';goal=M.step(approach,s,{ready=true},{collective=48,saturated=false})
+check(goal.travel and near(goal.heading,0),'final docking heading cannot replace travel heading mid-approach')
+-- Terrain bound must rise immediately and can only descend at the configured rate.
+s.x=0;s.z=0;updateRadar(120,30)
+local oscill=M.new();check(M.start(oscill,{x=0,z=0,heading=0,clearance=1},s),'terrain oscillation fixture');oscill.phase='ALIGN'
+for j=1,4 do updateRadar(120,30);goal=M.step(oscill,s,{ready=true},{collective=48,saturated=false}) end
+local y0=oscill.arrivalCommandY
+updateRadar(120,29.4);goal=M.step(oscill,s,{ready=true},{collective=48,saturated=false})
+check(near(oscill.arrivalCommandY,y0+.6),'higher observed terrain raises command without delay')
+updateRadar(120,30);goal=M.step(oscill,s,{ready=true},{collective=48,saturated=false})
+check(near(oscill.arrivalCommandY,y0+.6-C.arrivalTargetLowerRate),'lower terrain reading cannot abruptly drop descent target')
+-- Actual sink of 1.83 blocks/s can violate the landing braking envelope,
+-- even when the sea-floor braking envelope has not yet been reached.
+s.vyWorld=-1.83;updateRadar(120,12)
+local stop={x=s.x,z=s.z,y=109,heading=s.heading,arrivalX=s.x,arrivalZ=s.z,arrivalHeading=s.heading,arrivalAligned=true,arrivalClearance=1,arrivalRequestedY=109,climbLimit=0,descentLimit=1.5}
+safe=V.protect(s,stop)
+check(safe.arrivalAligned and safe.arrivalBraking and safe.descentLimit==0 and V.goal(s,stop)>=0,'measured sink triggers landing brake without losing alignment')
+check(V.seaSinkLimit(s)>0,'landing braking independent of sea floor')
+_,plan=Z.plan(gas,s,stop,{collective=56,pitchDemand=0,desiredV=-1.5,goalY=109,controlTime=s.time,verticalMode='ARRIVAL'},nil,1)
+check(plan.arrivalBraking and plan.total>=gas.totalTarget,'gas does not deflate during arrival braking')
+-- A slightly different radar target must still follow the fresh velocity ramp.
+s.vyWorld=0;updateRadar(140,50)
+local descent={x=s.x,z=s.z,y=91,heading=0,arrivalX=s.x,arrivalZ=s.z,arrivalHeading=0,arrivalAligned=true,arrivalClearance=1,arrivalRequestedY=91,descentLimit=1.5}
+_,plan=Z.plan(gas,s,descent,{collective=48,pitchDemand=0,desiredV=-.11,goalY=91.4,controlTime=s.time-.1,verticalMode='ARRIVAL'},nil,1)
+check(plan.followedFastRamp and near(plan.desiredV,-.11),'gas tracks current ramp through minor radar target changes')
 print('PASS: '..count..' fixed-build radar assertions.')

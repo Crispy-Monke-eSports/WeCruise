@@ -96,7 +96,7 @@ end
 local function resetDwell(m)
  m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
  m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.avoid=nil
- m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
+ m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil end
 end
 function F:beginRecovery()
@@ -125,7 +125,7 @@ function F:resume(pose,data)
 end
 function F:arrivalLost()
  self:clearIntent();local m=self.store:snapshot()
- m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited'
+ m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited'
  self.store:publish(m)
 end
 function F:step(pose,gas,diag,now)

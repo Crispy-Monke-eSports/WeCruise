@@ -127,7 +127,7 @@ function S.gasValid(pose,original,latest,g,ctx,now)
  if not safe or not g then return false end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
  -- Do not keep descending toward a superseded lower target.
- if g.y and g.y<pose.y and (not safe.y or safe.y>g.y+.01 or safe.descentLimit==0) then return false end
+ if g.y and g.y<pose.y and (not safe.y or safe.y>g.y+.01 or (safe.descentLimit==0 and g.descentLimit~=0)) then return false end
  return true
 end
 return S

@@ -113,6 +113,9 @@ local sections={
  localManeuverDistance=8,localManeuverCone=45,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=24,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
+ -- Real-flight regulator corrections; keep baseline gains and hard limits.
+ approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,
+ arrivalTargetLowerRate=.35,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,
