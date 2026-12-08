@@ -19,6 +19,10 @@ jobs:
         run: |
           git show 062fb1d74afa57ee9b5ea021a0dcf430e25e12bc:core/domination_config.lua > "$RUNNER_TEMP/baseline.lua"
           lua5.3 tests/configuration.lua "$RUNNER_TEMP/baseline.lua"
+      - name: Compare regulator decomposition to pre-refactor implementation
+        run: |
+          git show a322576ea5a688584a4a3ebfa9349a0ef0323017:core/domination_control.lua > "$RUNNER_TEMP/control-before.lua"
+          lua5.3 tests/control_equivalence.lua "$RUNNER_TEMP/control-before.lua"
       - name: Run existing and recorder suites independently
         run: |
           failed=0

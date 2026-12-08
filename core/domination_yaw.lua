@@ -1,0 +1,38 @@
+-- Heading rate loop and anti-windup; differential yaw is mixed by the coordinator.
+local A=require('domination_math');local C=require('domination_config')
+local clamp,round,slew=A.clamp,A.round,A.slew
+local P=require('domination_performance');local M={}
+function M.step(f,s,g,dt,heading,err,hard,max,use)
+ local ff=C.feedforward
+ -- Heading hold is active even in standby, independent of translation.
+ local turn=g and g.alignTurn
+ local yawBudget=turn and C.alignYawMax or C.yawMax
+ if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
+ local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
+ local rateCap=(turn and C.alignRate or 1)*P.turn(s)/(1+0.10*s.speed)
+ if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
+ -- Decelerate based on remaining angle; heading gain still softens the final degrees.
+ local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
+ local rateBound=math.min(rateCap,stopRate)
+ local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
+ local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
+ if C.fixedRadarLayout then
+  -- Integral bias is useful for a steady heading, not for accelerating a
+  -- rate-limited turn. Drop the old heading's bias at a command transition.
+  if f.yawHeading and math.abs(A.angle(heading,f.yawHeading))>C.yawTrimGoalChange then f.yTrim=0 end
+  if yawRateLimited or (f.yTrim*err<0 and math.abs(err)>.1) then
+   f.yTrim=slew(f.yTrim,0,C.yawTrimReleaseRate,dt)
+  end
+  f.yawHeading=heading
+ end
+ if g and g.rotationBlocked then rateGoal=0;f.yTrim=0 end
+ local yawError=rateGoal-s.yawRate
+ local yawRaw=C.yawKd*yawError+f.yTrim+ff.yawSide*f.side
+ if g and g.rotationBlocked then yawRaw=C.yawKd*yawError;if math.abs(s.yawRate)<.1 then f.yaw=0 end end
+ if not hard and not (g and g.rotationBlocked) and (not C.fixedRadarLayout or not yawRateLimited)
+  and (math.abs(yawRaw)<yawMax or yawRaw*err<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
+ local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
+ f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or C.yawSlew,dt),-yawMax,yawMax)
+ return turn,yawMax,rateGoal,yawRateLimited,yawError,d
+end
+return M

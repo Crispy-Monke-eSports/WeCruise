@@ -129,3 +129,7 @@ Boot package validation now checks literal local module dependencies before prom
 ### Stage 3: read-only actuator hardware HAL
 
 Raw motor, bearing and burner reads now live in domination_hardware.lua. Engine retains health policy, actuator revision checks, gas aggregation and write coordination through the Actuator Gateway. Read order, optional unknown values, per-device acquisition timestamps and original calibration are preserved. No new hardware calls or actuator authority. The new HAL is included in flat Core packages by the existing installer.
+
+### Stage 5: regulator decomposition
+
+Control is the sole final motor allocator and coordinator. Pure submodules isolate lift mixer, attitude demand, vertical collective/ramp, throttle stability envelope, horizontal translation and yaw rate regulation. Existing controller-state fields, call order, public step/mix interfaces and recorder diagnostics are preserved. CI executes 1800 identical input cycles against the actual pre-refactor control source and compares motor outputs, diagnostics and complete mutable controller state, in addition to existing suites. This is open-loop equivalence, not proof of physical flight dynamics.
