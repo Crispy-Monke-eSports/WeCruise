@@ -9,7 +9,7 @@ local L=require('domination_arrival')
 local V=require('domination_vertical')
 local F=require('domination_control')
 local P=require('domination_performance')
-local Flight=require('domination_flight_manager');local Safety=require('domination_safety');local State=require('domination_state')
+local Flight=require('domination_flight_manager');local Safety=require('domination_safety');local State=require('domination_state');local Gas=require('domination_balloons')
 local function read(n)
  local s=io.stdin:read(n);assert(s and #s==n,'Truncated replay frame');return s
 end
@@ -48,7 +48,7 @@ local function stats(t,k,v)
  a.samples=a.samples+1;a.mean=a.mean+(v-a.mean)/a.samples;a.min=math.min(a.min,v);a.max=math.max(a.max,v)
 end
 local session,controller,poses,poseOrder,latest,radar,physics,brakeFactor,brakeUnavailable,mission,lastControl,routeGen
-local radars,radarOrder;local replayResults={navigation={},safety={},continuousNavigation={}}
+local radars,radarOrder;local replayResults={navigation={},safety={},gas={},continuousNavigation={}}
 local chain,chainRef
 local function reset()
  chain=nil;chainRef=nil
@@ -148,6 +148,16 @@ local function evaluated(kind,row,ref)
    if chainDelta then inc(cr,'different');cr.firstDifference=cr.firstDifference or (row.sessionId..':'..tostring(row.sequence)..' '..chainDelta)
    else inc(cr,'matching') end
   end
+ elseif kind=='gas' then
+  if type(ref.state)~='table' or type(ref.state.zones)~='table' or type(ref.goal)~='table' or not A.finite(ref.dt) or ref.dt<.05 or ref.dt>3 then skip('gasContextMissing');return end
+  local targets,plan=Gas.plan(State.copy(ref.state),s,State.copy(ref.goal),ref.diag,State.copy(ref.previous),ref.dt)
+  if targets then
+   local count=0
+   for name,rpm in pairs(targets) do assert(Gas.lookup[name] and A.finite(rpm) and rpm%1==0 and rpm>=0 and rpm<=C.gasMax,'Replay burner target limit');count=count+1 end
+   assert(count==C.burnerCount,'Replay burner target count')
+   results.targetCount=(results.targetCount or 0)+count
+  end
+  delta=difference(targets,ref.targets,'targets') or difference(plan,row.data.plan,'plan')
  else
   if type(ref.context)~='table' or type(row.data.decision)~='table' then inc(results,'safetyContextMissing');return end
   local sv=Safety.new();local _,actual=sv:evaluate(s,ref.intent,ref.context,ref.now)
@@ -185,6 +195,8 @@ local function process(row)
   inc(counts,'radarReprojected')
   local b=bucket();if radar.kind~=d.referenceKind then inc(b.counts,'radarKindChanged') end
   if A.finite(radar.clearance) and A.finite(d.referenceClearance) then stats(b.measurements,'clearanceDelta',radar.clearance-d.referenceClearance) end
+ elseif stream=='balloons' then
+  evaluated('gas',row,d.replay)
  elseif stream=='safety' then
   evaluated('safety',row,d.replay)
  elseif stream=='navigation' then

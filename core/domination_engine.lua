@@ -1,7 +1,7 @@
 -- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
 local A=require('domination_math');local C=require('domination_config')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
-local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware')
+local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware');local Replay=require('domination_replay_context')
 local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function validConfig()
@@ -214,7 +214,9 @@ function E.setGas(g,s,stillValid,refresh)
  local now=os.clock();local dt=A.clamp(now-(E.lastGasTime or (now-C.gasInterval)),0.05,3);E.lastGasTime=now
  if refresh then g,s=refresh() end
  if g and s and g.y and not state.fault and (not stillValid or stillValid()) then
+  local input=Replay.gas(state,s,g,E.diag,E.gasPlan,dt,now)
   local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt);E.gasPlan=plan
+  input.targets=targets;state.replay=input
   if targets then
    jobs={}
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()

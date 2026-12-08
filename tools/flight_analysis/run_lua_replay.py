@@ -19,7 +19,7 @@ from load_recording import Recording
 from validate_recording import validate
 
 ROOT = Path(__file__).resolve().parents[2]
-STREAMS = ("pose", "radar", "physics", "control", "navigation", "motor_health", "safety")
+STREAMS = ("pose", "radar", "physics", "control", "navigation", "motor_health", "safety", "balloons")
 MAX_FRAME = 8 * 1024 * 1024
 
 
@@ -81,6 +81,8 @@ def frames(rec):
                     "replay": context}
         elif stream == "safety":
             data = {"replay": data.get("replay"), "decision": data.get("decision")}
+        elif stream == "balloons":
+            data = {"replay": data.get("replay"), "plan": data.get("plan")}
         payload = encode({"stream": stream, "sessionId": row["sessionId"],
                           "sequence": row["sequence"], "time": row["time"], "data": data})
         if len(payload) > MAX_FRAME:

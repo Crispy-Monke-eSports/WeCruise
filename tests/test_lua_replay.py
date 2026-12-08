@@ -70,6 +70,8 @@ class TestLuaReplay(unittest.TestCase):
             policy = report["policyReplay"]
             self.assertEqual(policy["navigation"].get("matching"), 5, policy)
             self.assertEqual(policy["safety"].get("matching"), 5, policy)
+            self.assertEqual(policy["gas"].get("matching"), 5, policy)
+            self.assertEqual(policy["gas"].get("targetCount"), 210, policy)
             self.assertEqual(policy["continuousNavigation"].get("matching"), 5, policy)
             self.assertEqual(policy["continuousNavigation"].get("anchors"), 2, policy)
             self.assertEqual(policy["continuousNavigation"].get("continued"), 3, policy)
@@ -78,11 +80,16 @@ class TestLuaReplay(unittest.TestCase):
             nav = [row for row in rows if row["stream"] == "navigation"]
             nav[0]["data"]["replay"]["goal"]["y"] += 1
             nav[1]["data"]["replay"]["pose"]["poseRevision"] = 9999
+            gas = next(row for row in rows if row["stream"] == "balloons")
+            targets = gas["data"]["replay"]["targets"]
+            name = next(iter(targets));targets[name] += 1
             report = run(recording(), root/"different.json", LUA)
             policy = report["policyReplay"]
             self.assertGreaterEqual(policy["navigation"].get("different", 0), 1)
             self.assertEqual(policy["navigation"].get("source pose missing"), 1)
             self.assertIn("goal.y", policy["navigation"]["firstDifference"])
+            self.assertEqual(policy["gas"].get("different"), 1)
+            self.assertIn("targets.", policy["gas"]["firstDifference"])
 
     def test_data_only_wire(self):
         self.assertEqual(encode("return os.execute('bad')")[0:1],b"s")

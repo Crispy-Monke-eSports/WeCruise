@@ -161,3 +161,5 @@ Continuous open-loop navigation replay now carries computed mission state across
 ### Bridge command-state ownership
 
 The command queue, status ordering, retry clock, receipt/ACK matching and session transitions have moved from the Bridge UI coroutine to a separately tested command-state module. The UI only requests actions and displays the authoritative status/result; the existing sender remains asynchronous. Uses the shared stale-session tracker, so even without UTC a previously retired session cannot replace the active one. Legacy status remains diagnostic-only. Existing urgent HOLD behavior and command protocol are unchanged; tests verify stale packets, duplicate/late ACKs, retries and unknown outcomes.
+
+Gas policy replay now records compact Z.plan input provenance at the actual post-acquisition planning boundary and compares the calculated per-burner targets and diagnostics in desktop Lua. Tests check five actual Lua-generated plans (210 targets), plus deliberate target mismatch reporting. No changes to gas authority, tuning, or physical write timing. The next real recording is still required for full-system data quality verification.

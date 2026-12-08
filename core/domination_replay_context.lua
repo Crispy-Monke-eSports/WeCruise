@@ -18,4 +18,16 @@ end
 function R.safety(s,intent,ctx,now)
  return {version=R.version,pose=R.pose(s),intent=State.copy(intent),context=State.copy(ctx),now=now}
 end
+-- Gas planning consumes aggregate chamber observations, not the 42 raw
+-- device rows. Those remain independently recorded in the burners stream.
+function R.gas(state,s,g,diag,previous,dt,now)
+ local zones={}
+ for name,z in pairs(state.zones) do zones[name]={volume=z.volume,commanded=z.commanded} end
+ local fast={}
+ if diag then
+  for _,k in ipairs({'collective','saturated','severe','goalY','verticalMode','controlTime','desiredV','appliedMain','pitchDemand'}) do fast[k]=diag[k] end
+ else fast=nil end
+ return {version=R.version,pose=R.pose(s),goal=State.copy(g),diag=fast,previous=State.copy(previous),
+  state={zones=zones,totalTarget=state.totalTarget,degraded=state.degraded},dt=dt,now=now}
+end
 return R

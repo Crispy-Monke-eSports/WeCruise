@@ -331,7 +331,7 @@ local function gasLoop()
     return g,s
    end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
-   else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
+   else Rec.record('balloons',{replay=gas.replay,zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues,ready=gas.ready,full=gas.full,fault=gas.fault,degraded=gas.degraded});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
   runtime:heartbeat('Gas',cycleStarted);sleep(C.gasInterval)
  end

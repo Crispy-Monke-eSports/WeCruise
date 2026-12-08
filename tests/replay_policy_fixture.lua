@@ -5,7 +5,7 @@ package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local A=require('domination_math');local C=require('domination_config');local Est=require('domination_estimator')
 local Flight=require('domination_flight_manager');local Safety=require('domination_safety')
 local Context=require('domination_replay_context');local E=require('domination_environment');local R=require('domination_radar')
-local State=require('domination_state')
+local State=require('domination_state');local Z=require('domination_balloons')
 local function json(v)
  local t=type(v)
  if t=='nil' or (t=='number' and not A.finite(v)) then return 'null'
@@ -29,6 +29,8 @@ local est=Est.new();local flight=Flight.new();local sv=Safety.new()
 local pose={time=1,x=0,y=185,z=0,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,rate=0,
  vxWorld=0,vyWorld=0,vzWorld=0,dt=.1,pressure=1,q={w=1,x=0,y=0,z=0},pivot={20481039.5,118.854527,20485128.5},unitScale=true,poseValid=true}
 local gas={ready=true,full=false,time=1};local diag={collective=48,saturated=false}
+local gasState={zones={},totalTarget=0,degraded=false};local previous
+for _,k in ipairs(Z.order) do local volume=math.floor(Z.zones[k].capacity*.8);gasState.zones[k]={volume=volume,commanded=volume};gasState.totalTarget=gasState.totalTarget+volume end
 local function sample(i)
  now=i;pose.time=i;pose.physics={time=i,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}
  local s=est:publishPose(pose,i,i)
@@ -60,4 +62,10 @@ for i=2,6 do
  ctx.health.blockDrive=true -- proves detached context
  assert(not input.context.health.blockDrive)
  emit('safety',{replay=input,decision=decision})
+ local g={x=s.x,z=s.z,y=s.y+(i%2==0 and 1 or -1),heading=s.heading,alignmentHold=true}
+ local fast={collective=45+i,saturated=false,severe=false,goalY=g.y,desiredV=.1,verticalMode='ALIGN_HOLD',controlTime=s.time,pitchDemand=i,appliedMain=0}
+ local replay=Context.gas(gasState,s,g,fast,previous,.5,now)
+ local targets,plan=Z.plan(gasState,s,g,fast,previous,.5);assert(targets)
+ replay.targets=targets;previous=plan
+ emit('balloons',{replay=replay,plan=plan})
 end
