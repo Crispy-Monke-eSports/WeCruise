@@ -74,7 +74,7 @@ local function machine(role)
   error("test scheduler hung")
  end
  function m.boot(mode,head)
-  m.mode=mode or "ok";m.head=head or m.head;m.requests={};m.launches={}
+  m.mode=mode or "ok";m.head=head or m.head;m.requests={};m.launches={};m.rebooted=false
   local contents,list={},{}
   for i,n in ipairs(roleFiles[role]) do
    local name=n..".lua";local body=i==1 and program(m.head) or "return {}\n"
@@ -85,9 +85,9 @@ local function machine(role)
   if m.mode=="missing" then table.remove(list) end
   if m.mode=="unsafe" then list[1].path="../startup.lua" end
   local env=setmetatable({}, {__index=_G})
-  env.fs=fs;env.os={getComputerID=function()return 99 end}
+  env.fs=fs;env.os={getComputerID=function()return 99 end,reboot=function()m.rebooted=true;error("mock reboot",0)end}
   env.settings={get=function()return m.mode~="disabled" end}
-  env.print=function()end;env.sleep=function()coroutine.yield()end
+  env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
   env.shell={dir=function()return ""end,setDir=function()end}
   env.parallel={waitForAny=runAny,waitForAll=function(...)for _,f in ipairs({...}) do f() end end}
   env.require=function(n)assert(n=="cc.require");return {make=function()return function()return {}end,{}end}end
@@ -145,7 +145,7 @@ check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
 boot("ok",B,B)
 check(not m.fs.exists(m.root.."/"..A) and m.fs.exists(m.root.."/"..B.."/.ready"),"A removed only after B confirmed")
 boot("offline",C,B)
-local ok=m.boot("crash",C);check(not ok,"candidate crash propagates")
+local ok=m.boot("crash",C);check(not ok and m.rebooted,"candidate crash requests a reboot into previous version")
 check(m.fs.exists(m.root.."/"..B.."/.ready") and m.fs.exists(m.root.."/"..C.."/.trying"),"crash preserves previous")
 boot("ok",C,B)
 boot("ok",C,B)

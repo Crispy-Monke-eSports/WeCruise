@@ -269,7 +269,16 @@ local ran,result=pcall(function()
  return value
 end)
 shell.setDir(cwd)
--- No second program in this process after candidate code executed. A failed
--- candidate stays marked .trying; on next boot the confirmed version is used.
+-- Never launch two flight programs in the same process. If the candidate
+-- exits before confirming, reboot once into the previous version. The
+-- durable .trying marker prevents retry loops, even if main has not moved.
+-- Operator termination must never automatically reboot.
+if candidate and (ran or result~="Terminated") then
+ local checked,active=pcall(confirmed)
+ if checked and active~=chosen and (active or fs.exists("/"..entry)) then
+  print("WeCruise candidate did not confirm; rebooting to retained version")
+  os.reboot()
+ end
+end
 if not ran then error(result,0) end
 return result
