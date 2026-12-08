@@ -278,9 +278,9 @@ local function saveRequest(commit)
  if fs.exists(requestPath) then fs.delete(requestPath) end
  fs.move(tmp,requestPath);assert(read(requestPath)==commit,"Update request not durable")
 end
-local function sendSync(id,kind,commit,state)
+local function sendSync(id,kind,commit,state,active)
  if not rednet then return end
- local p={system="LZ01_DOMINATION",kind=kind,commit=commit,role=role,state=state}
+ local p={system="LZ01_DOMINATION",kind=kind,commit=commit,role=role,state=state,active=active}
  if id then pcall(rednet.send,id,p,syncProtocol) else pcall(rednet.broadcast,p,syncProtocol) end
 end
 local function validSync(p,kind)
@@ -301,8 +301,10 @@ local function coordinate(chosen,ready,isCandidate)
      local id,p=rednet.receive(syncProtocol,math.max(0,finish-os.clock()))
      if not id then break end
      if validSync(p,"status") and (p.role=="bridge" or p.role=="passenger" or p.role=="audio") and type(p.state)=="string" then
-      local key=p.role..":"..tostring(id);local value=p.commit..":"..p.state
-      if peers[key]~=value then peers[key]=value;log(key.." "..p.state.." "..p.commit:sub(1,12)) end
+      local key=p.role..":"..tostring(id)
+      local active=hash(p.active) and p.active:sub(1,12) or "unknown"
+      local state=p.state:sub(1,32);local value=p.commit..":"..state..":"..active
+      if peers[key]~=value then peers[key]=value;log(key.." "..state.." | active "..active.." | target "..p.commit:sub(1,12)) end
      end
     until os.clock()>=finish
    else sleep(5) end
@@ -311,24 +313,24 @@ local function coordinate(chosen,ready,isCandidate)
    if id==peer and validSync(p,"target") and p.role=="core" and p.state=="confirmed" then
     local target=p.commit
     if target~=lastTarget then lastTarget=target;nextAttempt=0;log("Core #"..id.." requests "..target) end
-    if target==chosen then sendSync(peer,"status",target,"current")
-    elseif not autoEnabled() then sendSync(peer,"status",target,"disabled")
-    elseif rejected(target) then sendSync(peer,"status",target,"rejected")
+    if target==chosen then sendSync(peer,"status",target,"current",chosen)
+    elseif not autoEnabled() then sendSync(peer,"status",target,"disabled",chosen)
+    elseif rejected(target) then sendSync(peer,"status",target,"rejected",chosen)
     elseif os.clock()>=nextAttempt then
      nextAttempt=os.clock()+60
-     sendSync(peer,"status",target,"downloading")
+     sendSync(peer,"status",target,"downloading",chosen)
      log("Running version retained while downloading")
      local prepared,why=boundedPrepare(target,chosen)
      if prepared then
       local ok,e=pcall(saveRequest,prepared)
       if ok then
-       sendSync(peer,"status",target,"restarting")
+       sendSync(peer,"status",target,"restarting",chosen)
        log("Validated Core target; restarting into "..target)
        os.reboot()
       else why=tostring(e) end
      end
      log("Sync deferred: "..tostring(why).."; retry in 60s")
-     sendSync(peer,"status",target,"deferred")
+     sendSync(peer,"status",target,"deferred",chosen)
     end
    end
   end

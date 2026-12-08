@@ -157,7 +157,8 @@ check(m.files["/data/blackbox.txt"]=="saved flight","checkpoint retained across 
 local sync=machine("audio")
 local ok,why=sync.boot("ok",A);check(ok,tostring(why))
 -- Reuse an independently validated staged installation as a fixture.
-local other=machine("audio");ok,why=other.boot("ok",B);check(ok,tostring(why))
+local other=machine("audio");ok,why=other.boot("ok",A);check(ok,tostring(why))
+ok,why=other.boot("ok",B);check(ok,tostring(why))
 local dir=sync.root.."/"..B
 sync.fs.makeDir(dir)
 for path,body in pairs(other.files) do

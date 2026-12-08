@@ -137,6 +137,12 @@ local function navigate(m,s,gas)
    m.message='Short reverse correction at cruise altitude'
    return profile(s,reverseGoal,false)
   end
+  -- If reverse is unsuitable at cruise altitude and the destination is
+  -- behind us, use the normal guarded turn/reapproach rather than stalling
+  -- with an unreachable backwards setpoint. Never do this at landing height.
+  if dist>1 and courseError>90 and math.abs(s.y-P.cruise(m))<=C.reverseCorrectionAltitude and s.speed<=.3 then
+   m.phase='REALIGN';m.arrivalReposition=true;m.arrivalRepositionY=P.cruise(m);m.alignSince=nil;m.aligned=false
+  end
  end
  if (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and dist>18 and courseError>C.alignEnter then
   m.phase='REALIGN';m.alignSince=nil;m.aligned=false
