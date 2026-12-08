@@ -48,8 +48,10 @@ local function stats(t,k,v)
  a.samples=a.samples+1;a.mean=a.mean+(v-a.mean)/a.samples;a.min=math.min(a.min,v);a.max=math.max(a.max,v)
 end
 local session,controller,poses,poseOrder,latest,radar,physics,brakeFactor,brakeUnavailable,mission,lastControl,routeGen
-local radars,radarOrder;local replayResults={navigation={},safety={}}
+local radars,radarOrder;local replayResults={navigation={},safety={},continuousNavigation={}}
+local chain,chainRef
 local function reset()
+ chain=nil;chainRef=nil
  controller=F.new();poses={};poseOrder={};radars={};radarOrder={};latest=nil;radar=nil;physics=nil;brakeFactor=nil;brakeUnavailable=nil;mission=nil;lastControl=nil;routeGen=nil
 end
 local function bucket()
@@ -105,19 +107,47 @@ local function difference(a,b,path)
   for _,k in ipairs(ordered)do local d=difference(a[k],b[k],path..'.'..tostring(k));if d then return d end end
  elseif a~=b then return path end
 end
+local function clearChain() chain=nil;chainRef=nil end
+local function anchorFlight(ref)
+ local f=Flight.new(ref.before,nil,ref.faultReason)
+ f.generation=ref.generation;f.bootResume=ref.bootResume==true;f.holdPending=ref.holdPending==true;f.faultLatched=ref.faultLatched==true
+ return f
+end
 local function evaluated(kind,row,ref)
  local results=replayResults[kind]
- if type(ref)~='table' or ref.version~=1 then inc(results,'contextMissing');return end
+ local function skip(why) inc(results,why);if kind=='navigation' then clearChain() end end
+ if type(ref)~='table' or ref.version~=1 then skip('contextMissing');return end
  local s,why=replayPose(ref.pose)
- if not s then inc(results,why);return end
- if not A.finite(ref.now) then inc(results,'clockMissing');return end
+ if not s then skip(why);return end
+ if not A.finite(ref.now) then skip('clockMissing');return end
  local delta
  if kind=='navigation' then
-  if type(ref.before)~='table' or type(ref.after)~='table' or not A.finite(ref.generation) then inc(results,'missionContextMissing');return end
-  local f=Flight.new(ref.before,nil,ref.faultReason)
-  f.generation=ref.generation;f.bootResume=ref.bootResume==true;f.holdPending=ref.holdPending==true;f.faultLatched=ref.faultLatched==true
-  local goal=f:step(s,ref.gas,ref.diag,ref.now,function()return ref.searchUtc end)
-  delta=difference(f:view(),ref.after,'mission') or difference(goal,ref.goal,'goal') or difference(f.generation,ref.afterGeneration,'generation')
+  if type(ref.before)~='table' or type(ref.after)~='table' or not A.finite(ref.generation) then skip('missionContextMissing');return end
+  local function step(f)
+   local goal=f:step(s,ref.gas,ref.diag,ref.now,function()return ref.searchUtc end)
+   return difference(f:view(),ref.after,'mission') or difference(goal,ref.goal,'goal') or difference(f.generation,ref.afterGeneration,'generation')
+  end
+  local f=anchorFlight(ref);delta=step(f)
+  -- A second replay follows its own computed mission state across contiguous
+  -- recorded navigation cycles. Only re-anchor at an explicit gap or an
+  -- externally changed recorded draft/authority. Never invent an operator
+  -- command or sensor-recovery transition to bridge a missing row.
+  local cr=replayResults.continuousNavigation
+  if not A.finite(ref.ordinal) then clearChain();inc(cr,'ordinalMissing')
+  else
+   local same=chainRef and ref.ordinal==chainRef.ordinal+1 and ref.generation==chainRef.afterGeneration
+    and not difference(chainRef.after,ref.before,'mission') and chainRef.bootResume==ref.bootResume
+    and chainRef.holdPending==ref.holdPending and chainRef.faultLatched==ref.faultLatched
+   local chainDelta
+   if same and chain then chainDelta=step(chain);inc(cr,'continued')
+   else
+    if chainRef then inc(cr,ref.ordinal~=chainRef.ordinal+1 and 'gapAnchors' or 'externalChangeAnchors') end
+    inc(cr,'anchors');chain=f;chainDelta=delta
+   end
+   chainRef=ref;inc(cr,'evaluated')
+   if chainDelta then inc(cr,'different');cr.firstDifference=cr.firstDifference or (row.sessionId..':'..tostring(row.sequence)..' '..chainDelta)
+   else inc(cr,'matching') end
+  end
  else
   if type(ref.context)~='table' or type(row.data.decision)~='table' then inc(results,'safetyContextMissing');return end
   local sv=Safety.new();local _,actual=sv:evaluate(s,ref.intent,ref.context,ref.now)
@@ -229,6 +259,7 @@ while true do
   if #errors<10 then errors[#errors+1]=row.stream..':'..tostring(row.sequence)..': '..tostring(why) end
   controller=F.new();lastControl=nil
   if row.stream=='radar' then radar=nil end
+  if row.stream=='navigation' then clearChain() end
  end
 end
 local errorExamples={};for i,v in ipairs(errors)do errorExamples[tostring(i)]=v end

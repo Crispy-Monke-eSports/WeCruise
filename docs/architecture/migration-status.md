@@ -155,3 +155,5 @@ Flight milestone emission moved out of Mission into domination_flight_events.lua
 ### Navigation and safety replay provenance
 
 Recorder rows now expose versioned pre-state and source-revision anchors for Navigation and final Safety evaluation. Desktop replay runs current Flight Manager and Safety Supervisor on these recorded inputs with the original evaluation time and search UTC. Differences and missing inputs are explicit; no invented authority, no live peripheral writes or reconstructed physical trajectory. Legacy recordings lack exact pre-state and context, so policy replay is counted as unavailable rather than fabricated. Recorder throughput must be observed in the next physical flight.
+
+Continuous open-loop navigation replay now carries computed mission state across contiguous anchored cycles, with explicit gap/external-mutation anchors. A Lua-generated synthetic trace regression checks real navigation and safety decisions, including an external HOLD and a deliberately damaged input. This is not a replay of unrecorded commands or physical dynamics.

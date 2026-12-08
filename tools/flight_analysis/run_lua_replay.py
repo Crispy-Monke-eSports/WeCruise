@@ -71,11 +71,14 @@ def frames(rec):
             data["referenceKind"] = snap.get("kind")
         elif stream == "navigation":
             mission = data.get("mission") or {}
+            context = data.get("replay")
+            if isinstance(context, dict) and context.get("version") == 1 and "after" not in context:
+                context = {**context, "after": mission}
             data = {"phase": mission.get("phase"), "target": mission.get("dest"),
                     "heading": mission.get("arrivalHeading"), "flightId": mission.get("flightId"),
                     "planRevision": mission.get("planRevision"), "generation": data.get("generation"),
                     "referenceAssessment": (mission.get("arrivalAssessment") or {}).get("assessmentStatus"),
-                    "replay": data.get("replay")}
+                    "replay": context}
         elif stream == "safety":
             data = {"replay": data.get("replay"), "decision": data.get("decision")}
         payload = encode({"stream": stream, "sessionId": row["sessionId"],

@@ -241,6 +241,7 @@ local function stabilize()
  end
 end
 local lastRecordedPhase,lastRecordedSearch
+local navigationOrdinal=0
 local function navigate()
  while true do
   local cycleStarted=os.clock()
@@ -271,6 +272,7 @@ local function navigate()
       local q=flight:view().siteSearch
       if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
       navigationInput=Replay.navigation(flight,current,E.gas,E.diag,now,searchUtc)
+      navigationOrdinal=navigationOrdinal+1;navigationInput.ordinal=navigationOrdinal
       passed,g=pcall(flight.step,flight,current,E.gas,E.diag,now,function()return searchUtc end);gen=flight.generation
       navigationInput.goal=State.copy(g);navigationInput.afterGeneration=gen
       navigationInput.after=flight:view()
@@ -280,6 +282,9 @@ local function navigate()
       if flight.faultLatched and g then g.noTranslate=true end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
+      -- The normal row already contains the post-step draft. Retain a
+      -- separate copy only if persistence/fault handling replaced it.
+      if navigationInput and navigationInput.after==flight:view() then navigationInput.after=nil end
       Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
       local search=flight:view().siteSearch

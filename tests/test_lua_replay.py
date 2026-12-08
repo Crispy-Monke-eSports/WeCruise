@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,43 @@ class TestLuaReplay(unittest.TestCase):
             self.assertIn("M1:newRPM",report["phases"]["CRUISE"]["measurements"])
             self.assertTrue(report["sourceValidation"]["valid"])
             self.assertEqual(report["policyReplay"]["navigation"]["contextMissing"], 1)
+
+    @unittest.skipUnless(LUA, "Lua runtime unavailable")
+    def test_policy_context_and_continuous_replay(self):
+        repo = Path(__file__).resolve().parents[1]
+        rows = [json.loads(line) for line in subprocess.check_output(
+            [LUA, "tests/replay_policy_fixture.lua", "emit"], cwd=repo, text=True).splitlines()]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def recording():
+                streams = sorted({row["stream"] for row in rows})
+                written = {}
+                for stream in streams:
+                    items = [row for row in rows if row["stream"] == stream]
+                    written[stream] = len(items)
+                    (root / (stream + ".jsonl")).write_text("".join(json.dumps(row)+"\n" for row in items))
+                (root / "manifest.json").write_text(json.dumps({
+                    "formatVersion": 1, "format": "jsonl", "flightId": "fixture",
+                    "streams": streams, "segments": [{"sessionId": "s"}], "completed": True, "written": written}))
+                return Recording(root)
+            report = run(recording(), root/"exact.json", LUA)
+            self.assertEqual(report["counts"].get("evaluationErrors", 0), 0, report["errorExamples"])
+            policy = report["policyReplay"]
+            self.assertEqual(policy["navigation"].get("matching"), 5, policy)
+            self.assertEqual(policy["safety"].get("matching"), 5, policy)
+            self.assertEqual(policy["continuousNavigation"].get("matching"), 5, policy)
+            self.assertEqual(policy["continuousNavigation"].get("anchors"), 2, policy)
+            self.assertEqual(policy["continuousNavigation"].get("continued"), 3, policy)
+            # Mismatch and missing-data paths: report rather than silently
+            # borrowing the current pose or counting a fabricated success.
+            nav = [row for row in rows if row["stream"] == "navigation"]
+            nav[0]["data"]["replay"]["goal"]["y"] += 1
+            nav[1]["data"]["replay"]["pose"]["poseRevision"] = 9999
+            report = run(recording(), root/"different.json", LUA)
+            policy = report["policyReplay"]
+            self.assertGreaterEqual(policy["navigation"].get("different", 0), 1)
+            self.assertEqual(policy["navigation"].get("source pose missing"), 1)
+            self.assertIn("goal.y", policy["navigation"]["firstDifference"])
 
     def test_data_only_wire(self):
         self.assertEqual(encode("return os.execute('bad')")[0:1],b"s")
