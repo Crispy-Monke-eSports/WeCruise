@@ -135,7 +135,9 @@ function Z.plan(state,s,g,diag,previous,dt)
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
- local fineSettling=C.fixedRadarLayout and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY))
+ local cruiseFine=g.cruiseAltitudeHold and diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
+  and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
+ local fineSettling=C.fixedRadarLayout and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
   and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
   and math.abs(g.y-s.y)<=C.gasFineAltitudeBand and math.abs(s.vyWorld)<=C.gasFineSpeedBand

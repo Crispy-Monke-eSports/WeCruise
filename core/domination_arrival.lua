@@ -46,9 +46,10 @@ function L.assess(s,target,heading,now)
  if result.sourceDistance>1 or math.abs(A.angle(heading,sourceHeading))>C.arrivalHeadingTolerance then
   result.reason='RADAR_SOURCE_POSE_UNSETTLED';return result
  end
- local minimum=floor(s);local complete=true;local obstruction=false;local terrainConflict=false
+ local seaFloor=floor(s);local minimum=seaFloor;local complete=true;local obstruction=false;local terrainConflict=false
+ result.seaLimited=wanted~=nil and wanted<seaFloor;result.seaFloorY=seaFloor
  local tiltLoss=G.terrainTiltLoss(s,radius);local observedGap=math.huge
- local levelWanted=ground and ground+target.clearance+s.pivot[2]-G.origin[2]
+ local levelWanted=ground and math.max(ground+target.clearance+s.pivot[2]-G.origin[2],C.seaLevelY+C.seaClearance+math.max(0,s.pivot[2]-G.origin[2]-G.bounds[1][2]))
  local limits={}
  local function limit(n)limits[n]=true end
  local function unknown(n)complete=false;result.unknownSensors[#result.unknownSensors+1]=n end
@@ -90,8 +91,8 @@ function L.assess(s,target,heading,now)
  if observedGap<math.huge then result.observedHullClearance=observedGap end
  table.sort(result.profileFallbackSensors)
  if complete then result.minimumSafeY=minimum end
- if wanted and wanted<floor(s)-1e-6 then limit('SEA_LEVEL');result.assessmentStatus='UNREACHABLE';result.reason='SEA_LEVEL_LIMIT'
- elseif wanted and (wanted>C.guardY or wanted<C.minY) then limit('ALTITUDE_LIMIT');result.assessmentStatus='UNREACHABLE';result.reason='ALTITUDE_LIMIT'
+ if result.seaLimited then limit('SEA_LEVEL') end
+ if wanted and wanted>C.guardY then limit('ALTITUDE_LIMIT');result.assessmentStatus='UNREACHABLE';result.reason='ALTITUDE_LIMIT'
  elseif not wanted then result.reason='CENTER_RADAR_UNKNOWN'
  elseif obstruction then result.reason='OBSTACLE_CLEARANCE'
  elseif not complete then result.reason=result.physicsUnavailable and 'PHYSICS_UNAVAILABLE' or 'RADAR_INCOMPLETE'
@@ -102,7 +103,7 @@ function L.assess(s,target,heading,now)
   result.assessmentStatus='SAFE';result.approvedArrivalY=math.max(wanted,minimum)
   result.marginAdjustment=result.approvedArrivalY-wanted
   result.effectiveCenterClearance=target.clearance+result.marginAdjustment
-  result.reason=result.marginAdjustment>1e-6 and 'HULL_MARGIN_ADJUSTED' or 'OBSERVED_CLEARANCE_OK'
+  result.reason=result.seaLimited and 'SEA_LEVEL_ADJUSTED' or result.marginAdjustment>1e-6 and 'HULL_MARGIN_ADJUSTED' or 'OBSERVED_CLEARANCE_OK'
  end
  for n in pairs(limits)do result.limitingSensors[#result.limitingSensors+1]=n end
  table.sort(result.limitingSensors);table.sort(result.unknownSensors)

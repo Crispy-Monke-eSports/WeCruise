@@ -140,26 +140,53 @@ function F.step(f,s,g,health)
  local driveCap=cruise and f.limit or (g and g.brakeOnly and math.min(max,64) or math.min(max,f.precisionLimit))
  if g and g.precisionDriveLimit then driveCap=math.min(driveCap,g.precisionDriveLimit) end
  if hardFault or severe then driveCap=0 end
- local m,t=0,0
+ local m,t=0,0;local speedGoal,trackingGoal;local cruiseBiasActive=false
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local brake=math.sqrt(2*P.brake(s)*math.max(0,distance-C.brakeDelay*s.speed))
-  local speedGoal=math.min(g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or 0.35,0.32*distance,brake)
+  speedGoal=math.min(g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or 0.35,0.32*distance,brake)
   if C.fixedRadarLayout then speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s))) end
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
-  local factor=speedGoal/math.max(distance,0.001)
+  -- Fixed-layout cruise previously used proportional velocity error alone:
+  -- overcoming steady drag required permanent underspeed. Accumulate a
+  -- bounded forward-only bias well outside the destination braking zone.
+  -- No integration during turns, recovery, limited hardware or approach.
+  local safeLongCruise=C.fixedRadarLayout and cruise and not g.avoidance and not g.radarHold
+   and not health.degraded and not warning and not hardFault and math.abs(err)<3
+   and A.finite(g.speedLimit) and g.speedLimit>C.cruiseSpeedMargin
+   and distance>math.max(C.approachHeadingLockDistance,20+g.speedLimit*C.brakeDelay+g.speedLimit*g.speedLimit/(2*P.brake(s)))
+   and speedGoal>=g.speedLimit-.01
+  trackingGoal=safeLongCruise and math.max(0,speedGoal-C.cruiseSpeedMargin) or speedGoal
+  if not safeLongCruise or s.speed>=speedGoal then f.cruiseBias=0
+  elseif f.lastCruiseGoal and trackingGoal<f.lastCruiseGoal-.05 then f.cruiseBias=0 end
+  f.lastCruiseGoal=safeLongCruise and trackingGoal or nil
+  cruiseBiasActive=not not safeLongCruise
+  local factor=trackingGoal/math.max(distance,0.001)
   local a=math.rad(s.heading);local dx,dz=ex*factor-s.vxWorld,ez*factor-s.vzWorld
   local sideError=math.cos(a)*dx-math.sin(a)*dz
   local forwardError=math.sin(a)*dx+math.cos(a)*dz
   local turnScale=clamp(1-math.abs(err)/65,0.15,1)
   local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
   local sideCap=math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
-  m=clamp(C.forwardSign*(g.travel and 120 or 45)*forwardError,-cap,cap)
+  local demand=(g.travel and 120 or 45)*forwardError
+  if cruiseBiasActive and s.speed<speedGoal then
+   local bias=f.cruiseBias or 0
+   if forwardError<0 then bias=slew(bias,0,C.cruiseBiasRelease,dt)
+   elseif demand+bias<cap then bias=clamp(bias+C.cruiseSpeedIntegral*forwardError*dt,0,C.cruiseSpeedBiasMax) end
+   f.cruiseBias=bias
+   demand=demand+bias
+  end
+  m=clamp(C.forwardSign*demand,-cap,cap)
+  -- A live speed limit is not merely a tuning target. Remove forward
+  -- demand immediately if already at/above the available envelope.
+  if C.fixedRadarLayout and g.travel and s.speed>=speedGoal then m=C.forwardSign*math.min(0,m*C.forwardSign) end
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
   -- Aim at full thrust only with measured braking room and alignment.
   if g.travel and g.fullCruise and not g.avoidance and not f.precision and (not C.fixedRadarLayout or speedGoal>s.speed+2) and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
  end
+ if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil end
+ if C.fixedRadarLayout and g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
  if C.fixedRadarLayout and g and g.brakeOnly then
   if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end
  end
@@ -216,6 +243,6 @@ function F.step(f,s,g,health)
  out,use,scale,actual=F.mix(p,r,collective)
  out.M1,out.M2,out.T1=main+yaw,main-yaw,round(f.side)
  f.appliedMain=main;f.wasCruise=not not cruise
- return out,{controlTime=s.time,verticalMode=g and g.arrivalAligned and 'ARRIVAL' or g and g.alignmentHold and 'ALIGN_HOLD' or 'OTHER',arrivalBraking=g and g.arrivalBraking or false,yawRateLimited=yawRateLimited,reverseActive=g and g.reverseAuthorized and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
+ return out,{speedGoal=speedGoal,trackingSpeedGoal=trackingGoal,cruiseBias=f.cruiseBias or 0,cruiseBiasActive=cruiseBiasActive,controlTime=s.time,verticalMode=g and g.arrivalAligned and 'ARRIVAL' or g and g.alignmentHold and 'ALIGN_HOLD' or 'OTHER',arrivalBraking=g and g.arrivalBraking or false,yawRateLimited=yawRateLimited,reverseActive=g and g.reverseAuthorized and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
 end
 return F

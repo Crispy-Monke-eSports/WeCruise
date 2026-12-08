@@ -132,7 +132,11 @@ local function navigate(m,s,gas)
  local floor=V.floorY(s)
  local target=terrainTarget and math.max(terrainTarget,floor) or nil
  local seaLimited=terrainTarget and terrainTarget<=floor or false
- if C.fixedRadarLayout then target=L.requestedHeight(s,d.clearance,s.time);seaLimited=false end
+ if C.fixedRadarLayout then
+  local requested=L.requestedHeight(s,d.clearance,s.time)
+  seaLimited=requested~=nil and requested<floor
+  target=requested and math.max(requested,floor) or nil
+ end
  local validTarget=target and target<=M.guard and target>=M.minY and target>=floor
  -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
  -- Keep the normal radar, XY/Z, heading, rate and stability gates.
@@ -269,7 +273,7 @@ local function navigate(m,s,gas)
    local approachingCeiling=s.y+math.max(0,s.vyWorld)*C.ceilingBrake>=approachY-1
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
-   g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.preferGas500=false
+   g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
    if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
    elseif C.fixedRadarLayout then
     -- Do not turn toward final docking heading during horizontal approach.
@@ -340,8 +344,10 @@ local function navigate(m,s,gas)
   target=math.max(rawY,(m.arrivalCommandY or rawY)-C.arrivalTargetLowerRate*dt)
   m.arrivalCommandY=target;m.arrivalCommandTime=s.time
   a.commandedArrivalY=target;a.commandedCenterClearance=d.clearance+target-a.requestedArrivalY
+  seaLimited=a.seaLimited==true
   gap=s.y-target;validTarget=target<=M.guard and target>=floor
-  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false)
+  poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,seaLimited)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then

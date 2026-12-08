@@ -25,7 +25,14 @@ assert(a.assessmentStatus=='SAFE' and math.abs(a.approvedArrivalY-120)<.001)
 rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='UNKNOWN' and not a.requiresCaptain and not a.minimumSafeY and a.knownLowerBoundY)
 terrain(50,50);target.clearance=1;a=L.assess(s,target,0,1)
-assert(a.assessmentStatus=='UNREACHABLE' and a.reason=='SEA_LEVEL_LIMIT' and not a.approvedArrivalY)
+assert(a.assessmentStatus=='SAFE' and a.reason=='SEA_LEVEL_ADJUSTED' and a.seaLimited and not a.requiresCaptain)
+assert(math.abs(a.approvedArrivalY-82)<.001 and math.abs(a.effectiveCenterClearance-12)<.001)
+-- A floor adjustment must not bypass incomplete observations or genuine
+-- terrain penetration above the adjusted level.
+rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='UNKNOWN' and not a.approvedArrivalY)
+terrain(50,30);a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='BLOCKED' and a.requiresCaptain and not a.approvedArrivalY)
 assert(L.assess(s,target,0,3).assessmentStatus=='UNKNOWN')
 terrain(2,-2);s.radar.x=2
 local stale=L.assess(s,target,0,1);assert(stale.assessmentStatus=='UNKNOWN' and stale.reason=='RADAR_SOURCE_POSE_UNSETTLED' and not stale.requiresCaptain)

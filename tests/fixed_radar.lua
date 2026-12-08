@@ -233,4 +233,27 @@ _,plan=Z.plan(gas,s,entry,{collective=54,pitchDemand=0,desiredV=-.077,goalY=89.9
 check(not plan.waitingFastRamp and plan.followedFastRamp and near(plan.desiredV,-.077) and plan.total>=gas.totalTarget,'fresh measured entry follows ramp instead of full deflation')
 _,plan=Z.plan(gas,s,entry,{collective=54,pitchDemand=0,desiredV=-1.5,goalY=90,controlTime=s.time-1,verticalMode='ARRIVAL'},nil,.8)
 check(plan.waitingFastRamp and plan.total>=gas.totalTarget,'stale same-height diagnostics cannot bypass ramp')
+-- Far destination: the proportional-only cruise speed error in the actual
+-- flight left the drive at ~141 RPM despite a live speed cap of 5.27.
+s.x=0;s.z=0;s.heading=0;s.pressure=.614;s.vyWorld=0;s.vxWorld=0;s.vzWorld=4;s.speed=4;s.dt=.1
+updateRadar(185,110)
+local cruise={x=0,z=4000,y=185,heading=0,travel=true,fullCruise=true,cruiseAltitudeHold=true,climbLimit=.5,descentLimit=.5}
+local ff=F.new();ff.limit=256;ff.stable=100
+local initial,after
+_,initial=F.step(ff,s,cruise)
+for j=1,100 do _,after=F.step(ff,s,cruise) end
+check(after.cruiseBiasActive and after.cruiseBias>0 and math.abs(after.appliedMain)>math.abs(initial.appliedMain),'cruise bias compensates persistent underspeed')
+check(after.trackingSpeedGoal<after.speedGoal,'tracking leaves stopping-envelope headroom')
+s.speed=after.speedGoal+.1;s.vzWorld=s.speed
+_,after=F.step(ff,s,cruise)
+check(after.cruiseBias==0 and after.appliedMain*C.forwardSign<=0,'live overspeed cuts positive cruise thrust')
+s.speed=4;s.vzWorld=4;ff.cruiseBias=150
+cruise.z=10;_,after=F.step(ff,s,cruise)
+check(after.cruiseBias==0 and not after.cruiseBiasActive,'destination braking never inherits cruise bias')
+s.speed=0;s.vzWorld=0;s.vyWorld=-.28
+local heightHold={x=s.x,z=s.z,y=s.y,heading=s.heading,cruiseAltitudeHold=true,climbLimit=.5,descentLimit=.5}
+_,plan=Z.plan(gas,s,heightHold,{collective=54,pitchDemand=0,goalY=s.y,controlTime=s.time},nil,1)
+check(plan.fineSettling and near(plan.total,gas.totalTarget+40),'cruise lift reserve uses slow collective offload')
+s.vyWorld=-.7;_,plan=Z.plan(gas,s,heightHold,{collective=54,pitchDemand=0,goalY=s.y,controlTime=s.time},nil,1)
+check(not plan.fineSettling,'large cruise sink retains normal gas recovery')
 print('PASS: '..count..' fixed-build radar assertions.')

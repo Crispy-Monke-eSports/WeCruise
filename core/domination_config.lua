@@ -116,6 +116,8 @@ local sections={
  -- Real-flight regulator corrections; keep baseline gains and hard limits.
  approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,
  arrivalTargetLowerRate=.35,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
+ -- Cruise drag compensation stays below the live stopping envelope.
+ cruiseSpeedMargin=.3,cruiseSpeedIntegral=8,cruiseSpeedBiasMax=220,cruiseBiasRelease=80,
  radarRepeatVertical=.10,radarRepeatHorizontal=.20, -- detect reused terrain ranges during near-vertical movement
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
