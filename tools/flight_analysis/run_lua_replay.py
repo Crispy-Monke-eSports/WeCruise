@@ -19,7 +19,7 @@ from load_recording import Recording
 from validate_recording import validate
 
 ROOT = Path(__file__).resolve().parents[2]
-STREAMS = ("pose", "radar", "physics", "control", "navigation", "motor_health")
+STREAMS = ("pose", "radar", "physics", "control", "navigation", "motor_health", "safety")
 MAX_FRAME = 8 * 1024 * 1024
 
 
@@ -66,6 +66,7 @@ def frames(rec):
             data = {k: data[k] for k in ("poseRevision", "poseTime", "generation",
                     "measurementStarted", "measurementFinished", "discarded", "discardReason") if k in data}
             data["rows"] = rows
+            data["radarRevision"] = snap.get("radarRevision")
             data["referenceClearance"] = snap.get("clearance")
             data["referenceKind"] = snap.get("kind")
         elif stream == "navigation":
@@ -73,7 +74,10 @@ def frames(rec):
             data = {"phase": mission.get("phase"), "target": mission.get("dest"),
                     "heading": mission.get("arrivalHeading"), "flightId": mission.get("flightId"),
                     "planRevision": mission.get("planRevision"), "generation": data.get("generation"),
-                    "referenceAssessment": (mission.get("arrivalAssessment") or {}).get("assessmentStatus")}
+                    "referenceAssessment": (mission.get("arrivalAssessment") or {}).get("assessmentStatus"),
+                    "replay": data.get("replay")}
+        elif stream == "safety":
+            data = {"replay": data.get("replay"), "decision": data.get("decision")}
         payload = encode({"stream": stream, "sessionId": row["sessionId"],
                           "sequence": row["sequence"], "time": row["time"], "data": data})
         if len(payload) > MAX_FRAME:
@@ -107,7 +111,7 @@ def run(rec, destination, executable=None):
     report = {"replayVersion": 1, "flightId": rec.flight_id,
               "sourceSegments": rec.manifest.get("segments", []),
               "sourceValidation": validation, "sourceCompleted": bool(rec.manifest.get("completed")),
-              "qualification": "Open-loop current-code replay with recorded goals and cold-start controller state; no closed-loop flight prediction.",
+              "qualification": "Open-loop current-code replay: recorded-goal motor controller, independently anchored navigation and safety evaluations where v1 context exists. No closed-loop flight prediction or replay of live actuator writes.",
               **results}
     try:
         report["evaluatedCommit"] = subprocess.check_output(

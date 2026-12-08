@@ -44,6 +44,7 @@ class TestLuaReplay(unittest.TestCase):
             self.assertEqual(report["counts"]["controlReplayed"],1)
             self.assertIn("M1:newRPM",report["phases"]["CRUISE"]["measurements"])
             self.assertTrue(report["sourceValidation"]["valid"])
+            self.assertEqual(report["policyReplay"]["navigation"]["contextMissing"], 1)
 
     def test_data_only_wire(self):
         self.assertEqual(encode("return os.execute('bad')")[0:1],b"s")

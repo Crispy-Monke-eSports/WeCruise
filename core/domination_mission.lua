@@ -117,7 +117,7 @@ function M.resume(m,s)
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end
-function M.step(m,s,gas,diag,now)
+function M.step(m,s,gas,diag,now,searchClock)
  local completed=C.fixedRadarLayout and m.dest and not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
  local verifiedY=completed and m.arrivalY or nil
  if completed then
@@ -142,7 +142,7 @@ function M.step(m,s,gas,diag,now)
  P.update(m,s,gas,diag,V.floorY(s),now)
  local g
  local searchUtc
- if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=Search.clock();g=Search.step(m,s,searchUtc,gas,diag) end
+ if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if C.fixedRadarLayout and m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then

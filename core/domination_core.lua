@@ -8,7 +8,7 @@ local Runtime=require('domination_runtime');local runtime=Runtime.new(os.clock,s
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
-local X=require('domination_blackbox');local Telemetry=require('domination_telemetry')
+local X=require('domination_blackbox');local Telemetry=require('domination_telemetry');local Replay=require('domination_replay_context');local State=require('domination_state')
 local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
@@ -160,6 +160,12 @@ local function safetyContext(s,g)
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
   bootResume=flight.bootResume,holdPending=flight.holdPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
 end
+local function evaluateRecorded(s,intent)
+ local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
+ local input=Replay.safety(s,intent,ctx,now)
+ local goal,decision=safety:evaluate(s,intent,ctx,now)
+ return goal,decision,input
+end
 local function stabilize()
   while true do
   local start=os.clock()
@@ -182,14 +188,14 @@ local function stabilize()
    end
    if recovery then recoveryGood(s) end
    local intent=flight:intentView(os.clock())
-   local g,decision=safety:evaluate(s,intent,safetyContext(s,intent and intent.goal),os.clock())
+   local g,decision,safetyInput=evaluateRecorded(s,intent)
    if decision.staleIntentFault then
-    fault('Flight goal stale');g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock())
+    fault('Flight goal stale');g,decision,safetyInput=evaluateRecorded(s,nil)
    elseif decision.arrivalLost then
     Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
     -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
-    g,decision=safety:evaluate(s,fallback,safetyContext(s,g),os.clock())
+    g,decision,safetyInput=evaluateRecorded(s,fallback)
    end
    -- The first accepted non-recovery maneuver is the recording boundary.
    -- Planning/clearance by themselves cannot replace a completed flight.
@@ -202,7 +208,7 @@ local function stabilize()
     if m.recordingStarted==false and flight:markRecordingStarted() then
      if persist() then
       startRecording(flight:view(),false);Rec.record('pose',pose)
-     else g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock()) end
+     else g,decision,safetyInput=evaluateRecorded(s,nil) end
     elseif m.returning then
      if Rec.cancelFinish(m.flightId,{distance=A.norm(m.dest.x-s.x,m.dest.z-s.z),goalY=g.y,phase=m.phase}) then Rec.record('pose',pose) end
     end
@@ -210,7 +216,7 @@ local function stabilize()
    local motorStart=os.clock();local motorGen=flight.generation
    local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end)
    E.motorWork=os.clock()-motorStart
-   Rec.record('safety',{decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
+   Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -257,18 +263,24 @@ local function navigate()
        if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;persist() end
       end
      end
-     local passed,g=true,nil
+     local passed,g=true,nil;local navigationInput
      if not flight.bootResume then
       local factor=P.observeBrake(brakeState,current,E.diag)
       estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
-      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,os.clock());gen=flight.generation
+      local now=os.clock();local searchUtc
+      local q=flight:view().siteSearch
+      if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
+      navigationInput=Replay.navigation(flight,current,E.gas,E.diag,now,searchUtc)
+      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,now,function()return searchUtc end);gen=flight.generation
+      navigationInput.goal=State.copy(g);navigationInput.afterGeneration=gen
+      navigationInput.after=flight:view()
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
       if flight.faultLatched and g then g.noTranslate=true end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
-      Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
+      Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
       local search=flight:view().siteSearch
       local searchKey=search and table.concat({flight:view().flightId,flight:view().planRevision,search.stage,search.index,search.reason or ''},':') or nil

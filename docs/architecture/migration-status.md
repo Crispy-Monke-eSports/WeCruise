@@ -151,3 +151,7 @@ The explicit rollback safe-state gate applies at a version switch. A durable pin
 ### Stage 7: semantic milestones and limited read-only client views
 
 Flight milestone emission moved out of Mission into domination_flight_events.lua, with semantic event IDs derived from the durable compatibility ledger. Audio maps those types to existing sound assets; silent recovery, mute and deduplication semantics remain. Core attaches versioned passenger/audio views to the existing broadcast, with only required presentation fields. Passenger/Audio use a shared sequence/session freshness tracker and reject stale/retired packets, including unsequenced legacy packets after modern status. Older clients still see the full legacy status, and new clients can read older Core status until a modern session is established. This is a limited view in the compatible envelope, not separate physical transports. No changes to flight-control algorithms.
+
+### Navigation and safety replay provenance
+
+Recorder rows now expose versioned pre-state and source-revision anchors for Navigation and final Safety evaluation. Desktop replay runs current Flight Manager and Safety Supervisor on these recorded inputs with the original evaluation time and search UTC. Differences and missing inputs are explicit; no invented authority, no live peripheral writes or reconstructed physical trajectory. Legacy recordings lack exact pre-state and context, so policy replay is counted as unavailable rather than fabricated. Recorder throughput must be observed in the next physical flight.

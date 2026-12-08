@@ -257,7 +257,7 @@ local function setup(a)
   write(staging..'/flight_plan.json',json(a.plan or {}))
   write(staging..'/configuration.json',json(a.config or {}))
   write(staging..'/hardware.json',json(a.hardware or {}))
-  write(staging..'/schema.json',json({version=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}))
+  write(staging..'/schema.json',json({version=1,replayContextVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}))
   saveManifest(a,staging);promote()
  end
  a.ready=true

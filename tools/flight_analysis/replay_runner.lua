@@ -9,6 +9,7 @@ local L=require('domination_arrival')
 local V=require('domination_vertical')
 local F=require('domination_control')
 local P=require('domination_performance')
+local Flight=require('domination_flight_manager');local Safety=require('domination_safety');local State=require('domination_state')
 local function read(n)
  local s=io.stdin:read(n);assert(s and #s==n,'Truncated replay frame');return s
 end
@@ -47,8 +48,9 @@ local function stats(t,k,v)
  a.samples=a.samples+1;a.mean=a.mean+(v-a.mean)/a.samples;a.min=math.min(a.min,v);a.max=math.max(a.max,v)
 end
 local session,controller,poses,poseOrder,latest,radar,physics,brakeFactor,brakeUnavailable,mission,lastControl,routeGen
+local radars,radarOrder;local replayResults={navigation={},safety={}}
 local function reset()
- controller=F.new();poses={};poseOrder={};latest=nil;radar=nil;physics=nil;brakeFactor=nil;brakeUnavailable=nil;mission=nil;lastControl=nil;routeGen=nil
+ controller=F.new();poses={};poseOrder={};radars={};radarOrder={};latest=nil;radar=nil;physics=nil;brakeFactor=nil;brakeUnavailable=nil;mission=nil;lastControl=nil;routeGen=nil
 end
 local function bucket()
  local name=mission and mission.phase or 'UNKNOWN'
@@ -70,6 +72,64 @@ local function validPose(p)
  for _,k in ipairs({'time','x','y','z','heading','tilt','pitch','roll','rate','pitchRate','rollRate','yawRate','speed','vxWorld','vyWorld','vzWorld','dt'}) do if not A.finite(p[k]) then return false end end
  return p.dt>0 and p.dt<=1
 end
+-- Exact recorded revisions, never the pose latest at record publication.
+-- Use the current geometry projected from the recorded raw radar observations.
+local function replayPose(ref)
+ if type(ref)~='table' then return nil,'pose reference missing' end
+ local p=poses[ref.poseRevision]
+ if not p or p.time~=ref.poseTime then return nil,'source pose missing' end
+ local s=copy(p)
+ for _,k in ipairs({'poseValid','sensorRevision','performanceRevision','physics','brakeFactor','brakeUnavailable'}) do s[k]=ref[k] end
+ s.radarRevision=ref.radarRevision;s.radar=nil
+ if ref.radarRevision~=nil then
+  local r=radars[ref.radarRevision]
+  if not r then return nil,'source radar missing' end
+  s.radar=copy(r)
+  local low=G.lowest(s)
+  if low and r.surfaceWorldY then s.radar.surfaceRefY=r.surfaceWorldY-low end
+  if A.finite(s.radar.surfaceRefY) then s.radar.clearance=s.y-s.radar.surfaceRefY end
+ end
+ return s
+end
+-- First differing field, stable key order, finite numeric tolerance.
+-- Recorder omits nonfinite values, so do not equate an omitted value with zero.
+local function difference(a,b,path)
+ if type(a)=='number' and not A.finite(a) then a=nil end
+ if type(b)=='number' and not A.finite(b) then b=nil end
+ if type(a)~=type(b) then return path end
+ if type(a)=='number' then if math.abs(a-b)>1e-8*math.max(1,math.abs(a),math.abs(b)) then return path end
+ elseif type(a)=='table' then
+  local keys={};for k in pairs(a)do keys[k]=true end;for k in pairs(b)do keys[k]=true end
+  local ordered={};for k in pairs(keys)do ordered[#ordered+1]=k end
+  table.sort(ordered,function(x,y)return tostring(x)<tostring(y)end)
+  for _,k in ipairs(ordered)do local d=difference(a[k],b[k],path..'.'..tostring(k));if d then return d end end
+ elseif a~=b then return path end
+end
+local function evaluated(kind,row,ref)
+ local results=replayResults[kind]
+ if type(ref)~='table' or ref.version~=1 then inc(results,'contextMissing');return end
+ local s,why=replayPose(ref.pose)
+ if not s then inc(results,why);return end
+ if not A.finite(ref.now) then inc(results,'clockMissing');return end
+ local delta
+ if kind=='navigation' then
+  if type(ref.before)~='table' or type(ref.after)~='table' or not A.finite(ref.generation) then inc(results,'missionContextMissing');return end
+  local f=Flight.new(ref.before,nil,ref.faultReason)
+  f.generation=ref.generation;f.bootResume=ref.bootResume==true;f.holdPending=ref.holdPending==true;f.faultLatched=ref.faultLatched==true
+  local goal=f:step(s,ref.gas,ref.diag,ref.now,function()return ref.searchUtc end)
+  delta=difference(f:view(),ref.after,'mission') or difference(goal,ref.goal,'goal') or difference(f.generation,ref.afterGeneration,'generation')
+ else
+  if type(ref.context)~='table' or type(row.data.decision)~='table' then inc(results,'safetyContextMissing');return end
+  local sv=Safety.new();local _,actual=sv:evaluate(s,ref.intent,ref.context,ref.now)
+  -- The monotonically increasing diagnostic revision is not a policy input.
+  local expected=copy(row.data.decision);expected.revision=nil;actual.revision=nil
+  delta=difference(actual,expected,'decision')
+ end
+ inc(results,'evaluated')
+ if delta then
+  inc(results,'different');results.firstDifference=results.firstDifference or (row.sessionId..':'..tostring(row.sequence)..' '..delta)
+ else inc(results,'matching') end
+end
 local function process(row)
  local d=row.data;local stream=row.stream
  if session~=row.sessionId then reset();session=row.sessionId;inc(counts,'sessions') end
@@ -86,11 +146,19 @@ local function process(row)
   local p=poses[d.poseRevision]
   if not p or p.time~=d.poseTime then radar=nil;inc(counts,'radarSourcePoseMissing');return end
   if not next(d.rows or {}) then radar=nil;inc(counts,'radarRowsMissing');return end
-  radar=E.project(p,d.rows);radar.generation=d.generation;radar.poseRevision=d.poseRevision
+  radar=E.project(p,d.rows);radar.generation=d.generation;radar.poseRevision=d.poseRevision;radar.time=d.poseTime
+  radar.radarRevision=d.radarRevision;radar.measurementStarted=d.measurementStarted;radar.measurementFinished=d.measurementFinished
+  if A.finite(d.radarRevision) then
+   radars[d.radarRevision]=radar;radarOrder[#radarOrder+1]=d.radarRevision
+   if #radarOrder>128 then radars[table.remove(radarOrder,1)]=nil end
+  end
   inc(counts,'radarReprojected')
   local b=bucket();if radar.kind~=d.referenceKind then inc(b.counts,'radarKindChanged') end
   if A.finite(radar.clearance) and A.finite(d.referenceClearance) then stats(b.measurements,'clearanceDelta',radar.clearance-d.referenceClearance) end
+ elseif stream=='safety' then
+  evaluated('safety',row,d.replay)
  elseif stream=='navigation' then
+  evaluated('navigation',row,d.replay)
   if routeGen and d.generation~=routeGen then controller=F.new();lastControl=nil;inc(counts,'controllerResetGeneration') end
   if radar and radar.generation~=d.generation then radar=nil end
   routeGen=d.generation;mission=d
@@ -164,4 +232,4 @@ while true do
  end
 end
 local errorExamples={};for i,v in ipairs(errors)do errorExamples[tostring(i)]=v end
-io.write(json({counts=counts,phases=phases,errorExamples=errorExamples})..'\n')
+io.write(json({counts=counts,phases=phases,policyReplay=replayResults,errorExamples=errorExamples})..'\n')

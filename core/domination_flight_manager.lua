@@ -143,11 +143,11 @@ function F:arrivalLost()
  else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end
  self.store:publish(m)
 end
-function F:step(pose,gas,diag,now)
+function F:step(pose,gas,diag,now,searchClock)
  if self.bootResume or self.holdPending then return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest
- local goal=M.step(m,pose,gas,diag,now)
+ local goal=M.step(m,pose,gas,diag,now,searchClock)
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent() end
  self.store:publish(m);return goal
 end
