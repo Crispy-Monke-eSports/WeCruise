@@ -243,6 +243,59 @@ local function dataFS()
  for _,k in ipairs({"move","copy"}) do local fn=fs[k];proxy[k]=function(a,b)return fn(permanent(a),permanent(b)) end end
  return proxy
 end
+-- Read only metadata, never execute a target package to inspect its data
+-- compatibility. The application's own checkpoint validator remains authoritative.
+local function checkpointInfo()
+ if role~="core" then return nil end
+ for _,suffix in ipairs({".pending",".tmp",".bak",".invalid"}) do
+  if fs.exists(data.."/blackbox.txt"..suffix) then return nil,"Interrupted checkpoint transaction" end
+ end
+ local p=data.."/blackbox.txt"
+ if not fs.exists(p) then return nil,nil,true end
+ local ok,d=pcall(function()
+  assert(fs.getSize(p)<=32768,"Checkpoint too large")
+  return textutils.unserialize(read(p))
+ end)
+ if not ok or type(d)~="table" or type(d.schema)~="number" or d.schema%1~=0 then return nil,"Unreadable checkpoint" end
+ return d
+end
+local function supportsCheckpoint(commit,schema,explicit)
+ local dir=commit and join(root,commit) or ""
+ local path=dir.."/domination_blackbox.lua"
+ if not fs.exists(path) then return false end
+ local ok,body=pcall(read,path)
+ if not ok then return false end
+ local declared=body:match("%-%- wecruise%-checkpoint%-readable: ([%d,]+)")
+ if not declared then return not explicit and schema==1 end
+ for v in declared:gmatch("%d+") do if tonumber(v)==schema then return true end end
+ return false
+end
+local function compatible(commit)
+ local d=checkpointInfo()
+ -- Corrupt data is handled by the current Core fault path, not by guessing
+ -- another version. Only a known incompatible schema prevents launch.
+ if not d then return true end
+ return supportsCheckpoint(commit,d.schema,false)
+end
+local function rollbackRequest()
+ if role~="core" or not settings then return nil end
+ local commit=settings.get("wecruise.rollback_commit")
+ if commit==nil or commit==false or commit=="" then return nil end
+ assert(hash(commit),"Invalid explicit rollback commit")
+ assert(readyGeneration(commit),"Rollback requires a retained confirmed package")
+ local d,why,absent=checkpointInfo()
+ assert(not why,why)
+ if not absent then
+  assert(d.authorized==false and d.destination==nil and d.pending==nil and d.siteSearch==nil and
+    (d.phase=="HOLD" or d.phase=="STANDBY" or d.phase=="FAULT") and d.phase==d.resumePhase,
+    "Rollback requires a durable HOLD, STANDBY or FAULT without a pending plan")
+  assert(supportsCheckpoint(commit,d.schema,true),"Rollback package does not declare support for current checkpoint schema")
+ else
+  assert(supportsCheckpoint(commit,2,true),"Rollback package does not declare checkpoint compatibility")
+ end
+ log("Explicit rollback pinned to "..commit.."; unset wecruise.rollback_commit to resume main updates")
+ return commit
+end
 local function cleanup(commit,promoted)
  -- One confirmed reserve is intentionally retained. It is not selected
  -- over a newer ready marker unless explicitly requested by the operator.
@@ -370,7 +423,9 @@ log("Confirmed local version: "..(previous or "none (initial installation)"))
 log("Checking permanent data")
 migrate()
 local selected,reason
-if not autoEnabled() then reason="disabled locally"
+local pinned=rollbackRequest()
+if pinned then selected=pinned
+elseif not autoEnabled() then reason="disabled locally"
 else
  local ok,target=pcall(requested)
  if ok and target then selected=target;log("Using prevalidated Core request "..target)
@@ -379,13 +434,19 @@ else
 end
 if not selected then log("Update unavailable: "..tostring(reason).."; retaining "..(previous or "initial local installation")) end
 local chosen=selected or previous
+if role=="core" and not compatible(chosen) then
+ assert(not pinned,'Pinned rollback is incompatible with checkpoint')
+ log('Selected package cannot read current checkpoint schema')
+ assert(previous and compatible(previous),'No compatible confirmed Core package; preserve data and repair installation')
+ chosen=previous
+end
 local candidate=chosen and chosen~=previous and not readyGeneration(chosen)
 local ok,chunk,ready=pcall(build,chosen)
 if ok and candidate then
  local marked,e=pcall(write,join(join(root,chosen),".trying"),chosen.."\n")
  if not marked then ok=false;chunk=e end
 end
-if not ok and candidate then reason=tostring(chunk);chosen=previous;candidate=false;chunk,ready=build(chosen)
+if not ok and candidate then reason=tostring(chunk);chosen=previous;candidate=false;assert(compatible(chosen),'Previous package cannot read current checkpoint');chunk,ready=build(chosen)
 elseif not ok then error(chunk,0) end
 log("Launching "..entry.." from "..(chosen or "initial local installation")..(reason and " | retained: "..reason or ""))
 if candidate then log("Waiting for application readiness before deleting previous version") end
@@ -421,13 +482,15 @@ shell.setDir(cwd)
 -- Operator termination must never automatically reboot.
 if candidate and (ran or result~="Terminated") then
  local checked,active=pcall(confirmed)
- if checked and active~=chosen and (active or fs.exists("/"..entry)) then
+ if checked and active~=chosen and (active or fs.exists("/"..entry)) and compatible(active) then
   log("Candidate did not confirm; rebooting to retained version")
   if active then
    local saved,why=pcall(saveRequest,active)
    if not saved then log("Cannot pin fallback: "..tostring(why)) end
   end
   os.reboot()
+ elseif checked and active~=chosen and role=="core" and not compatible(active) then
+  log('Automatic fallback blocked: retained Core cannot read current checkpoint schema; permanent data preserved')
  end
 end
 if not ran then error(result,0) end

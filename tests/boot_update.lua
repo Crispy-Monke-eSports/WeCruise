@@ -6,6 +6,7 @@ local count=0
 local function check(x,msg)assert(x,msg);count=count+1 end
 local A,B,C=string.rep("a",40),string.rep("b",40),string.rep("c",40)
 local roleFiles={
+ core={'domination_core','domination_avoidance','domination_balloons','domination_blackbox','domination_bus','domination_config','domination_control','domination_engine','domination_math','domination_mission','domination_performance','domination_radar','domination_sensors','domination_vertical'},
  bridge={"domination_bridge","domination_bridge_graphics","domination_bridge_view","domination_bus"},
  audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement"}
 }
@@ -78,6 +79,7 @@ local function machine(role)
   local contents,list={},{}
   for i,n in ipairs(roleFiles[role]) do
    local name=n..".lua";local body=i==1 and program(m.head) or "return {}\n"
+   if n=='domination_blackbox' and m.readable then body='-- wecruise-checkpoint-readable: '..m.readable..'\nreturn {}\n' end
    if m.mode=="syntax" and i==1 then body="!!" end
    if m.mode=="dependency" and i==1 then body="require('domination_missing'); "..body end
    contents[name]=body
@@ -99,7 +101,7 @@ local function machine(role)
     send=function(id,packet,protocol)assert(id==2 and protocol=="wecruise.lz01.update.1");m.syncMessages[#m.syncMessages+1]=packet;return true end
    }
   end
-  env.settings={get=function()return m.mode~="disabled" end}
+  env.settings={get=function(key)if key=='wecruise.rollback_commit' then return m.rollback end;return m.mode~='disabled' end}
   env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
   env.shell={dir=function()return ""end,setDir=function()end}
   env.parallel={waitForAny=runAny,waitForAll=function(...)for _,f in ipairs({...}) do f() end end}
@@ -111,7 +113,7 @@ local function machine(role)
    if label==B and not fs.exists(roleRoot.."/"..B.."/.ready") then check(fs.exists(roleRoot.."/"..A.."/.ready"),"previous remains when new starts") end
    if role=="audio" then check(fs.exists("/audio/music.dfpwm") and fs.exists("/audio/announcements/arrival.dfpwm"),"audio migrated before launch") end
   end
-  env.textutils={unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list end end}
+  env.textutils={unserialize=function(s)if s=='checkpoint' then return m.checkpoint end end,unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list end end}
   env.http={get=function(opts)
    m.requests[#m.requests+1]=opts.url
    if m.mode=="offline" then return nil,"offline" end
@@ -211,4 +213,32 @@ reserve.syncTarget=nil
 ok,why=reserve.boot("offline",B)
 check(ok and #reserve.requests==0 and reserve.launches[1][1]==A,"retained confirmed target starts without network")
 check(reserve.files[reserve.root.."/"..A.."/.ready"]==marker and reserve.fs.exists(reserve.root.."/"..B.."/.ready"),"ready markers and newer reserve retained")
+-- Explicit rollback must not execute a schema-incompatible retained Core,
+-- restore a route, or modify any durable data. Pinned compatible packages
+-- stay selected across boots, even when main points to the newer version.
+local core=machine('core')
+core.files['/blackbox.txt']='checkpoint'
+core.checkpoint={schema=1,phase='HOLD',resumePhase='HOLD',authorized=false}
+core.readable='1'
+ok,why=core.boot('ok',A);check(ok,tostring(why))
+core.readable='1,2'
+ok,why=core.boot('ok',B);check(ok,tostring(why))
+core.checkpoint.schema=2;core.rollback=A
+ok,why=core.boot('offline',B);check(not ok and #core.launches==0 and tostring(why):find('checkpoint schema',1,true),'incompatible rollback refused')
+core.rollback=B;core.checkpoint.authorized=true;core.checkpoint.destination={x=1,z=2}
+ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'active rollback refused')
+core.checkpoint.authorized=false;core.checkpoint.destination=nil
+core.checkpoint.pending={x=1,z=2}
+ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'pending plan rollback refused')
+core.checkpoint.pending=nil;core.files['/data/blackbox.txt.pending']='interrupted'
+ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'interrupted checkpoint rollback refused')
+core.files['/data/blackbox.txt.pending']=nil
+core.rollback=nil;core.readable='1,2'
+ok,why=core.boot('ok',C);check(ok,tostring(why))
+core.rollback=B
+ok,why=core.boot('offline',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'compatible confirmed rollback offline')
+ok,why=core.boot('ok',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'rollback remains pinned')
+check(core.files['/data/blackbox.txt']=='checkpoint','rollback preserves checkpoint')
+core.rollback=nil
+ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==C,'unpin restores normal selection')
 print("PASS: "..count.." boot updater assertions")
