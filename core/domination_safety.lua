@@ -33,6 +33,8 @@ function S:evaluate(pose,intent,ctx,now)
  local usingIntent=g~=nil
  if ctx.recovery then
   reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx.recovery.y or pose.y,.35);usingIntent=false
+ elseif ctx.holdPending then
+  reason('CAPTAIN_HOLD_PENDING');g=stopGoal(pose);usingIntent=false
  elseif ctx.bootResume then
   reason('RESTART_OR_REVALIDATION_HOLD');g=recoveryGoal(pose,pose.y,0);usingIntent=false
  elseif ctx.activeRoute and not g then
@@ -108,7 +110,7 @@ function S.valid(d,pose,generation,now,health)
 end
 function S.gasGoal(pose,intent,ctx,now)
  if not intent or intent.generation~=ctx.generation or now>intent.validUntil
-  or not Estimator.fresh(pose,now) or ctx.recovery or ctx.bootResume
+  or not Estimator.fresh(pose,now) or ctx.recovery or ctx.bootResume or ctx.holdPending
   or ctx.health.gyroFault or ctx.health.blockDrive then return nil end
  local g=State.copy(intent.goal)
  if g.arrivalAligned and not V.arrivalSafe(pose,g) then return nil end

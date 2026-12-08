@@ -18,7 +18,7 @@ end
 local brakeState={}
 local bootReady=false
 runtime:setMode('SELF_TEST')
-for _,w in ipairs({{'Health',true,C.healthInterval},{'Level',true,.05},{'Navigation',true,.1},{'Gas',true,C.gasInterval},{'Receiver',false},{'Display',false,.5},{'Bearings',false,1},{'Pressure',false,C.pressureInterval},{'Recorder',false,C.recorderFlushInterval}})do runtime:register(w[1],w[2],w[3])end
+for _,w in ipairs({{'Health',true,C.healthInterval},{'Level',true,.05},{'Navigation',true,.1},{'Gas',true,C.gasInterval},{'Receiver',false},{'Command',true,.05},{'Reply',false,.05},{'Display',false,.5},{'Bearings',false,1},{'Pressure',false,C.pressureInterval},{'Recorder',false,C.recorderFlushInterval}})do runtime:register(w[1],w[2],w[3])end
 assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.seaHullOffset>=0 and C.seaClearance>=1 and C.seaBrakeDelay>=0 and C.descentBrake>0 and V.floorY()<=C.cruiseY and V.floorY()<=C.guardY,'Invalid sea-level safety configuration')
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local args={...}
@@ -35,13 +35,14 @@ local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
 local sessionStartedUtc=os.epoch and os.epoch('utc') or nil
 local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc or os.clock())
-local commandSequence,statusSequence=0,0
+local gateway=require('domination_communication').new(audioBoot)
+local statusSequence=0
 local audioSkipFlightId,audioSkipEvents=flight:view().flightId,{}
 for i,e in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
- st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=commandSequence
+ st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
@@ -59,8 +60,7 @@ if flight.bootResume then recovery={started=os.clock(),reason='Restoring saved f
 local sensorStats={interruptions=0,recoveries=0,timeouts=0,totalSeconds=0,lastSeconds=0}
 local function poseFresh(s) return Estimator.fresh(s,os.clock()) end
 local issues={}
-local replies,history={},{}
-local received,rawCount,netCount,rejected=0,0,0,0
+local rawCount,netCount,rejected=0,0,0
 
 -- Checkpoint remains independent from the asynchronous Flight Recorder.
 local checkpointKey=saved and X.key(saved) or nil
@@ -149,7 +149,7 @@ end
 local function safetyContext(s,g)
  local contract=flight:contract()
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
-  bootResume=flight.bootResume,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
+  bootResume=flight.bootResume,holdPending=flight.holdPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
 end
 local function stabilize()
   while true do
@@ -280,6 +280,7 @@ local function gasLoop()
  end
 end
 
+local function commandUtc() return sessionStartedUtc and os.epoch('utc') or nil end
 local function receive()
  while true do
   local ev,a,b,c,d=os.pullEvent()
@@ -287,72 +288,84 @@ local function receive()
   if transport and type(p)=='table' and p.kind=='command' and p.system=='LZ01_DOMINATION' then
    if transport=='RAW' then rawCount=rawCount+1 else netCount=netCount+1 end
    if id==captain and B.valid(p,'command') and type(p.body.id)=='string' and #p.body.id<=100 then
-    local cmd=p.body
-    local function reject(reason) return {id=cmd.id,ok=false,message=reason,state='REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence} end
-    local reply=replies[cmd.id]
-    local valid,reason=B.validCommand(cmd,audioBoot)
-    if not valid then reply=reject(reason)
-    elseif reply and reply.sequence~=cmd.sequence then reply=reject('Request ID already used')
-    elseif not reply and cmd.sequence<=commandSequence then reply=reject('Stale command sequence')
-    elseif not reply and sessionStartedUtc and (not A.finite(cmd.issuedAt) or math.abs(os.epoch('utc')-cmd.issuedAt)>B.commandFreshness) then reply=reject('Expired command')
-    elseif not reply then
-     commandSequence=cmd.sequence
-     received=received+1
-     local ok,msg
-     if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
-     elseif cmd.command=='set_announcements' then
-      if type(cmd.data)~='table' or type(cmd.data.enabled)~='boolean' then ok,msg=false,'Expected boolean enabled'
-      else
-       local enabled=cmd.data.enabled
-       if enabled~=announcementsEnabled then
-        announcementsEnabled=enabled;audioRevision=audioRevision+1
-        -- Snapshot history at the toggle so missed muted packets cannot cause replay.
-        audioSkipFlightId=flight:view().flightId;audioSkipEvents={}
-        for i,name in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=name end
-       end
-       ok,msg=true,announcementsEnabled and 'Passagerarutrop PÅ' or 'Passagerarutrop AV'
-      end
-     elseif cmd.command=='stop' or cmd.command=='hold' then
-      -- HOLD always revokes current authority, even when persistence is broken.
-      E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'Captain hold - braking and holding',not recovery and not checkpointError)
-      ok,msg=true,'Flight cancelled; stabilization remains active'
-     elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
-     elseif cmd.command=='resume' then
-      if not flight.awaitingResume or not flight.bootResume or not flight:view().dest or not flight:matches(cmd.data) then ok,msg=false,'No matching saved flight awaiting clearance'
-      elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'
-      else
-       local called,resumed,why=pcall(flight.resume,flight,sample,cmd.data)
-       if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed));ok,msg=false,'Resume failed'
-       else E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
-      end
-     elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
-     elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
-     elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
-     elseif cmd.command=='go' or cmd.command=='plan' then
-      ok,msg=flight:plan(cmd.data,sample,cmd.id)
-      if ok then E.controller.holdHeading=sample.heading end
-     elseif not flight:view().pending or not flight:matches(cmd.data) then ok,msg=false,'No matching pending flight plan revision'
-     elseif E.health.blockDrive or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
-     elseif E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then ok,msg=false,'Burner health not ready'
-     else
-      ok,msg=flight:clearance(cmd.data,sample)
-      if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
-     end
-     if ok and cmd.command~='ping' and not persist() then
-      if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
-      else ok,msg=false,'Blackbox write failed; flight inhibited' end
-     end
-     if ok and cmd.command=='depart' then startRecording(flight:view(),false) end
-     Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
-     if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
-     reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted',state=ok and 'COMMITTED' or 'REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence}
-     replies[cmd.id]=reply
-     history[#history+1]=cmd.id
-     if #history>32 then replies[table.remove(history,1)]=nil end
+    local accepted,urgent=gateway:admit(p.body,commandUtc())
+    if accepted and urgent then
+     -- Do not wait for command execution or a modem ACK to fence actuators.
+     flight:requestHold()
+     Rec.event('operator.hold_received',{id=p.body.id,generation=flight.generation})
     end
-    pcall(B.send,captain,'ack',reply)
    else rejected=rejected+1 end
   end
+ end
+end
+local function executeCommand(cmd)
+ local ok,msg
+ if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
+ elseif cmd.command=='set_announcements' then
+  if type(cmd.data)~='table' or type(cmd.data.enabled)~='boolean' then ok,msg=false,'Expected boolean enabled'
+  else
+   local enabled=cmd.data.enabled
+   if enabled~=announcementsEnabled then
+    announcementsEnabled=enabled;audioRevision=audioRevision+1
+    -- Snapshot history at the toggle so missed muted packets cannot cause replay.
+    audioSkipFlightId=flight:view().flightId;audioSkipEvents={}
+    for i,name in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=name end
+   end
+   ok,msg=true,announcementsEnabled and 'Passagerarutrop PÅ' or 'Passagerarutrop AV'
+  end
+ elseif cmd.command=='stop' or cmd.command=='hold' then
+  -- HOLD always revokes current authority, even when persistence is broken.
+  E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'Captain hold - braking and holding',not recovery and not checkpointError)
+  ok,msg=true,'Flight cancelled; stabilization remains active'
+ elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
+ elseif cmd.command=='resume' then
+  if not flight.awaitingResume or not flight.bootResume or not flight:view().dest or not flight:matches(cmd.data) then ok,msg=false,'No matching saved flight awaiting clearance'
+  elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'
+  else
+   local called,resumed,why=pcall(flight.resume,flight,sample,cmd.data)
+   if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed));ok,msg=false,'Resume failed'
+   else E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
+  end
+ elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
+ elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
+ elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
+ elseif cmd.command=='go' or cmd.command=='plan' then
+  ok,msg=flight:plan(cmd.data,sample,cmd.id)
+  if ok then E.controller.holdHeading=sample.heading end
+ elseif not flight:view().pending or not flight:matches(cmd.data) then ok,msg=false,'No matching pending flight plan revision'
+ elseif E.health.blockDrive or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
+ elseif E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then ok,msg=false,'Burner health not ready'
+ else
+  ok,msg=flight:clearance(cmd.data,sample)
+  if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
+ end
+ if ok and cmd.command~='ping' and not persist() then
+  if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
+  else ok,msg=false,'Blackbox write failed; flight inhibited' end
+ end
+ if ok and cmd.command=='depart' then startRecording(flight:view(),false) end
+ Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
+ if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
+ return ok,msg
+end
+local function commandLoop()
+ while true do
+  local started=os.clock();local cmd=gateway:take(commandUtc())
+  if cmd then
+   local called,ok,msg=pcall(executeCommand,cmd)
+   if not called then
+    fault('Command execution error: '..tostring(ok))
+    gateway:complete(cmd,false,'Command failed; route authority revoked')
+   else gateway:complete(cmd,ok,msg) end
+  end
+  runtime:heartbeat('Command',started);sleep(.05)
+ end
+end
+local function replyLoop()
+ while true do
+  local started=os.clock();local response=gateway:nextResponse()
+  if response then pcall(B.send,captain,response.kind,response.body) end
+  runtime:heartbeat('Reply',started);sleep(.05)
  end
 end
 
@@ -383,7 +396,8 @@ local function status()
  st.armed=flight:view().dest~=nil
  st.operator,st.group,st.ship=B.operator,B.group,B.ship
  st.captainId,st.coreId=captain,os.getComputerID()
- st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=received,rawCount,netCount,rejected
+ local comm=gateway:status();st.communication=comm
+ st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=comm.received,rawCount,netCount,rejected+comm.rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
  st.centerClearance=R.centerClearance(s);st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
@@ -504,6 +518,6 @@ local function recorderLoop()
  while true do local started=os.clock();Rec.tick();runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval) end
 end
 local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Level',stabilize),retry('Navigation',navigate),
- retry('Gas',gasLoop),retry('Receiver',receive),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))
+ retry('Gas',gasLoop),retry('Receiver',receive),retry('Command',commandLoop),retry('Reply',replyLoop),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))
 pcall(E.stopDrive) -- best effort on normal termination; S motors and gas retain last commands.
 if not ok then error(why,0) end

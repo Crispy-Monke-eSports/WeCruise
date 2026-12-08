@@ -28,7 +28,7 @@ function F:contract()
  local m,revision=self.store:view()
  return {missionPhase=phases[m.phase] or 'HOLD',subphase=m.phase,flightId=m.flightId,
   planRevision=m.planRevision,revision=revision,generation=self.generation,
-  movementAuthorized=m.dest~=nil and not self.awaitingResume and not self.faultLatched,
+  movementAuthorized=m.dest~=nil and not self.awaitingResume and not self.holdPending and not self.faultLatched,
   resumePending=self.awaitingResume,bootResume=self.bootResume,faultLatched=self.faultLatched}
 end
 function F:clearIntent()
@@ -36,7 +36,7 @@ function F:clearIntent()
 end
 function F:dropIntent() self.navigationIntent=nil end
 function F:publishIntent(goal,generation,now,sensorRevision)
- if generation~=self.generation then return false end
+ if generation~=self.generation or self.holdPending then return false end
  if not goal then self.navigationIntent=nil;return true end
  self.intentRevision=self.intentRevision+1
  self.navigationIntent={generation=generation,revision=self.intentRevision,sensorRevision=sensorRevision,
@@ -69,8 +69,11 @@ function F:clearance(data,pose)
  if ok then self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m) end
  return ok,msg
 end
+function F:requestHold()
+ self:clearIntent();self.holdPending=true
+end
 function F:hold(pose,reason,clearFault)
- self:clearIntent();self.bootResume=false;self.awaitingResume=false
+ self:clearIntent();self.bootResume=false;self.awaitingResume=false;self.holdPending=false
  if clearFault then self.faultLatched=false;self.faultReason=nil end
  local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
  if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
@@ -118,7 +121,7 @@ function F:arrivalLost()
  self.store:publish(m)
 end
 function F:step(pose,gas,diag,now)
- if self.bootResume then return nil end
+ if self.bootResume or self.holdPending then return nil end
  local m=self.store:snapshot()
  local goal=M.step(m,pose,gas,diag,now)
  self.store:publish(m);return goal

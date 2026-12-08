@@ -57,3 +57,7 @@ Fast control now receives a separate SafetyDecision with revision, sensor/intent
 ## Runtime Supervisor (stage 4)
 
 Worker startup, retry, failure classification, cycle timing and missed intervals are now owned by a runtime supervisor. Critical Level/Navigation/Health/Gas coroutine failures revoke movement authority before restarting; the Level worker itself attempts a drive stop. Recorder, display, communications and slow optional telemetry faults remain noncritical, with existing freshness protections. Telemetry includes SystemHealth and independent mission/safety/system modes. Explicitly recorded arrival-revocation events preserve the original safety reason before the new-generation fallback is evaluated. Runtime timing is observational, not a hard real-time guarantee.
+
+## Core communication gateway (stage 2/4)
+
+Core reception, bounded command admission, logical execution and modem reply now run independently. A received HOLD immediately fences the current generation, supersedes queued older ordinary commands and is executed before ordinary work; a pending HOLD cannot publish a navigation intent. Separate RECEIVED and terminal COMMITTED/REJECTED responses, duplicate replay, bounded queues and expiry are implemented. The transport remains the existing v2 telemetry plus command v3 contract. Tests cover queue saturation, priority, session fencing and retries. Filesystem operations remain synchronous in CraftOS; a genuinely in-flight hardware write cannot be cancelled, and is handled by the actuator lease correction.

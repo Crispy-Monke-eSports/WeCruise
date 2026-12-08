@@ -54,7 +54,7 @@ peripheral={getNames=function()local list={radarName};for i=1,connected do list[
  getType=function(n)return (n==radarName or fixed and n:match('^ship_radar_')) and 'radar' or 'mock'end,isPresent=function(n)return devices[n]~=nil end}
 local B=require('domination_bus');local status,acks=nil,{}
 local disk=dofile('tests/mock_blackbox_fs.lua')
-B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)assert(k=='ack');acks[b.id]=b end
+B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)if k=='ack' then acks[b.id]=b else assert(k=='receipt') end end
 term={clear=function()end,setCursorPos=function()end}
 local console=print;print=function()end;os.clock=function()return clock end;os.getComputerID=function()return 2 end
 local epochBase=100000;os.epoch=function()return epochBase+math.floor(clock*1000)end
@@ -83,8 +83,10 @@ local function command(id,cmd,data)
  local original=commandPackets[id]
  if not original then sequence=sequence+1;original={sequence=sequence,issuedAt=os.epoch('utc'),coreSession=status.coreSession};commandPackets[id]=original end
  local packet=B.packet('command',{id=id,command=cmd,data=data or {},commandVersion=3,coreSession=original.coreSession,sequence=original.sequence,issuedAt=original.issuedAt},2)
+ acks[id]=nil
  for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',0,packet,B.protocol)end end
- assert(acks[id],'Missing ack');return acks[id].ok
+ for i=1,20 do if acks[id] then break end;run(.05) end
+ assert(acks[id],'Missing ack '..id);return acks[id].ok
 end
 local function flight(id,data)
  if not command(id,'plan',data) then return false end

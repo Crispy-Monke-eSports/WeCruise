@@ -7,3 +7,5 @@ ACK contains id, ok, message, state (COMMITTED/REJECTED), commandVersion, coreSe
 The transitional `resume` command takes `data.planId` equal to the restored flight ID. It is rejected unless a full restart is holding that route and current pose, radar generation and hardware are ready. HOLD remains a logical RAM action even if checkpoint persistence fails; such an ACK explicitly reports the missing durability.
 
 Departure and resume now require `data.planRevision` from Core status in addition to `data.planId`. A new plan has revision 1; legacy checkpoint plans without the field migrate to revision 1. Older Bridge code without revision support must update before clearance.
+
+Core now admits commands into a bounded queue (16 ordinary entries plus a dedicated HOLD slot). An accepted HOLD immediately increments the generation and supersedes older queued commands, then executes before remaining ordinary work. RECEIVED means queued; COMMITTED/REJECTED are terminal logical results. Sending ACKs is independent of reception and execution. Both response queues are bounded; repeat the same request to retrieve a cached outcome.
