@@ -115,6 +115,7 @@ def run(rec, destination, executable=None):
         results = json.load(output)
     report = {"replayVersion": 1, "flightId": rec.flight_id,
               "sourceSegments": rec.manifest.get("segments", []),
+              "sourceSessionMetadata": list(rec.segment_metadata()),
               "sourceValidation": validation, "sourceCompleted": bool(rec.manifest.get("completed")),
               "qualification": "Open-loop current-code replay: recorded-goal motor controller, independently anchored navigation and safety evaluations where v1 context exists. No closed-loop flight prediction or replay of live actuator writes.",
               **results}

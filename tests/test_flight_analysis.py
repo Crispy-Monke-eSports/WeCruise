@@ -154,6 +154,40 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(phase["measurements"]["M1:writeRequestedRPM"]["mean"], -110)
         self.assertAlmostEqual(phase["measurements"]["M1:writeSeconds"]["mean"], .1)
 
+    def test_segment_metadata_export_and_missing_provenance(self):
+        self.manifest["segments"] = [
+            {"sessionId": "s", "gitCommit": "a"*40, "metadata": {
+                "configuration": "configuration.json", "hardware": "hardware.json", "schema": "schema.json"}},
+            {"sessionId": "s2", "gitCommit": "b"*40, "metadata": {
+                "configuration": "configuration-s2.json", "hardware": "hardware-s2.json", "schema": "schema-s2.json"}},
+            {"sessionId": "legacy"}]
+        for name in ("configuration.json", "hardware.json", "schema.json",
+                     "configuration-s2.json", "hardware-s2.json", "schema-s2.json", "configuration-legacy.json"):
+            (self.path/name).write_text(json.dumps({"name": name}))
+        (self.path/"manifest.json").write_text(json.dumps(self.manifest))
+        rec = Recording(self.path)
+        result = validate(rec)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["segmentMetadata"][2]["files"], {"configuration": "configuration-legacy.json"})
+        self.assertEqual(result["segmentMetadata"][2]["missing"], ["hardware", "schema"])
+        with tempfile.TemporaryDirectory() as output:
+            dest = Path(output)/"export"
+            export(rec, dest)
+            self.assertTrue((dest/"hardware-s2.json").exists())
+            self.assertTrue((dest/"configuration-legacy.json").exists())
+            path = Path(output)/"replay.jsonl"
+            prepare(rec, path)
+            header = json.loads(path.read_text().splitlines()[0])
+            self.assertEqual(header["sessionMetadata"][1]["values"]["hardware"]["name"], "hardware-s2.json")
+            self.assertNotIn("hardware", header["sessionMetadata"][2]["values"])
+        (self.path/"hardware-s2.json").unlink()
+        result = validate(rec)
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["metadataErrors"][0]["missing"], ["hardware"])
+        self.manifest["segments"][1]["metadata"]["hardware"] = "../hardware.json"
+        (self.path/"manifest.json").write_text(json.dumps(self.manifest))
+        self.assertIn("hardware", validate(Recording(self.path))["metadataErrors"][0]["invalid"])
+
     def test_nonfinite_json_row_is_rejected(self):
         with (self.path / "pose.jsonl").open("a") as f:
             f.write('{"stream":"pose","flightId":"f","sessionId":"s","sequence":4,"time":2,"data":{"x":1e999}}\n')

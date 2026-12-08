@@ -49,6 +49,9 @@ local function restartEvent(session)
  return assert(found,'missing restart event')
 end
 local m=manifest();local seg=m.segments[2]
+assert(m.segments[1].metadata.configuration=='configuration.json' and m.segments[1].metadata.hardware=='hardware.json')
+assert(seg.metadata.configuration=='configuration-'..seg.sessionId..'.json' and seg.metadata.hardware=='hardware-'..seg.sessionId..'.json')
+assert(fs.exists(path..seg.metadata.configuration) and fs.exists(path..seg.metadata.hardware) and fs.exists(path..seg.metadata.schema),'metadata follows exact session')
 assert(m.gitCommit==commitB and m.segments[1].gitCommit==commitA and seg.gitCommit==commitB)
 assert(seg.restart.previousGitCommit==commitA and seg.restart.newGitCommit==commitB and seg.restart.commitChanged==true)
 assert(seg.restart.previousSessionId==m.segments[1].sessionId and seg.restart.newSessionId==seg.sessionId)

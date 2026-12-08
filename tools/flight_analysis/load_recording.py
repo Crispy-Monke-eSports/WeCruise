@@ -86,6 +86,49 @@ class Recording:
         with self.open(name) as f:
             return strict_json(f.read())
 
+    def segment_metadata(self):
+        """Resolve only metadata attributable to each session. Old recordings
+        stored hardware/schema once, so later-session values remain unknown.
+        Never label first-session files as later hardware measurements.
+        """
+        for i, segment in enumerate(self.manifest.get("segments", [])):
+            session = segment.get("sessionId")
+            declared = segment.get("metadata")
+            files, missing, invalid = {}, [], []
+            for kind in ("configuration", "hardware", "schema"):
+                base = f"{kind}.json"
+                per_session = f"{kind}-{session}.json"
+                allowed = {base} if i == 0 else {per_session}
+                if isinstance(declared, dict):
+                    name = declared.get(kind)
+                    if not isinstance(name, str) or name not in allowed:
+                        invalid.append(kind)
+                        continue
+                elif declared is not None:
+                    invalid.append(kind)
+                    continue
+                else:
+                    name = base if i == 0 else per_session
+                try:
+                    exists = self.exists(name)
+                except ValueError:
+                    invalid.append(kind)
+                    continue
+                if exists:
+                    files[kind] = name
+                else:
+                    missing.append(kind)
+            yield {"sessionId": session, "gitCommit": segment.get("gitCommit"),
+                   "declared": declared is not None, "files": files,
+                   "missing": missing, "invalid": invalid}
+
+    def metadata_files(self):
+        names = {name for name in ("flight_plan.json", "configuration.json", "hardware.json", "schema.json", "summary.json")
+                 if self.exists(name)}
+        for segment in self.segment_metadata():
+            names.update(segment["files"].values())
+        return sorted(names)
+
     def issue(self, message: str):
         self.bad_rows += 1
         if len(self.issues) < 100:

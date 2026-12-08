@@ -43,6 +43,8 @@ def validate(rec: Recording) -> dict:
         expected = {}
     mismatches = {s: {"manifest": expected.get(s, 0), "observed": n}
                   for s, n in counts.items() if expected.get(s, 0) != n}
+    metadata = list(rec.segment_metadata())
+    metadata_errors = [s for s in metadata if s["declared"] and (s["missing"] or s["invalid"])]
     return {"flightId": rec.flight_id, "status": rec.manifest.get("status"),
             "complete": rec.manifest.get("completed", False),
             "counts": counts, "countMismatches": mismatches,
@@ -50,7 +52,8 @@ def validate(rec: Recording) -> dict:
             "declaredDrops": rec.manifest.get("dropped", {}),
             "invalidRows": rec.bad_rows, "issues": list(rec.issues),
             "manifestSource": rec.manifest_name,
-            "valid": not (rec.bad_rows or duplicates or mismatches)}
+            "segmentMetadata": metadata, "metadataErrors": metadata_errors,
+            "valid": not (rec.bad_rows or duplicates or mismatches or metadata_errors)}
 
 
 if __name__ == "__main__":

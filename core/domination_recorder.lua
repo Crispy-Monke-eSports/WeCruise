@@ -199,6 +199,17 @@ local function requireSpace(a,path,stage,required)
  end
  return free
 end
+local function schema()
+ return {version=1,replayContextVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
+end
+local function writeSegmentMetadata(a,dir,first)
+ local segment=a.segments[#a.segments]
+ local suffix=first and '' or '-'..session
+ segment.metadata={configuration='configuration'..suffix..'.json',hardware='hardware'..suffix..'.json',schema='schema'..suffix..'.json'}
+ write(dir..'/'..segment.metadata.configuration,json(a.config or {}))
+ write(dir..'/'..segment.metadata.hardware,json(a.hardware or {}))
+ write(dir..'/'..segment.metadata.schema,json(schema()))
+end
 local function appendSegment(a,m)
  local last=a.segments[#a.segments]
  local segment={sessionId=session,startedUtc=utc(),coreBootUtc=bootUtc,resumed=a.resume or false,
@@ -250,7 +261,7 @@ local function setup(a)
    local p=latest..'/'..name..'.jsonl'
    if fs.exists(p) then local h=assert(fs.open(p,'a'));h.writeLine('');h.close() end
   end
-  write(latest..'/configuration-'..session..'.json',json(a.config or {}))
+  writeSegmentMetadata(a,latest,false)
   saveManifest(a,latest)
  else
   -- Never destroy an unrelated latest recording simply because a checkpoint
@@ -262,9 +273,7 @@ local function setup(a)
   if a.resume then drop(a,a.allowReplace and 'recording_start_interrupted' or 'unrecorded_before_migration') end
   if a.status=='STARTING' then a.status='ACTIVE' end
   write(staging..'/flight_plan.json',json(a.plan or {}))
-  write(staging..'/configuration.json',json(a.config or {}))
-  write(staging..'/hardware.json',json(a.hardware or {}))
-  write(staging..'/schema.json',json({version=1,replayContextVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}))
+  writeSegmentMetadata(a,staging,true)
   saveManifest(a,staging);promote()
  end
  a.ready=true

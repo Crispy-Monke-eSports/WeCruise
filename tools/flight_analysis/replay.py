@@ -25,6 +25,8 @@ def prepare(rec, output):
                "segments": rec.manifest.get("segments"), "validation": validation,
                "configuration": rec.read_metadata("configuration.json") if rec.exists("configuration.json") else None,
                "hardware": rec.read_metadata("hardware.json") if rec.exists("hardware.json") else None,
+               "sessionMetadata": [{**s, "values": {k: rec.read_metadata(n) for k, n in s["files"].items()}}
+                                   for s in rec.segment_metadata()],
                "qualification": "Recorded observations and reference outputs; no physical simulation or reconstructed missing samples"})
         count = 0
         for row in rec.timeline():

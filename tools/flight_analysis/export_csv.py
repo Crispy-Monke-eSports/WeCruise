@@ -44,10 +44,9 @@ def export(rec: Recording, destination: str | Path) -> dict:
         (destination / "export_manifest.json").write_text(
             json.dumps(result, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     save()
-    for name in ("flight_plan.json", "configuration.json", "hardware.json", "schema.json", "summary.json"):
-        if rec.exists(name):
-            with rec.open(name) as source, (destination / name).open("wb") as target:
-                target.write(source.read())
+    for name in rec.metadata_files():
+        with rec.open(name) as source, (destination / name).open("wb") as target:
+            target.write(source.read())
     (destination / "source_manifest.json").write_text(
         json.dumps(rec.manifest, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     for stream in rec.streams:
