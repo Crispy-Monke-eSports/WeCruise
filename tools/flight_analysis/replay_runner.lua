@@ -1,0 +1,166 @@
+-- Desktop Lua 5.3+ only. Input is a bounded typed data stream, not code.
+-- There are no peripheral APIs, filesystem writes or network sends here.
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local A=require('domination_math')
+local C=require('domination_config')
+local E=require('domination_environment')
+local G=require('domination_geometry')
+local L=require('domination_arrival')
+local V=require('domination_vertical')
+local F=require('domination_control')
+local P=require('domination_performance')
+local function read(n)
+ local s=io.stdin:read(n);assert(s and #s==n,'Truncated replay frame');return s
+end
+local function decode(raw)
+ local at=1
+ local function take(n)
+  assert(n>=0 and at+n-1<=#raw,'Invalid replay length')
+  local s=raw:sub(at,at+n-1);at=at+n;return s
+ end
+ local function u32() return (string.unpack('>I4',take(4))) end
+ local function value(depth)
+  assert(depth<=64,'Replay depth exceeded')
+  local tag=take(1)
+  if tag=='n' then return nil elseif tag=='t' then return true elseif tag=='f' then return false
+  elseif tag=='d' then local x=string.unpack('>d',take(8));assert(A.finite(x),'Nonfinite replay value');return x
+  elseif tag=='s' then return take(u32())
+  elseif tag=='a' or tag=='o' then
+   local n=u32();assert(n<=#raw-at+1,'Replay container length exceeded')
+   local out={}
+   for i=1,n do
+    local k=i;if tag=='o' then k=value(depth+1);assert(type(k)=='string','Nonstring replay key') end
+    out[k]=value(depth+1)
+   end
+   return out
+  end
+  error('Invalid replay tag')
+ end
+ local v=value(0);assert(at==#raw+1,'Trailing replay bytes');return v
+end
+local function copy(t)local v={};for k,x in pairs(t or {})do v[k]=x end;return v end
+local counts,phases,errors={},{},{}
+local function inc(t,k)t[k]=(t[k] or 0)+1 end
+local function stats(t,k,v)
+ if not A.finite(v) then return end
+ local a=t[k] or {samples=0,mean=0,min=v,max=v};t[k]=a
+ a.samples=a.samples+1;a.mean=a.mean+(v-a.mean)/a.samples;a.min=math.min(a.min,v);a.max=math.max(a.max,v)
+end
+local session,controller,poses,poseOrder,latest,radar,physics,brakeFactor,brakeUnavailable,mission,lastControl,routeGen
+local function reset()
+ controller=F.new();poses={};poseOrder={};latest=nil;radar=nil;physics=nil;brakeFactor=nil;brakeUnavailable=nil;mission=nil;lastControl=nil;routeGen=nil
+end
+local function bucket()
+ local name=mission and mission.phase or 'UNKNOWN'
+ if type(name)~='string' then name='UNKNOWN' end
+ phases[name]=phases[name] or {counts={},measurements={}}
+ return phases[name]
+end
+local function current(p)
+ local s=copy(p);s.physics=physics;s.brakeFactor=brakeFactor;s.brakeUnavailable=brakeUnavailable
+ if radar then
+  s.radar=copy(radar)
+  local low=G.lowest(s)
+  if low and s.radar.surfaceWorldY then s.radar.surfaceRefY=s.radar.surfaceWorldY-low;s.radar.clearance=s.y-s.radar.surfaceRefY end
+ end
+ return s
+end
+local function validPose(p)
+ if type(p)~='table' or p.poseValid==false or not G.validPose(p) then return false end
+ for _,k in ipairs({'time','x','y','z','heading','tilt','pitchRate','rollRate','yawRate','speed','vxWorld','vyWorld','vzWorld','dt'}) do if not A.finite(p[k]) then return false end end
+ return p.dt>0 and p.dt<=1
+end
+local function process(row)
+ local d=row.data;local stream=row.stream
+ if session~=row.sessionId then reset();session=row.sessionId;inc(counts,'sessions') end
+ inc(counts,'input:'..stream)
+ if stream=='pose' then
+  if validPose(d) and A.finite(d.poseRevision) then
+   latest=d;poses[d.poseRevision]=d;poseOrder[#poseOrder+1]=d.poseRevision
+   if #poseOrder>128 then local old=table.remove(poseOrder,1);poses[old]=nil end
+  else latest=nil;inc(counts,'invalidPose') end
+ elseif stream=='physics' then
+  physics=d.physics;brakeFactor=d.brakeFactor;brakeUnavailable=d.brakeUnavailable
+ elseif stream=='radar' then
+  if d.discarded then inc(counts,'recordedRadarDiscarded');return end
+  local p=poses[d.poseRevision]
+  if not p or p.time~=d.poseTime then radar=nil;inc(counts,'radarSourcePoseMissing');return end
+  if not next(d.rows or {}) then radar=nil;inc(counts,'radarRowsMissing');return end
+  radar=E.project(p,d.rows);radar.generation=d.generation;radar.poseRevision=d.poseRevision
+  inc(counts,'radarReprojected')
+  local b=bucket();if radar.kind~=d.referenceKind then inc(b.counts,'radarKindChanged') end
+  if A.finite(radar.clearance) and A.finite(d.referenceClearance) then stats(b.measurements,'clearanceDelta',radar.clearance-d.referenceClearance) end
+ elseif stream=='navigation' then
+  if routeGen and d.generation~=routeGen then controller=F.new();lastControl=nil;inc(counts,'controllerResetGeneration') end
+  routeGen=d.generation;mission=d
+  if latest and type(d.target)=='table' and A.finite(d.heading) and (d.phase=='ALIGN' or d.phase=='DESCEND' or d.phase=='ARRIVED' or d.phase=='WAIT_CAPTAIN_DECISION') then
+   local s=current(latest)
+   local a=L.assess(s,d.target,d.heading,s.time);local b=bucket()
+   inc(counts,'arrivalReevaluated');inc(b.counts,'arrival:'..a.assessmentStatus)
+   if d.referenceAssessment and d.referenceAssessment~=a.assessmentStatus then inc(b.counts,'arrivalAssessmentChanged') end
+   stats(b.measurements,'approvedArrivalY',a.approvedArrivalY)
+  end
+ elseif stream=='control' then
+  local b=bucket()
+  -- Use exact recorded control pose, never a future sample. Missing input
+  -- resets the controller rather than pretending its integrators advanced.
+  if not latest or latest.time~=d.time or not validPose(latest) then
+   controller=F.new();lastControl=nil;inc(counts,'controlPoseMissing');return
+  end
+  if not radar or radar.time>latest.time or latest.time-radar.time>1 or not P.physics(current(latest)) then
+   controller=F.new();lastControl=nil;inc(counts,'controlRadarOrPhysicsMissing');return
+  end
+  if type(d.health)~='table' or (d.goal~=nil and type(d.goal)~='table') then
+   controller=F.new();lastControl=nil;inc(counts,'controlContextMissing');return
+  end
+  if lastControl and (latest.time<=lastControl or latest.time-lastControl>1) then controller=F.new();inc(counts,'controllerResetGap') end
+  lastControl=latest.time
+  local s=current(latest);local goal=d.goal
+  local out,diag=F.step(controller,s,goal,d.health)
+  inc(counts,'controlReplayed');inc(b.counts,'controlReplayed')
+  for _,motor in ipairs({'M1','M2','T1','S1','S2','S3','S4'}) do
+   local v=out[motor];assert(A.finite(v) and v%1==0 and math.abs(v)<=256,'Replay motor hard limit')
+   local old=d.requested and d.requested[motor]
+   stats(b.measurements,motor..':newRPM',v)
+   if A.finite(old) then stats(b.measurements,motor..':recordedRPM',old);stats(b.measurements,motor..':deltaRPM',v-old) end
+  end
+  for _,name in ipairs({'speedGoal','driveCap','appliedMain','desiredV','collective','radarSpeedLimit'}) do
+   stats(b.measurements,name..':new',diag[name])
+   local old=d.diagnostics and d.diagnostics[name]
+   if A.finite(old) then stats(b.measurements,name..':recorded',old) end
+  end
+  if diag.radarHold then inc(b.counts,'newRadarHold') end
+  if d.diagnostics and d.diagnostics.radarHold then inc(b.counts,'recordedRadarHold') end
+ end
+end
+-- Minimal JSON output for the fixed report schema. Strings are escaped,
+-- never inserted into executable code. Sort keys for deterministic reports.
+local function quote(s)
+ return '"'..s:gsub('[%z\1-\31\\"]',function(c)
+  if c=='"' then return '\\"' elseif c=='\\' then return '\\\\' end
+  return string.format('\\u%04x',c:byte())
+ end)..'"'
+end
+local function json(v)
+ local t=type(v)
+ if t=='string' then return quote(v) elseif t=='number' then assert(A.finite(v));return string.format('%.17g',v)
+ elseif t=='boolean' then return tostring(v) elseif t=='nil' then return 'null' end
+ local keys={};for k in pairs(v)do keys[#keys+1]=k end;table.sort(keys)
+ local parts={};for _,k in ipairs(keys)do parts[#parts+1]=quote(k)..':'..json(v[k]) end
+ return '{'..table.concat(parts,',')..'}'
+end
+while true do
+ local prefix=io.stdin:read(4);if not prefix then break end
+ assert(#prefix==4,'Truncated replay prefix')
+ local n=string.unpack('>I4',prefix);assert(n>0 and n<=8388608,'Replay frame too large')
+ local row=decode(read(n));assert(type(row)=='table' and type(row.stream)=='string' and type(row.data)=='table')
+ local ok,why=pcall(process,row)
+ if not ok then
+  inc(counts,'evaluationErrors')
+  if #errors<10 then errors[#errors+1]=row.stream..':'..tostring(row.sequence)..': '..tostring(why) end
+  controller=F.new();lastControl=nil
+  if row.stream=='radar' then radar=nil end
+ end
+end
+local errorExamples={};for i,v in ipairs(errors)do errorExamples[tostring(i)]=v end
+io.write(json({counts=counts,phases=phases,errorExamples=errorExamples})..'\n')

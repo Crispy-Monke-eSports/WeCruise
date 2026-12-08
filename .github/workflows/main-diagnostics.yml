@@ -36,6 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.3
       - run: python3 tools/packaging/sync_bus.py --check
       - run: python3 tools/packaging/sync_config.py --check
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
