@@ -100,7 +100,7 @@ function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
  return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical),bytes=a.bytes,
-  dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil}
+  dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
 local function readJSON(path)
  if not fs.exists(path) then return nil end
@@ -122,7 +122,7 @@ local function manifest(a)
  local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=wecruise_program_commit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
-  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error}
+  endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage}
  return m
 end
 local function saveManifest(a,dir)
@@ -140,23 +140,48 @@ local function promote()
  fs.move(staging,latest)
  if fs.exists(previous) then fs.delete(previous) end
 end
-local function freeSpace()
- local free=assert(fs.getFreeSpace,'Filesystem capacity API unavailable')(root)
- if free=='unlimited' then return math.huge end
- assert(type(free)=='number' and free>=0,'Invalid filesystem capacity');return free
+-- Record the exact values behind a capacity decision. The API reports the
+-- mounted computer filesystem, not the physical server disk. Do not guess its quota.
+local function freeSpace(a,path,stage,required)
+ local raw=assert(fs.getFreeSpace,'Filesystem capacity API unavailable')(path)
+ local st=a.storage or {reserveBytes=reserve};a.storage=st
+ local function optional(fn)
+  if type(fn)~='function' then return nil end
+  local ok,value=pcall(fn,path);if ok then return value end
+ end
+ local observed={path=path,stage=stage,freeBytes=raw,capacityBytes=optional(fs.getCapacity),drive=optional(fs.getDrive),requiredBytes=required,utc=utc()}
+ st.last=observed
+ if not st.initial then st.initial=observed end
+ local free=raw=='unlimited' and math.huge or raw
+ if type(free)~='number' or free<0 or free~=free then
+  st.failure=observed;error('Invalid filesystem capacity: '..tostring(raw))
+ end
+ a.freeSpace=free
+ if required and free<required then
+  st.failure=observed
+  return free,false
+ end
+ return free,true
+end
+local function requireSpace(a,path,stage,required)
+ local free,ok=freeSpace(a,path,stage,required)
+ if not ok then
+  error(('Recorder storage reserve reached: path=%s free=%s required=%s capacity=%s drive=%s'):format(path,tostring(a.storage.last.freeBytes),tostring(required),tostring(a.storage.last.capacityBytes),tostring(a.storage.last.drive)))
+ end
+ return free
 end
 local function setup(a)
  fs.makeDir(root)
- a.freeSpace=freeSpace()
+ a.freeSpace=freeSpace(a,root,'setup')
  -- A new accepted clearance is the only permission to replace a recording.
  -- If the previous flight filled the disk, release its space before staging
  -- metadata; never do this on same-flight recovery.
  if not a.resume and a.freeSpace<=reserve+C.recorderStartHeadroom then
   for _,dir in ipairs({staging,previous,latest}) do if fs.exists(dir) then fs.delete(dir) end end
-  a.freeSpace=freeSpace()
+  a.freeSpace=freeSpace(a,root,'after_reclaim')
   R.event('recorder.previous_reclaimed',{freeSpace=a.freeSpace<math.huge and a.freeSpace or nil})
  end
- assert(a.freeSpace>reserve,'Recorder storage reserve reached')
+ requireSpace(a,root,'setup_reserve',reserve+1)
  local m=manifestAt(latest);local staged=manifestAt(staging)
  if a.resume and staged and staged.flightId==a.flightId and (not m or m.flightId~=a.flightId) then promote();m=manifestAt(latest) end
  if m and m.flightId==a.flightId and fs.exists(previous) then fs.delete(previous) end
@@ -195,8 +220,7 @@ local function setup(a)
  a.ready=true
 end
 local function flush(a)
- a.freeSpace=freeSpace()
- assert(a.freeSpace>reserve,'Recorder storage reserve reached')
+ requireSpace(a,latest,'flush_reserve',reserve+1)
  local groups={}
  for i=1,batchSize do
   local n,c=a.normal.items[a.normal.first],a.critical.items[a.critical.first]
@@ -211,9 +235,10 @@ local function flush(a)
   local g=groups[name]
   if g then
    local data=table.concat(g,'\n')..'\n'
-   if #data+reserve>freeSpace() then
+   local enough,why=pcall(requireSpace,a,latest,'append:'..name,#data+reserve)
+   if not enough then
     for k,v in pairs(groups) do drop(a,k,#v) end
-    error('Recorder storage reserve reached')
+    error(why)
    end
    local ok,err=pcall(function()
     local h=assert(fs.open(latest..'/'..name..'.jsonl','a'))

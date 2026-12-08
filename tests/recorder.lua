@@ -40,7 +40,13 @@ R.begin('one',{x=1},{gain=2},{},true);R.tick()
 assert(#manifest().segments==2 and manifest().flightId=='one','same-flight continuation')
 now=14;R.begin('two',{x=5},{},{},false);R.tick()
 assert(manifest().flightId=='two' and not files[path..'pose.jsonl'],'new flight replaces latest')
+fs.getCapacity=function()return 2000000000 end
+fs.getDrive=function()return 'hdd' end
 space=0;R.record('pose',{x=5});R.tick();assert(R.status().status=='FAILED','capacity failure isolated')
+local storage=manifest().storage
+assert(storage.initial.freeBytes==100000000 and storage.failure.freeBytes==0 and storage.failure.capacityBytes==2000000000 and storage.failure.drive=='hdd')
+assert(storage.failure.requiredBytes>0 and storage.failure.stage=='flush_reserve' and storage.failure.path=='/data/flight_recorder/latest')
+assert(R.status().storage.failure.freeBytes==0,'storage failure observable over telemetry')
 -- A full previous recording must not prevent capture on the next accepted flight.
 space=0;reclaim=true;now=15
 R.begin('three',{x=5},{},{radars={down_0={0,0,0}},radarDirections={down={0,-1,0}},radarRayOffset=.51},false)
