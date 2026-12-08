@@ -22,7 +22,7 @@ local function headingTo(s,g,f)
  local dx,dz=g.x-s.x,g.z-s.z
  local d=A.norm(dx,dz)
  if d<10 then f.precision=true elseif d>18 then f.precision=false end
- return g.travel and not f.precision and d>0.1 and math.deg(math.atan2(dx,dz)) or g.heading
+ return g.travel and not g.avoidance and not f.precision and d>0.1 and math.deg(math.atan2(dx,dz)) or g.heading
 end
 local function trim(old,error,rate,output,capacity,k,dt)
  -- Retain learned bias at zero error. Integrate only toward available authority.
@@ -157,7 +157,7 @@ function F.step(f,s,g,health)
   m=clamp(C.forwardSign*(g.travel and 120 or 45)*forwardError,-cap,cap)
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
   -- Aim at full thrust only with measured braking room and alignment.
-  if g.travel and g.fullCruise and not f.precision and (not C.fixedRadarLayout or speedGoal>s.speed+2) and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
+  if g.travel and g.fullCruise and not g.avoidance and not f.precision and (not C.fixedRadarLayout or speedGoal>s.speed+2) and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
  end
  if C.fixedRadarLayout and g and g.brakeOnly then
   if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end

@@ -40,13 +40,13 @@ for i,name in ipairs(burnerNames) do local k=i;local zone=Z.lookup[name];gas[k]=
  isActive=function()return true end,hasBalloon=function()return not(badGas and k==1)end,getSignalStrength=function()return 15 end,
  getBalloonFilledVolume=function()return volume(zone)end,getBalloonTargetVolume=function()return volume(zone)end,getBalloonCapacity=function()return Z.zones[zone].capacity end,getBalloonLift=function()return volume(zone)*1.5 end} end
 local radarName='ship_radar_down_0';devices[radarName]={getContact=function()return contact end,getRange=function()return 256 end}
-local obstacle,missingRadar
+local obstacle,missingRadar;local obstacleKind='ship'
 if fixed then for suffix,p in pairs(require('domination_radar').layout) do
  local n='ship_radar_'..suffix;local offset=p[2];local group=suffix:match('^(%a+)_')
  devices[n]={getRange=function()return 256 end,getContact=function()
   assert(missingRadar~=n,'RADAR OFFLINE')
   if group=='down' then return {kind='terrain',distance=pose.position.y-80+offset-.01} end
-  if group=='fore' and obstacle then return {kind='ship',distance=obstacle} end
+  if group=='fore' and obstacle then return {kind=obstacleKind,distance=obstacle} end
  end}
 end end
 peripheral={getNames=function()local list={radarName};for i=1,connected do list[#list+1]=burnerNames[i] end;for _,id in pairs(C.motors)do list[#list+1]=C.motorPrefix..id end;for _,n in ipairs(bearingNames) do list[#list+1]=n end;return list end,
@@ -97,6 +97,10 @@ if fixed then
  obstacle=nil;run(15);check(targets.M1<0,'clear radar releases same authorized route')
  missingRadar='ship_radar_down_3';run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive() and status.destination.z==50000,'one missing radar holds without destroying route')
  missingRadar=nil;run(15);check(targets.M1<0,'restored radar releases hold')
+ obstacleKind='terrain';obstacle=110;run(1);check(status.avoidanceStage=='BRAKE' and status.destination.z==50000 and noDrive(),'terrain starts bounded detour with same route')
+ run(4);check(status.avoidanceStage=='TURN_OUT' and targets.M1~=targets.M2,'settled ship commands yaw before detour')
+ missingRadar='ship_radar_port_1';run(3);check(noDrive() and status.destination.z==50000,'missing side radar stops detour turn')
+ missingRadar=nil;check(command('cancel-detour','hold'),'captain can cancel detour');run(3);check(not status.avoidanceStage and not status.destination and noDrive(),'hold cancels detour and authorization')
  console('PASS: '..checks..' fixed-build Core integration assertions.');return
 end
 run(1);check(not status and targets.S1<0 and targets.S4<0,'gyro starts without modem');check(gas[1]==100,'standby gas untouched');check(noDrive(),'standby stops stale propulsion')

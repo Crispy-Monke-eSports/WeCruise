@@ -4,6 +4,8 @@ Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real Worl
 
 ## Nytt i v1.6.1
 
+Automatisk lokal hinderundvikning med begränsade, lågfarstbaserade delmål. Hinder framför skeppet medför tidig bromsning, sidval, sväng och försök till återgång mot originaldestinationen. Misslyckad undanmanöver spärras, rutten bevaras. Se SUBLEVEL_BUILD_ADAPTATION.md för detaljer och begränsningar.
+
 Fast statisk box 57 × 41 × 102 med separat preliminär propelleromslutning; dynamisk massa, masscentrum, tröghet, radar- och bromsgränser. Önskad krysshöjd Y185, lägre verifierad effektiv krysshöjd vid lyftbegränsning, sparad i blackbox. Inget nytt världsgränsskydd. Se byggdokumentationen och verifiera propelleromslutningen och flygprestandan i spelet innan expedition.
 
 Se [SUBLEVEL_BUILD_ADAPTATION.md](SUBLEVEL_BUILD_ADAPTATION.md) för de 19 fasta radarenheterna, sparade automatiska periferinamn, geometrikorrigering och begränsningar. Ingen manuell namngivning krävs. Äldre beskrivningar av enradarsystemet nedan avser v1.6.0. Provflygning krävs innan expedition.

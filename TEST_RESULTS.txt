@@ -30,3 +30,6 @@ v1.6.1 fixed layout: local texlua runs passed 13,433 legacy assertions, 49 hardw
 
 
 Merge-preparation update: local texlua runs passed all 13,476 assertions (13,433 legacy, 16 fixed-radar, 19 expedition geometry/performance, 8 fixed-layout Core integration) and 49 hardware-map checks. Commands: all previous test scripts including integration.lua yield, plus tests/fixed_radar.lua, tests/expedition.lua and tests/integration.lua fixed. Fixed Core integration verifies mass and radar data, departure, obstruction hold, sensor loss and route continuation. The tests use mock physics and peripherals, not Minecraft. Propeller radii are provisional and must be verified before flight.
+
+
+Local obstacle avoidance update: 13,511 assertions passed (13,476 prior + 30 obstacle avoidance + 5 additional fixed-layout Core integration checks), plus 49 hardware-map checks. All Lua files passed loadfile syntax validation. tests/avoidance.lua uses geometric mock raycasts and scripted pose changes; tests/integration.lua fixed verifies actual Core output, detour initiation, yaw command, sensor-loss stop and captain cancellation. No physical Minecraft test.

@@ -104,7 +104,7 @@ function R.protect(s,g)
  local function brake(v,a,delay)return v*delay+v*v/(2*a) end
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading
- if g.travel and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
+ if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
  local _,_,radius=R.envelope(s);radius=radius or 80
  local drift=fresh and A.norm(s.x-r.x,s.z-r.z) or 0
@@ -117,10 +117,10 @@ function R.protect(s,g)
  local hullLow=R.lowest(s)
  local low=d and hullLow and r.lowest and d+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy)-angular
  if u then u=u-math.max(0,s.y-r.y)-math.max(0,vy)*.5-angular end
- if f then local a=P.brake(s);safe.speedLimit=math.min(C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-10))-a*C.brakeDelay)) end
+ if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
  local rotating=turn and (not p or not t or not f or math.min(p,t,f)<radius+5)
  local lateral=math.cos(math.rad(s.heading))*(s.vxWorld or 0)-math.sin(math.rad(s.heading))*(s.vzWorld or 0)
- local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not r.ready or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay) or f<limit or low<C.minTravelClearance or rotating
+ local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not r.ready or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay) or f<limit or low<(g.avoidance and C.takeoffClearance or C.minTravelClearance) or rotating or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   if g.travel or g.alignTurn then safe.y=s.y;safe.descentLimit=0 end

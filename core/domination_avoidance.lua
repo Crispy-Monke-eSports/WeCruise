@@ -1,0 +1,127 @@
+-- Bounded local detours using only Domination's existing fixed radar groups.
+-- No claimed free volume, no reverse search, no change to the authorized destination.
+local A=require('domination_math');local C=require('domination_config')
+local P=require('domination_performance');local R=require('domination_radar')
+local D={}
+local function distance(s,p)return A.norm(p.x-s.x,p.z-s.z) end
+local function course(s,p)return math.deg(math.atan2(p.x-s.x,p.z-s.z)) end
+local function stopped(s)return s.speed<=.2 and math.abs(s.vyWorld)<=.25 and math.abs(s.yawRate)<=.25 and s.tilt<2 end
+local function hold(s,a)
+ return {x=s.x,z=s.z,y=math.max(s.y,a and a.y or s.y),heading=s.heading,brakeOnly=true,rotationBlocked=true,climbLimit=.35,descentLimit=0,vlimit=.35,avoidance=true}
+end
+local function snapshot(s)
+ local r=s.radar
+ if not r or not r.ready or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 or not P.physics(s) or s.brakeUnavailable then return end
+ local _,_,radius=R.envelope(s);if not radius or not A.finite(r.x) or not A.finite(r.z) then return end
+ local drift=A.norm(s.x-r.x,s.z-r.z)+s.speed*.5
+ if r.q and s.q then local x,y,z=A.rotation(A.mul(s.q,A.conj(r.q)));drift=drift+math.rad(A.norm(x,y,z)+.5*(s.rate or math.abs(s.yawRate)))*radius end
+ local gaps={radius=radius,terrain=false,ship=false}
+ for _,n in ipairs({'down','fore','port','starboard','up'}) do
+  local g=r.groups and r.groups[n]
+  if not g or not g.ready or not A.finite(g.distance) then return end
+  gaps[n]=g.distance-drift
+ end
+ for n,h in pairs(r.hits or {}) do
+  if n:match('^fore_') and h.kind=='terrain' then gaps.terrain=true end
+  if h.kind=='ship' and n:match('^(%a+)_')~='down' and A.finite(h.x) and A.finite(h.z) and A.norm(h.x-s.x,h.z-s.z)<radius+160 then gaps.ship=true end
+ end
+ return gaps
+end
+local function warning(s,r)
+ local v=s.speed
+ return r.terrain and r.fore<=r.radius+25+v*C.brakeDelay+v*v/(2*P.brake(s))
+end
+local function state(a,name,s)
+ a.stage=name;a.since=s.time;a.stable=nil
+end
+local function fail(m,s,a,reason)
+ m.avoid=nil;m.avoidBlocked=true;m.avoidReason=reason
+ return hold(s,a)
+end
+local function attempt(m,s,a)
+ if (m.avoidAttempts or 0)>=C.avoidMaxAttempts then return false end
+ m.avoidAttempts=(m.avoidAttempts or 0)+1
+ state(a,'BRAKE',s);a.waypoint=nil;return true
+end
+local function turnGoal(s,a)
+ local g=hold(s,a);g.heading=a.heading;g.rotationBlocked=false;g.alignTurn=true;return g
+end
+local function legGoal(s,a)
+ local g=hold(s,a);g.x,g.z,g.heading=a.waypoint.x,a.waypoint.z,a.heading
+ g.rotationBlocked=false;g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.speedLimit=C.avoidSpeed
+ return g
+end
+local function waypoint(s,h,len)
+ local a=math.rad(h);return {x=s.x+math.sin(a)*len,z=s.z+math.cos(a)*len}
+end
+local function dwell(a,s,ok)
+ if not ok then a.stable=nil;return false end
+ a.stable=a.stable or s.time;return s.time-a.stable>=C.avoidSettle
+end
+function D.reset(m,all)
+ m.avoid=nil
+ if all then m.avoidAttempts=nil;m.avoidBlocked=nil;m.avoidReason=nil end
+end
+function D.step(m,s,normal)
+ if not C.fixedRadarLayout or not C.avoidEnabled or not m.dest then return end
+ if m.avoidBlocked then return hold(s) end
+ if m.phase~='CRUISE' and m.phase~='ALT_HOLD' and m.phase~='REALIGN' then D.reset(m);return end
+ local a=m.avoid;local r=snapshot(s)
+ if not a then
+  if not normal or not normal.travel or not r or r.ship or not warning(s,r) or m.liftHold then return end
+  a={x=s.x,z=s.z,y=s.y,start=s.time,initialDistance=distance(s,m.dest)};m.avoid=a
+  if not attempt(m,s,a) then return fail(m,s,a,'Detour attempt budget exhausted') end
+  m.phase='CRUISE';m.arrivalAligned=false;m.dwell=nil
+ end
+ if s.time-a.start>C.avoidTimeout or distance(s,a)>C.avoidMaxDistance then return fail(m,s,a,'Detour time/distance limit') end
+ if not r or r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then a.stable=nil;return hold(s,a) end
+ if a.stage=='BRAKE' then
+  if dwell(a,s,stopped(s)) then
+   -- If the original obstruction went away before any turn, return to mission logic.
+   if not a.side and not r.terrain then D.reset(m,true);return end
+   local margin=r.radius+10
+   if not a.side then a.side=r.port>=r.starboard and 1 or -1 end
+   if math.min(r.fore,r.port,r.starboard)<margin then return fail(m,s,a,'Insufficient measured turning clearance') end
+   local sidegap=a.side==1 and r.port or r.starboard
+   if sidegap<margin+15 then return fail(m,s,a,'No usable lateral passage') end
+   a.heading=course(s,m.dest)+a.side*90
+   state(a,'TURN_OUT',s)
+  end
+  return hold(s,a)
+ elseif a.stage=='TURN_OUT' or a.stage=='TURN_BACK' then
+  if s.time-a.since>C.avoidTurnTimeout then return fail(m,s,a,'Turn could not be completed safely') end
+  local g=turnGoal(s,a)
+  local checked=R.protect(s,g)
+  if checked.radarHold then a.stable=nil;return hold(s,a) end
+  if dwell(a,s,stopped(s) and math.abs(A.angle(a.heading,s.heading))<=2) then
+   local len=a.stage=='TURN_OUT' and C.avoidLeg or math.min(C.avoidLeg,distance(s,m.dest))
+   if a.stage=='TURN_BACK' and len<=3 then D.reset(m,true);return end
+   a.waypoint=waypoint(s,a.heading,len)
+   state(a,a.stage=='TURN_OUT' and 'BYPASS' or 'REJOIN',s)
+   return hold(s,a)
+  end
+  return g
+ elseif a.stage=='BYPASS' or a.stage=='REJOIN' then
+  -- Do not turn while coasting; stop and settle first, even near a waypoint.
+  local h=math.rad(a.heading);local along=(a.waypoint.x-s.x)*math.sin(h)+(a.waypoint.z-s.z)*math.cos(h)
+  if warning(s,r) or along<=3 then
+   a.nextStage=a.stage=='BYPASS' and 'TURN_BACK' or (warning(s,r) and 'BRAKE' or 'FINISH')
+   state(a,'SETTLE',s);return hold(s,a)
+  end
+  local g=legGoal(s,a)
+  if R.protect(s,g).radarHold then a.stable=nil;return hold(s,a) end
+  return g
+ elseif a.stage=='SETTLE' then
+  if dwell(a,s,stopped(s)) then
+   if a.nextStage=='TURN_BACK' then a.heading=course(s,m.dest);state(a,'TURN_BACK',s)
+   elseif a.nextStage=='FINISH' and (distance(s,m.dest)<=5 or a.initialDistance-distance(s,m.dest)>=C.avoidProgress) then
+    D.reset(m,true);return
+   else
+    if not attempt(m,s,a) then return fail(m,s,a,'Detour attempt budget exhausted') end
+   end
+  end
+  return hold(s,a)
+ end
+ return fail(m,s,a,'Invalid avoidance state')
+end
+return D

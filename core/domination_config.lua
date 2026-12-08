@@ -52,6 +52,9 @@ return {
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  -- Exact automatic names and offsets in domination_radar.lua; no aft sensor in save.
  fixedRadarLayout=true,
+ -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
+ avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,
+ avoidMaxAttempts=4,avoidTimeout=1200,avoidTurnTimeout=240,avoidMaxDistance=600,
  -- Survey reference and conservative provisional sweep envelope; verify in-game.
  referenceMass=13323.75,referenceYawInertia=7409856.573736254,physicsMaxAge=4,
  liftReserveCollective=52,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,

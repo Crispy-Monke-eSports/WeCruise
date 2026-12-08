@@ -96,7 +96,7 @@ end
 -- Recovery is an overlay: preserve route, flight ID and announcement history until a real fault.
 local function resetDwell()
  mission.departSettled=nil;mission.alignSince=nil;mission.arrivalAlignSince=nil
- mission.plateauSince=nil;mission.reserveSince=nil;mission.reserveReady=nil
+ mission.plateauSince=nil;mission.reserveSince=nil;mission.reserveReady=nil;mission.avoid=nil
  mission.arrivalAligned=false;mission.dwell=nil;mission.holdY=nil
 end
 local function sensorBad(reason,now)
@@ -341,7 +341,7 @@ local function status()
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
- st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or E.diag and E.diag.radarHold and 'RADAR_HOLD' or st.safetyStatus
+ st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.faultReason=faultReason
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil

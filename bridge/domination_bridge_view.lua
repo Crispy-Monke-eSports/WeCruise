@@ -77,7 +77,7 @@ function V.draw(t,m)
   }
   if page==3 then
    -- Keep the actual diagnostic verbatim, not merely a translated phase name.
-   local details=diagnostic or (s.safetyStatus and ('RADARHÅLL | '..tostring(s.performance or ''))) or (s.performance and s.performance~='NORMAL' and s.performance) or s.issue or (m.fresh and 'Inget aktivt systemfel.' or 'Ingen aktuell telemetri.')
+   local details=diagnostic or (s.safetyStatus and (s.safetyStatus..' | '..tostring(s.message or '')..(s.avoidanceAttempt and (' | Försök '..s.avoidanceAttempt) or ''))) or (s.performance and s.performance~='NORMAL' and s.performance) or s.issue or (m.fresh and 'Inget aktivt systemfel.' or 'Ingen aktuell telemetri.')
    local rest=native(details);local width=w-4
    while #rest>0 and y<by do
     local line=rest:sub(1,width);local at=#rest>width and line:match('^.*() ') or nil
