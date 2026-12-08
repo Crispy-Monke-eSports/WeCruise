@@ -8,6 +8,10 @@ return {
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
+ -- Short forward/lateral maneuvers at observed safe height, not full cruise.
+ localManeuverDistance=8,localManeuverCone=45,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=24,
+ -- Let the fast vertical actuator settle; gas only offloads measured collective.
+ gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,

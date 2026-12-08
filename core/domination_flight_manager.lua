@@ -96,7 +96,7 @@ end
 local function resetDwell(m)
  m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
  m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.avoid=nil
- m.arrivalAligned=false;m.dwell=nil;m.holdY=nil
+ m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
 end
 function F:beginRecovery()
  self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)

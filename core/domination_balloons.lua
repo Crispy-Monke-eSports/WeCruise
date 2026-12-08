@@ -127,6 +127,15 @@ function Z.plan(state,s,g,diag,previous,dt)
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
+ local fineSettling=C.fixedRadarLayout and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY))
+  and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
+  and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
+  and math.abs(g.y-s.y)<=C.gasFineAltitudeBand and math.abs(s.vyWorld)<=C.gasFineSpeedBand
+ if fineSettling then
+  -- The fast lift motors control velocity. Avoid pumping hundreds of
+  -- cubic meters per second in response to every small settling oscillation.
+  step=A.clamp(C.gasFineCollectiveGain*(diag.collective-C.liftNeutral),-C.gasFineRate,C.gasFineRate)
+ end
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (not C.fixedRadarLayout or error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
@@ -203,6 +212,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

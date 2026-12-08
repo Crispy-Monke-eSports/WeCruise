@@ -52,7 +52,15 @@ function K.protect(s,g)
  local hullLow=G.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
- local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<radius+5)
+ local turnMargin=radius+5
+ local turnAngle=math.abs(A.angle(heading,s.heading))
+ if g.localManeuver and not g.travel and not g.avoidance and speed<=C.localManeuverSpeed and turnAngle<=C.localManeuverHeading and yaw<=C.alignRate+1 then
+  -- An angular arc cannot sweep farther than radius times angle (radians).
+  -- Include reaction and conservative yaw stopping distance.
+  local swept=turnAngle+yaw+yaw*yaw/(2*math.max(.1,C.alignAccel*P.factor(s)))
+  turnMargin=math.min(turnMargin,5+radius*math.rad(swept))
+ end
+ local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<turnMargin)
  local h=math.rad(s.heading);local vx,vz=s.vxWorld or 0,s.vzWorld or 0
  local lateral=math.cos(h)*vx-math.sin(h)*vz
  local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))

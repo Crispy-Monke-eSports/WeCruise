@@ -136,4 +136,19 @@ missing.ship_radar_down_2=true;updateRadar(100,2)
 goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
 check(localLanding.phase=='ALIGN' and not localLanding.arrivalDecisionId and goal.descentLimit==0,'missing beam holds without captain dialog')
 missing.ship_radar_down_2=nil
+-- Replay the geometry of the recorded 3.67-block relocation with the
+-- initial 6.29-block hull gap and a small final-heading correction.
+s.x=0;s.z=0;s.heading=0;s.speed=0;s.yawRate=0;s.vyWorld=0
+updateRadar(95.17,6.29)
+local short=M.new();check(M.plan(short,{x=-1.35,z=3.41,heading=351.15,clearance=1},s,'short'),'short plan')
+check(M.clearance(short,'short',s) and short.localManeuver and short.departY<97,'local departure does not climb to 185')
+for j=1,10 do
+ updateRadar(short.departY,7);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
+end
+check(short.phase=='ALT_HOLD' and goal.localManeuver and not goal.fullCruise and not goal.travel and goal.speedLimit<=.35,'short maneuver maintains a local forward/lateral setpoint')
+local fixedY=short.departY
+s.x=-1.35;s.z=3.41;updateRadar(fixedY,7);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
+check(short.phase=='ALIGN' and goal.y>=fixedY-.001,'short maneuver enters final alignment without extra cruise climb')
+s.y=fixedY+.5;updateRadar(s.y,7.5);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
+check(goal.alignmentHold and goal.y< s.y and goal.descentLimit<=C.descentNear,'alignment damps altitude overshoot above known maneuver clearance')
 print('PASS: '..count..' fixed-build radar assertions.')

@@ -49,8 +49,10 @@ function V.limits(s,y,arrival)
  local gap=s.y-y
  climb=math.min(climb,math.sqrt(2*C.climbBrake*P.factor(s)*math.max(0,-gap)))
  if arrival then
-  -- Preserve the final approach envelope; brake earlier at higher speeds.
-  sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,math.sqrt(2*C.descentBrake*P.factor(s)*math.max(0,gap-C.descentCushion))))
+  -- Include the same reaction delay used by the sea-floor guard.
+  local a=C.descentBrake*P.factor(s);local delay=C.seaBrakeDelay
+  local braking=math.sqrt((a*delay)^2+2*a*math.max(0,gap-C.descentCushion))-a*delay
+  sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,braking))
  else sink=math.min(sink,math.sqrt(2*C.descentBrake*P.factor(s)*math.max(0,gap))) end
  if not agl then sink=math.min(sink,C.descentNear) end
  if s.tilt>2 or math.abs(s.pitchRate or 0)>1 or math.abs(s.rollRate or 0)>1 then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
