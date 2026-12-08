@@ -67,12 +67,12 @@ function R.sample(s)
  local low=R.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true
  for g in pairs(dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
- local readings,jobs={},{}
+ local readings,jobs={},{};out.raw={}
  for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local d,k=read(name);readings[name]={d,k} end end
  if parallel and parallel.waitForAll then parallel.waitForAll(table.unpack(jobs)) else for _,job in ipairs(jobs) do job() end end
  for n,p in pairs(R.layout) do
   local g=group(n);local v=dirs[g];local a=out.groups[g];a.count=a.count+1
-  local d,k=table.unpack(readings[n])
+  local d,k=table.unpack(readings[n]);out.raw[n]={distance=d,kind=k or 'UNAVAILABLE'}
   if d then
    a.online=a.online+1
    local x,y,z=p[1]+.5+v[1]*.51,p[2]+.5+v[2]*.51,p[3]+.5+v[3]*.51

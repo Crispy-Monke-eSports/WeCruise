@@ -194,3 +194,7 @@ Spara återställningsfilen separat; om återställning behövs ska de 38
 icke-märkta signalerna vara avstängda före `domination_ship_survey restore`.
 Kör preflight medan skeppet fortfarande är säkrat. Börja med låg fart
 och verifiera att marken och flygkorridoren är fria.
+
+## Flight data recorder
+
+Se [FLIGHT_RECORDER.md](FLIGHT_RECORDER.md) för den nya färdregistreringen i `/data/flight_recorder/`. Den befintliga återstartskontrollpunkten är separat.
