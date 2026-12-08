@@ -155,7 +155,7 @@ boot("disk",B,A)
 boot("timeout",B,A)
 check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
 boot("ok",B,B)
-check(not m.fs.exists(m.root.."/"..A) and m.fs.exists(m.root.."/"..B.."/.ready"),"A removed only after B confirmed")
+check(m.fs.exists(m.root.."/"..A.."/.ready") and m.fs.exists(m.root.."/"..B.."/.ready"),"A retained as confirmed reserve after B confirmed")
 boot("offline",C,B)
 local ok=m.boot("crash",C);check(not ok and m.rebooted,"candidate crash requests a reboot into previous version")
 check(m.fs.exists(m.root.."/"..B.."/.ready") and m.fs.exists(m.root.."/"..C.."/.trying"),"crash preserves previous")
@@ -179,7 +179,7 @@ end
 sync.files[sync.root.."/.requested"]=B
 ok,why=sync.boot("offline",C);check(ok,tostring(why))
 check(#sync.requests==0 and sync.launches[1][1]==B,"staged Core commit starts without main lookup")
-check(sync.fs.exists(dir.."/.ready") and not sync.fs.exists(sync.root.."/"..A),"confirmed Core target promoted")
+check(sync.fs.exists(dir.."/.ready") and sync.fs.exists(sync.root.."/"..A.."/.ready"),"confirmed Core target promoted; reserve retained")
 check(not sync.fs.exists(sync.root.."/.requested"),"request consumed once")
 -- Exercise the running client, not just the staged request reader.
 local live=machine("audio")

@@ -23,7 +23,7 @@ class TestLuaReplay(unittest.TestCase):
                         "written": {s: 1 for s in streams}}
             (root / "manifest.json").write_text(json.dumps(manifest))
             pose = dict(time=1, poseRevision=1, x=0, y=120, z=0, heading=0,
-                        tilt=0, pitchRate=0, rollRate=0, yawRate=0, speed=0, rate=0,
+                        tilt=0, pitch=0, roll=0, pitchRate=0, rollRate=0, yawRate=0, speed=0, rate=0,
                         vxWorld=0, vyWorld=0, vzWorld=0, dt=.1, pressure=1,
                         q=dict(w=1,x=0,y=0,z=0), pivot=[20481039.5,119,20485128.5],
                         unitScale=True, poseValid=True)

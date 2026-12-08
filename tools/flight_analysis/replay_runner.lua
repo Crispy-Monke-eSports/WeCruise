@@ -67,7 +67,7 @@ local function current(p)
 end
 local function validPose(p)
  if type(p)~='table' or p.poseValid==false or not G.validPose(p) then return false end
- for _,k in ipairs({'time','x','y','z','heading','tilt','pitchRate','rollRate','yawRate','speed','vxWorld','vyWorld','vzWorld','dt'}) do if not A.finite(p[k]) then return false end end
+ for _,k in ipairs({'time','x','y','z','heading','tilt','pitch','roll','rate','pitchRate','rollRate','yawRate','speed','vxWorld','vyWorld','vzWorld','dt'}) do if not A.finite(p[k]) then return false end end
  return p.dt>0 and p.dt<=1
 end
 local function process(row)
@@ -92,6 +92,7 @@ local function process(row)
   if A.finite(radar.clearance) and A.finite(d.referenceClearance) then stats(b.measurements,'clearanceDelta',radar.clearance-d.referenceClearance) end
  elseif stream=='navigation' then
   if routeGen and d.generation~=routeGen then controller=F.new();lastControl=nil;inc(counts,'controllerResetGeneration') end
+  if radar and radar.generation~=d.generation then radar=nil end
   routeGen=d.generation;mission=d
   if latest and type(d.target)=='table' and A.finite(d.heading) and (d.phase=='ALIGN' or d.phase=='DESCEND' or d.phase=='ARRIVED' or d.phase=='WAIT_CAPTAIN_DECISION') then
    local s=current(latest)

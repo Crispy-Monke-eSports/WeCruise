@@ -119,3 +119,7 @@ Search hardening: candidate and selected goals retain the same radius/time autho
 ### Offline recorder tools
 
 Direct ZIP reader, strict finite JSON rows, per-stream lossless CSV views with completeness metadata, chronological input/reference replay preparation and session-aware phase metrics are implemented. Core's JSONL writer remains unchanged. Executable Lua replay currently covers selected recorded fixtures; full chronological Lua integration and physical simulation are not claimed. Source errors/gaps remain observable and no missing measurements are invented.
+
+### Executable replay and role package diagnostics
+
+Desktop open-loop replay executes the actual Lua radar projection, arrival assessment and motor controller against recorded data with exact pose matching and session resets. Recorded goals are retained; this does not reconstruct the entire mission or predict a changed physical trajectory. New role-package validation checks flat package dependency closure, size and syntax in CI. Boot retains one previously confirmed installation per role and keeps permanent data separate. Automatic rollback after confirmation and checkpoint-aware manual Core rollback are not implemented. Existing bootloader must be refreshed manually to gain the retention policy.

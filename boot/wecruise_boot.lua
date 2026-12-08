@@ -47,11 +47,11 @@ local function manifest(dir,expected)
  return true
 end
 -- Ready markers are generation-numbered and never removed before promotion.
-local function confirmed()
+local function confirmed(exclude)
  local best,gen=nil,0
  if not fs.isDir(root) then return best,gen end
  for _,n in ipairs(fs.list(root)) do
-  if hash(n) then
+  if hash(n) and n~=exclude then
    local p=join(root,n)
    local ok,g=pcall(function()
     if not fs.exists(join(p,".ready")) or not manifest(p) then return end
@@ -212,19 +212,22 @@ end
 -- release's domination_* modules via its default search path.
 local function dataFS()
  local proxy=setmetatable({}, {__index=fs})
- for _,k in ipairs({"exists","isDir","getSize","open","delete","makeDir","list","isReadOnly","getFreeSpace","attributes"}) do
+ for _,k in ipairs({"exists","isDir","getSize","open","delete","makeDir","list","isReadOnly","getFreeSpace","getCapacity","getDrive","attributes"}) do
   local fn=fs[k];if fn then proxy[k]=function(p,...)return fn(permanent(p),...) end end
  end
  for _,k in ipairs({"move","copy"}) do local fn=fs[k];proxy[k]=function(a,b)return fn(permanent(a),permanent(b)) end end
  return proxy
 end
 local function cleanup(commit,promoted)
+ -- One confirmed reserve is intentionally retained. It is not selected
+ -- over a newer ready marker unless explicitly requested by the operator.
+ local reserve=confirmed(commit)
  for _,n in ipairs(fs.list(root)) do
   local managed=hash(n) or hash(n:match("^%.partial%-(.+)$")) or hash(n:match("^%.invalid%-(.+)$"))
   local p=join(root,n)
   -- A fallback boot must not erase the failed candidate's retry latch.
   local rejected=hash(n) and fs.exists(join(p,".trying")) and not fs.exists(join(p,".ready"))
-  if managed and n~=commit and fs.isDir(p) and (promoted or not rejected) then log("Removing old installation "..n);fs.delete(p) end
+  if managed and n~=commit and n~=reserve and fs.isDir(p) and (promoted or not rejected) then log("Removing old installation "..n);fs.delete(p) end
  end
  -- Delete only known legacy program files for this role, not arbitrary Lua.
  for _,n in ipairs(required) do local p="/"..n..".lua";if fs.exists(p) and not fs.isDir(p) then fs.delete(p) end end
@@ -350,7 +353,8 @@ else
  else selected,reason=boundedPrepare(nil,previous) end
 end
 if not selected then log("Update unavailable: "..tostring(reason).."; retaining "..(previous or "initial local installation")) end
-local chosen=selected or previous;local candidate=chosen and chosen~=previous
+local chosen=selected or previous
+local candidate=chosen and chosen~=previous and not fs.exists(join(join(root,chosen),".ready"))
 local ok,chunk,ready=pcall(build,chosen)
 if ok and candidate then
  local marked,e=pcall(write,join(join(root,chosen),".trying"),chosen.."\n")
