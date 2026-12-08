@@ -1,0 +1,97 @@
+-- Pure radar environment projection and observed-clearance model.
+-- Inputs are detached driver rows and the associated pose; no peripheral I/O.
+local A=require('domination_math');local C=require('domination_config')
+local G=require('domination_geometry');local State=require('domination_state');local E={}
+-- Unit test fixtures may explicitly select the old single-ray model.
+function E.legacy(s,row)
+ local d,k=row and row.raw,row and row.kind;if not d then return {ready=false,kind='NO DOWN RADAR'} end
+ if k=='NO RETURN' then return {ready=true,kind=k,range=d} end
+ if k~='terrain' then return {ready=false,kind=k} end
+ local h=(d+.01)*math.cos(math.rad(s.tilt));return {ready=true,kind=k,clearance=h,measured=h,surfaceRefY=s.y-h,range=256}
+end
+function E.project(s,readings)
+ if not C.fixedRadarLayout then return E.legacy(s,readings.down_0) end
+ local out={ready=false,kind='RADAR GEOMETRY INVALID',groups={},obstacles={},hits={},time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
+ local low=G.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
+ local surface,lower,landable=nil,math.huge,true
+ for g in pairs(G.dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
+ out.readings={}
+ for n,p in pairs(G.layout) do
+  local g=G.group(n);local v=G.dirs[g];local a=out.groups[g];a.count=a.count+1
+  local row=State.copy(readings[n] or {kind='UNKNOWN',error='Missing observation'})
+  row.mount=p;row.direction=v;out.readings[n]=row
+  local d,k=row.raw,row.kind
+  if d then
+   a.online=a.online+1
+   local x,y,z=p[1]+.5+v[1]*.51,p[2]+.5+v[2]*.51,p[3]+.5+v[3]*.51
+   local _,oy=G.offset(s,x,y,z);local _,dy=A.rot(s.q,v[1],v[2],v[3])
+   row.ray=G.ray(s,n)
+   local gap
+   if g=='down' then
+    gap=low-oy-dy*d
+    out.downReadings=out.downReadings or {};out.downReadings[n]={kind=k,raw=d,clearance=gap}
+    if n=='down_0' and k=='terrain' then out.down0Distance=d+.01 end
+    if gap<lower then lower=gap;out.limitingRadar=n end
+    if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
+   else
+    local extent=g=='fore' and G.bounds[2][3]-z or g=='aft' and z-G.bounds[1][3] or g=='port' and G.bounds[2][1]-x or g=='starboard' and x-G.bounds[1][1] or G.bounds[2][2]-y
+    gap=d-math.max(0,extent)
+   end
+   if k~='NO RETURN' then local wx,wy,wz=G.worldPoint(s,x+v[1]*d,y+v[2]*d,z+v[3]*d);out.hits[n]={kind=k,x=wx,y=wy,z=wz} end
+   out.readings[n].clearance=gap;out.readings[n].hit=out.hits[n]
+   a.distance=math.min(a.distance,gap)
+  end
+ end
+ for g,a in pairs(out.groups) do a.ready=a.online==a.count;a.distance=a.distance<math.huge and a.distance or nil;if g~='down' then out.obstacles[g]=a end end
+ local down=out.groups.down;out.ready=down.ready and landable;out.range=lower<math.huge and math.max(0,lower) or nil
+ if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
+ return out
+end
+-- Shared snapshot correction for the planner and fast actuator guard.
+-- A partial scan may still provide independent vertical protection, but never
+-- authorizes translation or yaw. Local scan time is not a source timestamp.
+function E.clearances(s)
+ local r=s.radar
+ local hullLow,_,radius=G.envelope(s)
+ if not hullLow or s.tilt>8 or not r or not r.q or not A.finite(r.time) or s.time<r.time or s.time-r.time>1
+  or not A.finite(r.x) or not A.finite(r.y) or not A.finite(r.z) then return {} end
+ local speed,vy,yaw=s.speed or 0,s.vyWorld or 0,math.abs(s.yawRate or 0)
+ local ax,ay,az=A.rotation(A.mul(s.q,A.conj(r.q)))
+ local angular=math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
+ local uncertainty=A.norm(s.x-r.x,s.z-r.z)+speed*.5+angular
+ local function available(n)
+  local a=r.groups and r.groups[n]
+  if a and a.ready and A.finite(a.distance) then return a.distance-uncertainty end
+ end
+ local down,up=available('down'),available('up')
+ return {radius=radius,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
+  down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
+  up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
+  ready=r.ready}
+end
+-- The central radar and the swept hull minimum describe different locations.
+-- Keep the conservative hull clearance for protection; never silently use it
+-- as evidence that the central underside is at the requested landing height.
+function E.centerClearance(s)
+ local r=s.radar
+ local hit=r and r.hits and r.hits.down_0
+ if not r or not r.ready or r.kind~='terrain' or not hit or hit.kind~='terrain' or not A.finite(hit.y)
+  or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return nil end
+ local _,y=G.centerReference(s)
+ if A.finite(y) then return y-hit.y end
+end
+function E.arrivalEvidence(s,requested,tolerance,seaLimited)
+ local gaps=E.clearances(s)
+ if not gaps.ready then return false,'RADAR' end
+ for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do
+  if not A.finite(gaps[n]) then return false,'RADAR_'..n:upper() end
+ end
+ local center=E.centerClearance(s)
+ if not A.finite(center) then return false,'CENTER_RADAR' end
+ if seaLimited then return center>=requested-tolerance,'CENTER_HEIGHT' end
+ if math.abs(center-requested)>tolerance then
+  return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'
+ end
+ return true
+end
+return E

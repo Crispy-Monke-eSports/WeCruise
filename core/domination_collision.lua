@@ -1,0 +1,95 @@
+-- Collision policy over the latest observed environment and braking envelope.
+local A=require('domination_math');local C=require('domination_config')
+local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
+local K={}
+-- A low-clearance exception only for bounded final-position corrections.
+-- The full directional radar and braking checks below remain mandatory.
+function K.arrivalPrecision(s,g,gaps)
+ if not g.arrivalPrecision or g.travel or g.alignTurn or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.brakeOnly then return false end
+ if not A.finite(g.arrivalX) or not A.finite(g.arrivalZ) or not A.finite(g.arrivalHeading) then return false end
+ local r=s.radar
+ return r and r.kind=='terrain' and gaps.ready and gaps.down and gaps.down>=C.arrivalPrecisionGap
+  and A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)<=C.arrivalPrecisionDistance
+  and math.abs(A.angle(g.arrivalHeading,s.heading))<=C.arrivalPrecisionHeading
+  and s.speed<=C.arrivalAlignSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical
+  and s.tilt<=C.arrivalTilt and math.abs(s.yawRate)<=C.arrivalYawRate
+end
+-- A reverse request is not actuator permission. Recheck the latest scan and
+-- pose on every fast-loop tick. A single rear beam is not a swept-volume scan.
+function K.reverseAllowed(s,g,gaps)
+ if not C.fixedRadarLayout or not g.reverseCorrection or g.travel or g.alignTurn or g.brakeOnly
+  or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.arrivalAligned
+  or not A.finite(g.reverseCruiseY) or not A.finite(g.x) or not A.finite(g.z)
+  or not A.finite(g.heading) or not A.finite(s.pressure) or s.pressure<C.pressureMin
+  or not P.physics(s) or s.brakeUnavailable then return false end
+ local distance=A.norm(g.x-s.x,g.z-s.z)
+ local h=math.rad(s.heading);local along=(g.x-s.x)*math.sin(h)+(g.z-s.z)*math.cos(h)
+ if distance<=.35 or distance>C.reverseCorrectionDistance or along>=-distance*math.cos(math.rad(C.reverseCorrectionCone))
+  or math.abs(s.y-g.reverseCruiseY)>C.reverseCorrectionAltitude
+  or math.abs(A.angle(g.heading,s.heading))>3 or math.abs(s.vyWorld)>.25 or s.tilt>=2
+  or math.abs(s.yawRate)>.25 or s.speed>C.reverseCorrectionSpeed+.10 then return false end
+ if not gaps.ready or not gaps.radius or not gaps.down or gaps.down<C.reverseCorrectionClearance or not gaps.up or gaps.up<6 then return false end
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  if not A.finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false end
+ end
+ local rear=math.max(0,-((s.vxWorld or 0)*math.sin(h)+(s.vzWorld or 0)*math.cos(h)))
+ local stop=rear*C.brakeDelay+rear*rear/(2*P.brake(s))
+ return gaps.aft>=gaps.radius+10+distance+stop
+end
+-- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
+function K.protect(s,g)
+ if not C.fixedRadarLayout or not g then return g end
+ local r=s.radar;local gaps=E.clearances(s)
+ local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
+ local safe={};for k,v in pairs(g) do safe[k]=v end
+ local function brake(v,a,delay)return v*delay+v*v/(2*a) end
+ local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
+ local heading=g.heading or s.heading
+ if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
+ local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
+ local radius=gaps.radius or 80
+ local limit=10+brake(speed,P.brake(s),C.brakeDelay)
+ local hullLow=G.lowest(s)
+ local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
+ if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
+ local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<radius+5)
+ local h=math.rad(s.heading);local vx,vz=s.vxWorld or 0,s.vzWorld or 0
+ local lateral=math.cos(h)*vx-math.sin(h)*vz
+ local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))
+ local precision=K.arrivalPrecision(s,g,gaps)
+ safe.reverseAuthorized=false
+ local reverse=K.reverseAllowed(s,g,gaps)
+ if reverse then
+  safe.reverseAuthorized=true
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.reverseCorrectionSpeed)
+  safe.precisionDriveLimit=C.reverseCorrectionRPM
+ end
+ if precision then
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.arrivalPrecisionSpeed)
+  safe.precisionDriveLimit=C.arrivalPrecisionRPM
+ end
+ local moving=(g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+  or b<4+brake(rearward,P.brake(s),C.brakeDelay)
+  or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
+  or f<limit or low<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
+  or (g.avoidance and g.alignTurn and speed>.2)
+  or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
+ if moving then
+  -- A failed precision gate must not cap emergency braking authority.
+  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false
+  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
+  if g.travel or g.alignTurn then
+   -- Keep a certified vertical-only reapproach independent of horizontal holds.
+   if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
+  end
+ end
+ if g.arrivalAligned and low and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
+ if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then
+  safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true
+ end
+ if not u or u<upLimit then
+  safe.y=math.min(s.y,safe.y or s.y);safe.climbLimit=0;safe.radarClimbBlocked=true
+ end
+ return safe
+end
+return K
