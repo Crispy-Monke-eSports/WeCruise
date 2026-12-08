@@ -372,7 +372,14 @@ local ran,result=pcall(function()
    local good,e=pcall(activate,chosen)
    if not good then log("Activation/cleanup deferred: "..tostring(e)) end
   end
-  if rednet then coordinate(chosen,ready,candidate) else while true do sleep(60) end end
+  if rednet then
+   -- Coordination errors must not terminate the active flight application.
+   while true do
+    local ok,e=pcall(coordinate,chosen,ready,candidate)
+    if not ok and e=="Terminated" then error(e,0) end
+    log("Update coordination interrupted: "..tostring(e));sleep(5)
+   end
+  else while true do sleep(60) end end
  end)
  return value
 end)
@@ -384,7 +391,11 @@ shell.setDir(cwd)
 if candidate and (ran or result~="Terminated") then
  local checked,active=pcall(confirmed)
  if checked and active~=chosen and (active or fs.exists("/"..entry)) then
-  print("WeCruise candidate did not confirm; rebooting to retained version")
+  log("Candidate did not confirm; rebooting to retained version")
+  if active then
+   local saved,why=pcall(saveRequest,active)
+   if not saved then log("Cannot pin fallback: "..tostring(why)) end
+  end
   os.reboot()
  end
 end

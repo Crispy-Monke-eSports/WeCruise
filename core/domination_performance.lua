@@ -23,6 +23,12 @@ function P.observeBrake(state,s,diag)
  local prev=state.previous;state.previous=s
  local forward=diag and diag.appliedMain and diag.appliedMain*C.forwardSign
  local aligned=math.abs(s.yawRate or 0)<.5 and s.tilt<2
+ -- Reverse propulsion is not a forward braking experiment.
+ local function forwardMoving(p)
+  if not p or not A.finite(p.heading) or not A.finite(p.vxWorld) or not A.finite(p.vzWorld) then return true end
+  local h=math.rad(p.heading);return p.vxWorld*math.sin(h)+p.vzWorld*math.cos(h)>0
+ end
+ aligned=aligned and not (diag and diag.reverseActive) and forwardMoving(s) and forwardMoving(prev)
  if prev and s.time>prev.time and s.time-prev.time<=1 and forward and forward<=-32 and aligned and s.speed>1 and prev.speed>1 then
   local dt=s.time-prev.time
   state.brakeTime=(state.brakeTime or 0)+dt

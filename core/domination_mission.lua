@@ -123,6 +123,21 @@ local function navigate(m,s,gas)
  -- REALIGN is departure/reacquisition, distinct from arrival ALIGN.
  local course=dist>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
  local courseError=math.abs(A.angle(course,s.heading))
+ -- For a short overshoot behind the bow at cruise height, preserve heading
+ -- rather than starting a 180-degree turn. If the fast guard loses permission,
+ -- it brakes; the next planner iteration can fall back to ordinary reapproach.
+ if C.fixedRadarLayout and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
+  and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN')
+  and dist>.35 and dist<=C.reverseCorrectionDistance then
+  local reverseGoal={x=d.x,z=d.z,y=P.cruise(m),heading=m.arrivalHeading,
+   reverseCorrection=true,reverseCruiseY=P.cruise(m),speedLimit=C.reverseCorrectionSpeed,
+   precisionDriveLimit=C.reverseCorrectionRPM}
+  if R.reverseAllowed(s,reverseGoal,R.clearances(s)) then
+   m.phase='ALT_HOLD';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
+   m.message='Short reverse correction at cruise altitude'
+   return profile(s,reverseGoal,false)
+  end
+ end
  if (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and dist>18 and courseError>C.alignEnter then
   m.phase='REALIGN';m.alignSince=nil;m.aligned=false
  end

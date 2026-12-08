@@ -75,4 +75,23 @@ goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(goal.arrivalRecovery and goal.brakeOnly and goal.rotationBlocked and goal.y>s.y and goal.descentLimit==0,'large correction climbs vertically first')
 updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(mission.phase=='REALIGN' and mission.arrivalReposition and mission.arrivalRepositionY< C.cruiseY,'large correction uses local maneuver height')
+-- Short reverse correction at cruise height, never at landing height.
+s.x=0;s.z=0;s.heading=0;s.yawRate=0;s.vyWorld=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.pressure=1
+updateRadar(C.cruiseY,100)
+local reverse={x=0,z=-4,y=C.cruiseY,heading=0,reverseCorrection=true,reverseCruiseY=C.cruiseY}
+safe=V.protect(s,reverse)
+check(safe.reverseAuthorized and safe.speedLimit<=C.reverseCorrectionSpeed and safe.precisionDriveLimit==C.reverseCorrectionRPM,'cruise reverse permission')
+local reverseF=F.new()
+for i=1,100 do out=F.step(reverseF,s,reverse) end
+check((out.M1+out.M2)*C.forwardSign<0 and math.abs(out.M1)<=24 and math.abs(out.M2)<=24,'bounded actual reverse thrust')
+missing.ship_radar_aft_0=true;s.radar=R.sample(s)
+safe=V.protect(s,reverse);check(not safe.reverseAuthorized and safe.brakeOnly,'rear radar loss revokes reverse')
+missing.ship_radar_aft_0=nil;contacts.aft_0={kind='terrain',distance=30};s.radar=R.sample(s)
+check(not V.protect(s,reverse).reverseAuthorized,'rear obstacle revokes reverse')
+contacts.aft_0=nil;updateRadar(C.cruiseY-3,100)
+check(not V.protect(s,reverse).reverseAuthorized,'reverse blocked outside cruise altitude')
+updateRadar(C.cruiseY,100);reverse.z=-9
+check(not V.protect(s,reverse).reverseAuthorized,'long reverse disallowed')
+reverse.z=-4;reverse.x=4
+check(not V.protect(s,reverse).reverseAuthorized,'off-axis reverse disallowed')
 print('PASS: '..count..' fixed-build radar assertions.')

@@ -52,6 +52,9 @@ return {
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  -- Local low-altitude corrections only: no reverse search or wide-angle turn.
  arrivalPrecisionDistance=1,arrivalPrecisionHeading=3,arrivalPrecisionSpeed=.15,arrivalPrecisionRPM=12,arrivalPrecisionGap=.75,
+ -- Short straight reverse corrections at effective cruise altitude only.
+ reverseCorrectionDistance=8,reverseCorrectionSpeed=.35,reverseCorrectionRPM=24,
+ reverseCorrectionAltitude=1.5,reverseCorrectionCone=15,reverseCorrectionClearance=12,
  -- Updated automatic names and offsets in domination_radar.lua; six down beams and one aft beam.
  fixedRadarLayout=true,
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.

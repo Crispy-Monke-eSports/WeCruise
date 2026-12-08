@@ -338,6 +338,7 @@ local function status()
  st.gyroSaturated=E.diag and E.diag.saturated;st.burnersFilled=E.gas.filled;st.burnersFillKnown=E.gas.knownFill
  st.gasFull=E.gas.full;st.burnerCount=E.gas.count;st.gasVolume=E.gas.volume;st.gasZones=E.gas.zones;st.faultLatched=faultLatched;st.regHz=s.rawDt>0 and 1/s.rawDt or 0
  st.collective,st.motors=E.collective,E.cmd
+ st.reverseActive=E.diag and E.diag.reverseActive
  st.gasMin,st.gasMax=E.gasMin,E.gasMax
  st.burnersAt500=E.burnersAt500
  st.armed=mission.dest~=nil
@@ -388,7 +389,7 @@ local function display()
    print(string.format('Pitch %.2f  Roll %.2f  |  %s',st.pitch,st.roll,st.leveling and 'Level control on' or 'Level data delayed'))
    local motors=st.motors
    print(string.format('S1/S2/S3/S4: %s/%s/%s/%s',B.num(motors.S1,'%.0f'),B.num(motors.S2,'%.0f'),B.num(motors.S3,'%.0f'),B.num(motors.S4,'%.0f')))
-   print(string.format('M1/M2: %s/%s RPM',B.num(motors.M1,'%.0f'),B.num(motors.M2,'%.0f')))
+   print(string.format('M1/M2: %s/%s RPM',B.num(motors.M1,'%.0f'),B.num(motors.M2,'%.0f'))..(st.reverseActive and ' | REVERSE' or ''))
    print(string.format('XYZ %.1f %.1f %.1f',st.x,st.y,st.z))
    print('Radar: '..st.radarKind..' | AGL '..B.num(st.groundClearance,'%.2f'))
    print('Burner targets (m3): '..B.num(st.gasMin,'%.0f')..' / '..B.num(st.gasMax,'%.0f'))

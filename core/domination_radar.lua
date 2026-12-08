@@ -130,6 +130,28 @@ function R.arrivalPrecision(s,g,gaps)
   and s.speed<=C.arrivalAlignSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical
   and s.tilt<=C.arrivalTilt and math.abs(s.yawRate)<=C.arrivalYawRate
 end
+-- A reverse request is not actuator permission. Recheck the latest scan and
+-- pose on every fast-loop tick. A single rear beam is not a swept-volume scan.
+function R.reverseAllowed(s,g,gaps)
+ if not C.fixedRadarLayout or not g.reverseCorrection or g.travel or g.alignTurn or g.brakeOnly
+  or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.arrivalAligned
+  or not A.finite(g.reverseCruiseY) or not A.finite(g.x) or not A.finite(g.z)
+  or not A.finite(g.heading) or not A.finite(s.pressure) or s.pressure<C.pressureMin
+  or not P.physics(s) or s.brakeUnavailable then return false end
+ local distance=A.norm(g.x-s.x,g.z-s.z)
+ local h=math.rad(s.heading);local along=(g.x-s.x)*math.sin(h)+(g.z-s.z)*math.cos(h)
+ if distance<=.35 or distance>C.reverseCorrectionDistance or along>=-distance*math.cos(math.rad(C.reverseCorrectionCone))
+  or math.abs(s.y-g.reverseCruiseY)>C.reverseCorrectionAltitude
+  or math.abs(A.angle(g.heading,s.heading))>3 or math.abs(s.vyWorld)>.25 or s.tilt>=2
+  or math.abs(s.yawRate)>.25 or s.speed>C.reverseCorrectionSpeed+.10 then return false end
+ if not gaps.ready or not gaps.radius or not gaps.down or gaps.down<C.reverseCorrectionClearance or not gaps.up or gaps.up<6 then return false end
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  if not A.finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false end
+ end
+ local rear=math.max(0,-((s.vxWorld or 0)*math.sin(h)+(s.vzWorld or 0)*math.cos(h)))
+ local stop=rear*C.brakeDelay+rear*rear/(2*P.brake(s))
+ return gaps.aft>=gaps.radius+10+distance+stop
+end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function R.protect(s,g)
  if not C.fixedRadarLayout or not g then return g end
@@ -151,11 +173,18 @@ function R.protect(s,g)
  local lateral=math.cos(h)*vx-math.sin(h)*vz
  local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))
  local precision=R.arrivalPrecision(s,g,gaps)
+ safe.reverseAuthorized=false
+ local reverse=R.reverseAllowed(s,g,gaps)
+ if reverse then
+  safe.reverseAuthorized=true
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.reverseCorrectionSpeed)
+  safe.precisionDriveLimit=C.reverseCorrectionRPM
+ end
  if precision then
   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.arrivalPrecisionSpeed)
   safe.precisionDriveLimit=C.arrivalPrecisionRPM
  end
- local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local moving=(g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or low<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -163,7 +192,7 @@ function R.protect(s,g)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   -- A failed precision gate must not cap emergency braking authority.
-  safe.precisionDriveLimit=nil
+  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.

@@ -152,6 +152,20 @@ boot("ok",C,B)
 check(m.fs.exists(m.root.."/"..C.."/.trying"),"fallback preserves rejection latch")
 check(m.files["/audio/music.dfpwm"]=="music" and m.files["/audio/announcements/arrival.dfpwm"]=="voice","audio retained across versions")
 check(m.files["/data/blackbox.txt"]=="saved flight","checkpoint retained across versions")
--- Existing lifecycle harness has no Rednet; the runtime coordination
--- protocol is exercised in tests/boot_sync.lua.
+-- A live synchronization request is staged before reboot and must start
+-- that exact commit even when HTTP is unavailable or main has advanced.
+local sync=machine("audio")
+local ok,why=sync.boot("ok",A);check(ok,tostring(why))
+-- Reuse an independently validated staged installation as a fixture.
+local other=machine("audio");ok,why=other.boot("ok",B);check(ok,tostring(why))
+local dir=sync.root.."/"..B
+sync.fs.makeDir(dir)
+for path,body in pairs(other.files) do
+ if path:sub(1,#dir+1)==dir.."/" and not path:match("/%.ready$") and not path:match("/%.trying$") then sync.files[path]=body end
+end
+sync.files[sync.root.."/.requested"]=B
+ok,why=sync.boot("offline",C);check(ok,tostring(why))
+check(#sync.requests==0 and sync.launches[1][1]==B,"staged Core commit starts without main lookup")
+check(sync.fs.exists(dir.."/.ready") and not sync.fs.exists(sync.root.."/"..A),"confirmed Core target promoted")
+check(not sync.fs.exists(sync.root.."/.requested"),"request consumed once")
 print("PASS: "..count.." boot updater assertions")

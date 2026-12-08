@@ -62,3 +62,7 @@ Bootstrap flyttar kända äldre datafiler och hela domination_logs/ till /data/ 
 ## Krav och test
 
 CC:Tweaked med cc.require, JSON och HTTPS till api.github.com + raw.githubusercontent.com. Publikt GitHub-repo, inga tokens. GitHub API har IP-baserad rate limit; reservversionen startar vid begränsning. HTTPS och GitHub är förtroendegräns; storlek, manifest och syntax verifieras men ingen kryptografisk Git-blob- eller signaturverifiering görs. Vid diskfel kan operatörsåtgärd krävas. Inga motor-ID:n eller PID-värden ändras. Ingen faktisk Minecraft-uppstart verifierad ännu.
+
+## Begränsad backning på krysshöjd
+
+Korta korrigeringar mot en destination bakom skeppet kan göras utan en helomvändning, högst 8 block, 0,35 block/s och 24 RPM per framdrivningsmotor. Krav: inom 1,5 block från effektiv krysshöjd, högst 15 graders vinkel från rakt akterut, låg vertikalhastighet, stabil kurs, minst 12 blocks nedåtfrigång och samtliga färska radargrupper med konservativa marginaler. Ingen backning nära marken eller som ordinär kryssning/undanmanöver. Vid bortfall eller hinder spärras aktiv backning i snabbregleringen; tidigare bromsskydd behålls. En ensam akterstråle verifierar inte hela svepvolymen. Gränsvärden behöver provflygas.
