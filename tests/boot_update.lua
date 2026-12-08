@@ -55,7 +55,7 @@ local function machine(role)
  local roleRoot="/.wecruise/versions/"..role
  m.root=roleRoot
  local function program(label)
-  return 'onLaunch("'..label..'", ...); if not crash then wecruise_boot_ready(); sleep(1) else error("startup crash") end\n'
+  return 'onLaunch("'..label..'", ...); if not crash then wecruise_boot_ready(); if syncRun then for i=1,12 do sleep(1) end else sleep(1) end else error("startup crash") end\n'
  end
  for i,n in ipairs(roleFiles[role]) do files["/"..n..".lua"]=i==1 and program("root") or "return {}\n" end
  files["/blackbox.txt"]="saved flight";files["/domination_preflight.txt"]="report"
@@ -85,7 +85,19 @@ local function machine(role)
   if m.mode=="missing" then table.remove(list) end
   if m.mode=="unsafe" then list[1].path="../startup.lua" end
   local env=setmetatable({}, {__index=_G})
-  env.fs=fs;env.os={getComputerID=function()return 99 end,reboot=function()m.rebooted=true;error("mock reboot",0)end}
+  local clock=0
+  env.fs=fs;env.os={getComputerID=function()return 99 end,clock=function()clock=clock+.1;return clock end,
+   reboot=function()m.rebooted=true;error(m.syncTarget and "Terminated" or "mock reboot",0)end}
+  if m.syncTarget then
+   env.syncRun=true;m.syncMessages={}
+   env.rednet={
+    receive=function(protocol)
+     assert(protocol=="wecruise.lz01.update.1");coroutine.yield()
+     return m.syncSender or 2,{system="LZ01_DOMINATION",kind="target",role="core",state="confirmed",commit=m.syncTarget}
+    end,
+    send=function(id,packet,protocol)assert(id==2 and protocol=="wecruise.lz01.update.1");m.syncMessages[#m.syncMessages+1]=packet;return true end
+   }
+  end
   env.settings={get=function()return m.mode~="disabled" end}
   env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
   env.shell={dir=function()return ""end,setDir=function()end}
@@ -98,7 +110,7 @@ local function machine(role)
    if label==B and not fs.exists(roleRoot.."/"..B.."/.ready") then check(fs.exists(roleRoot.."/"..A.."/.ready"),"previous remains when new starts") end
    if role=="audio" then check(fs.exists("/audio/music.dfpwm") and fs.exists("/audio/announcements/arrival.dfpwm"),"audio migrated before launch") end
   end
-  env.textutils={unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.head}} elseif s=="list" then return list end end}
+  env.textutils={unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list end end}
   env.http={get=function(opts)
    m.requests[#m.requests+1]=opts.url
    if m.mode=="offline" then return nil,"offline" end
@@ -169,4 +181,19 @@ ok,why=sync.boot("offline",C);check(ok,tostring(why))
 check(#sync.requests==0 and sync.launches[1][1]==B,"staged Core commit starts without main lookup")
 check(sync.fs.exists(dir.."/.ready") and not sync.fs.exists(sync.root.."/"..A),"confirmed Core target promoted")
 check(not sync.fs.exists(sync.root.."/.requested"),"request consumed once")
+-- Exercise the running client, not just the staged request reader.
+local live=machine("audio")
+ok,why=live.boot("ok",A);check(ok,tostring(why))
+live.remoteMain=A;live.syncTarget=B;live.syncSender=77
+ok,why=live.boot("ok",B);check(ok and not live.rebooted and #live.requests==1,"foreign Core request ignored")
+live.syncSender=2
+ok,why=live.boot("offline",B)
+check(ok and not live.rebooted and live.fs.exists(live.root.."/"..A.."/.ready"),"live network failure retains running commit")
+check(#live.requests<=2,"failed live sync backed off")
+ok,why=live.boot("ok",B)
+check(not ok and live.rebooted and live.files[live.root.."/.requested"]==B,"validated Core request stages then reboots")
+check(live.fs.exists(live.root.."/"..A.."/.ready"),"previous commit remains until candidate ready")
+live.syncTarget=nil;live.remoteMain=C
+ok,why=live.boot("offline",C)
+check(ok and #live.requests==0 and live.launches[1][1]==B,"live request pins target across reboot")
 print("PASS: "..count.." boot updater assertions")
