@@ -29,7 +29,8 @@ local function valid(d)
  elseif d.destination~=nil or d.authorized then return nil,'Unauthorized destination in blackbox' end
  if m.dest or m.pending then
   if type(d.flightId)~='string' or #d.flightId==0 or #d.flightId>100 then return nil,'Invalid flight ID' end
-  m.flightId=d.flightId;m.announcements={};local seen={}
+  if d.planRevision~=nil and (not A.finite(d.planRevision) or d.planRevision<1 or d.planRevision%1~=0) then return nil,'Invalid plan revision' end
+  m.flightId=d.flightId;m.planRevision=d.planRevision or 1;m.announcements={};local seen={}
   for _,e in ipairs(d.announcements) do if not allowed[e] or seen[e] then return nil,'Invalid announcement ledger' end;seen[e]=true;m.announcements[#m.announcements+1]=e end
   if not seen.before_departure then return nil,'Missing plan event' end
   if m.returning and not m.savedArrived then return nil,'Return without completed arrival' end
@@ -42,7 +43,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
-  destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
+  destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
   effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
   hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
@@ -50,7 +51,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

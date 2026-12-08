@@ -91,8 +91,8 @@ local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='No pending flight with live Core link';return end
  if status.resumePending then
   if not status.resumeReady then notice='Resume blocked by Core readiness';return end
-  dialog={kind='resume',planId=status.flightId,destination=status.destination,session=session}
- elseif status.departurePending then dialog={kind='depart',planId=status.flightId,destination=status.destination,session=session}
+  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=session}
+ elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=session}
  else notice='No pending flight' end
 end
 local function perform(cmd,data)
@@ -102,8 +102,8 @@ local function confirm()
  local d=dialog;if not d then return end
  if d.kind=='depart' or d.kind=='resume' then
   local resume=d.kind=='resume'
-  if not fresh() or status.recovering or status.flightId~=d.planId or d.session~=session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
-  perform(resume and 'resume' or 'depart',{planId=d.planId})
+  if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
+  perform(resume and 'resume' or 'depart',{planId=d.planId,planRevision=d.planRevision})
  elseif d.kind=='plan' then perform('plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end

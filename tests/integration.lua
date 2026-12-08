@@ -79,6 +79,7 @@ local function run(sec)
 end
 local sequence,commandPackets=0,{}
 local function command(id,cmd,data)
+ if (cmd=='depart' or cmd=='resume') and data and not data.planRevision then data.planRevision=1 end
  local original=commandPackets[id]
  if not original then sequence=sequence+1;original={sequence=sequence,issuedAt=os.epoch('utc'),coreSession=status.coreSession};commandPackets[id]=original end
  local packet=B.packet('command',{id=id,command=cmd,data=data or {},commandVersion=3,coreSession=original.coreSession,sequence=original.sequence,issuedAt=original.issuedAt},2)
@@ -120,7 +121,7 @@ sequence=sequence+1;commandPackets['old-session']={sequence=sequence,coreSession
 check(not command('old-session','hold'),'old session HOLD rejected')
 check(command('post-fence','ping'),'new valid request after rejects')
 attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping and polarity');attitude('z',0);run(1)
-local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
+local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(not command('wrong-revision','depart',{planId='go',planRevision=2}),'wrong revision rejected');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
 -- Slow climb in mock pose; radar identifies same ground.
 for i=1,12 do pose.position.y=80+i*0.5;contact.distance=pose.position.y-79-0.01;run(1)end
 check(status.phase=='DEPART' and noDrive(),'still climbing after initial clearance')

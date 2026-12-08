@@ -132,7 +132,7 @@ local realprint=print;print=function()end
 assert(loadfile('bridge/domination_bridge.lua'))('2')
 local function ui(ev,a,b,c)resume(2,ev,a,b,c)end
 local teleSequence=0
-local function tele()teleSequence=teleSequence+1;status.commandVersion=3;status.coreSession='test-core';status.sessionStartedUtc=1000;status.statusSequence=teleSequence;status.commandSequence=0;resume(1,'rednet_message',2,B.packet('status',status))end
+local function tele()teleSequence=teleSequence+1;status.commandVersion=3;status.planRevision=status.planRevision or 1;status.coreSession='test-core';status.sessionStartedUtc=1000;status.statusSequence=teleSequence;status.commandSequence=0;resume(1,'rednet_message',2,B.packet('status',status))end
 local function ack()
  local p=commands[#commands];resume(1,'rednet_message',2,B.packet('ack',{id=p.id,ok=true,message='accepted',commandVersion=3,coreSession=p.coreSession,sequence=p.sequence}));ui('domination_ack')
 end

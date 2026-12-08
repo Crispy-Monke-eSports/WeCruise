@@ -1,0 +1,125 @@
+-- Flight Manager: owns mission, authority, generation and NavigationIntent.
+-- Legacy mission algorithms operate on a private working copy and publish once.
+-- No hardware, modem, disk or coroutine operations in this module.
+local M=require('domination_mission')
+local S=require('domination_state')
+local C=require('domination_config')
+local A=require('domination_math')
+local F={};F.__index=F
+local phases={STANDBY='STANDBY',WAIT_CLEARANCE='PLANNED',DEPART='DEPARTURE',
+ REALIGN='CRUISE',CRUISE='CRUISE',ALT_HOLD='CRUISE',ALIGN='APPROACH',
+ DESCEND='APPROACH',ARRIVED='ARRIVED',HOLD='HOLD',FAULT='HOLD'}
+function F.new(restored,loadError,savedFault)
+ local m=S.copy(restored or M.new())
+ local f=setmetatable({store=S.new(m),generation=0,intentRevision=0,
+  bootResume=restored and restored.dest~=nil or false,
+  faultLatched=loadError~=nil or m.phase=='FAULT',
+  faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
+ f.awaitingResume=f.bootResume
+ if m.flightId then m.planRevision=m.planRevision or 1 end
+ if loadError then m.phase='FAULT';m.message=f.faultReason end
+ f.store:publish(m)
+ return f
+end
+-- Read-only published view; callers must not mutate it or nested tables.
+function F:view() local v=self.store:view();return v end
+function F:snapshot() return self.store:snapshot() end
+function F:contract()
+ local m,revision=self.store:view()
+ return {missionPhase=phases[m.phase] or 'HOLD',subphase=m.phase,flightId=m.flightId,
+  planRevision=m.planRevision,revision=revision,generation=self.generation,
+  movementAuthorized=m.dest~=nil and not self.awaitingResume and not self.faultLatched,
+  resumePending=self.awaitingResume,bootResume=self.bootResume,faultLatched=self.faultLatched}
+end
+function F:clearIntent()
+ self.generation=self.generation+1;self.navigationIntent=nil
+end
+function F:dropIntent() self.navigationIntent=nil end
+function F:publishIntent(goal,generation,now,sensorRevision)
+ if generation~=self.generation then return false end
+ if not goal then self.navigationIntent=nil;return true end
+ self.intentRevision=self.intentRevision+1
+ self.navigationIntent={generation=generation,revision=self.intentRevision,sensorRevision=sensorRevision,
+  producedAt=now,validUntil=now+C.goalTimeout,goal=S.copy(goal)}
+ return true
+end
+function F:intent(now)
+ local i=self.navigationIntent
+ if not i or i.generation~=self.generation or not A.finite(now) or now>i.validUntil then return nil end
+ return S.copy(i)
+end
+function F:hasIntent() return self.navigationIntent~=nil end
+function F:setMessage(msg)
+ local m=self.store:snapshot();if m.message~=msg then m.message=msg;self.store:publish(m) end
+end
+function F:plan(data,pose,id)
+ local m=self.store:snapshot()
+ local ok,msg=M.plan(m,data,pose,id)
+ if ok then m.planRevision=1;self:clearIntent();self.store:publish(m) end
+ return ok,msg
+end
+function F:matches(data)
+ local m=self:view()
+ return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
+end
+function F:clearance(data,pose)
+ if not self:matches(data) or not self:view().pending then return false,'No matching pending flight plan revision' end
+ local m=self.store:snapshot();local ok,msg=M.clearance(m,data.planId,pose)
+ if ok then self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m) end
+ return ok,msg
+end
+function F:hold(pose,reason,clearFault)
+ self:clearIntent();self.bootResume=false;self.awaitingResume=false
+ if clearFault then self.faultLatched=false;self.faultReason=nil end
+ local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
+ if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
+ self.store:publish(m)
+end
+function F:fault(pose,reason)
+ if self.faultLatched then return false end
+ self.faultLatched=true;self.faultReason=reason;self:hold(pose,reason,false);return true
+end
+function F:checkpointFailed(reason)
+ self.faultReason=reason;self:setMessage(reason)
+end
+local function resetDwell(m)
+ m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
+ m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.avoid=nil
+ m.arrivalAligned=false;m.dwell=nil;m.holdY=nil
+end
+function F:beginRecovery()
+ self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)
+end
+function F:recover(pose)
+ self:clearIntent();local m=self.store:snapshot();resetDwell(m)
+ if m.dest and self.bootResume then m.message='Saved flight validated - waiting for fresh radar'
+ elseif m.dest then
+  if m.phase=='ARRIVED' then self.bootResume=true
+  elseif m.phase=='CRUISE' or m.phase=='ALT_HOLD' then m.phase='REALIGN';m.aligned=false
+  elseif m.phase=='DESCEND' then m.phase='ALIGN' end
+  m.message='Sensor data restored - revalidating flight'
+ elseif m.phase=='HOLD' or m.phase=='FAULT' then m.hold={x=pose.x,y=pose.y,z=pose.z,heading=pose.heading} end
+ self.store:publish(m)
+end
+function F:restoreHold(pose)
+ local m=self.store:snapshot();m.hold={x=pose.x,y=pose.y,z=pose.z,heading=pose.heading};self.store:publish(m)
+end
+function F:resume(pose,data)
+ if self.awaitingResume and not self:matches(data) then return false,'No matching saved flight revision' end
+ if not self.bootResume or not self:view().dest or self.faultLatched then return false,'No saved flight to resume' end
+ local m=self.store:snapshot();M.resume(m,pose)
+ self.awaitingResume=false;self.bootResume=false;self:clearIntent();self.store:publish(m)
+ return true,'Saved flight cleared to resume'
+end
+function F:arrivalLost()
+ self:clearIntent();local m=self.store:snapshot()
+ m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited'
+ self.store:publish(m)
+end
+function F:step(pose,gas,diag,now)
+ if self.bootResume then return nil end
+ local m=self.store:snapshot()
+ local goal=M.step(m,pose,gas,diag,now)
+ self.store:publish(m);return goal
+end
+return F

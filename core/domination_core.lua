@@ -1,7 +1,7 @@
 -- Only Core writes propulsion and burner targets.
 local B=require('domination_bus')
 local E=require('domination_engine')
-local M=require('domination_mission')
+local M=require('domination_mission');local Flight=require('domination_flight_manager')
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
@@ -22,19 +22,16 @@ assert(captain and captain>=0 and captain==math.floor(captain),'Usage: dominatio
 assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
 
 local saved,restored,loadError=X.load()
-local mission=restored or M.new()
-local bootResume=restored and restored.dest~=nil or false
--- A restored route is mission information, never a new movement authorization.
-local awaitingResume=bootResume
-if bootResume then startRecording(mission,true) end
+local flight=Flight.new(restored,loadError,saved and saved.faultReason)
+if flight.bootResume then startRecording(flight:view(),true) end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
 local sessionStartedUtc=os.epoch and os.epoch('utc') or nil
 local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc or os.clock())
 local commandSequence,statusSequence=0,0
-local audioSkipFlightId,audioSkipEvents=mission.flightId,{}
-for i,e in ipairs(mission.announcements or {}) do audioSkipEvents[i]=e end
+local audioSkipFlightId,audioSkipEvents=flight:view().flightId,{}
+for i,e in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
@@ -45,18 +42,14 @@ local function audioStatus(st)
  st.audioBoot=audioBoot
  st.audioSkipFlightId=audioSkipFlightId
  st.audioSkipEvents=audioSkipEvents
- st.audioSilent=recovery~=nil or bootResume or mission.returning==true
- st.returning=mission.returning==true and not awaitingResume
+ st.audioSilent=recovery~=nil or flight.bootResume or flight:view().returning==true
+ st.returning=flight:view().returning==true and not flight.awaitingResume
  return st
 end
-local sample,link,radar,goal,goalTime
+local sample,link,radar
 local radarSampleTime,radarGeneration
 local restoreHold=restored and not restored.dest and restored.hold~=nil
-local generation=0
-local faultLatched=loadError~=nil or mission.phase=='FAULT'
-local faultReason=loadError and ('Blackbox unreadable: '..loadError) or (saved and saved.faultReason)
-if loadError then mission.phase='FAULT';mission.message=faultReason end
-if bootResume then recovery={started=os.clock(),reason='Restoring saved flight'} end
+if flight.bootResume then recovery={started=os.clock(),reason='Restoring saved flight'} end
 local sensorStats={interruptions=0,recoveries=0,timeouts=0,totalSeconds=0,lastSeconds=0}
 local function poseFresh(s) return s and os.clock()-s.time<C.sensorTimeout end
 local issues={}
@@ -68,7 +61,7 @@ local checkpointKey=saved and X.key(saved) or nil
 local checkpointError=loadError
 local function checkpoint()
  if checkpointError then return false,checkpointError end
- local d=X.snapshot(mission,announcementsEnabled,recovery~=nil or bootResume,faultReason,os.clock())
+ local d=X.snapshot(flight:view(),announcementsEnabled,recovery~=nil or flight.bootResume,flight.faultReason,os.clock())
  if sample then d.lastPose={x=sample.x,y=sample.y,z=sample.z,heading=sample.heading} end
  if recovery then d.recoveryReason=recovery.reason end
  local k=X.key(d)
@@ -86,19 +79,16 @@ local function report(component,why)
 end
 
 -- All propulsion commands are written from a single loop. Slow I/O is isolated.
-local function clearGoal()
- generation=generation+1;goal,goalTime=nil,nil
-end
 local function fault(reason)
- if not faultLatched then
-  Rec.event('safety.fault',{reason=reason,generation=generation});Rec.finish('FAULT')
-  faultLatched=true;faultReason=reason;clearGoal();E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,reason);mission.phase='FAULT';bootResume=false;awaitingResume=false;checkpoint()
+ if not flight.faultLatched then
+  Rec.event('safety.fault',{reason=reason,generation=flight.generation});Rec.finish('FAULT')
+  E.controller.holdHeading=sample and sample.heading or nil;flight:fault(poseFresh(sample) and sample or nil,reason);checkpoint()
  end
 end
 local function persist()
  local ok,why=checkpoint()
  if not ok then
-  if faultLatched then faultReason='Blackbox unavailable: '..tostring(why);mission.message=faultReason else fault('Blackbox unavailable: '..tostring(why)) end;return false
+  if flight.faultLatched then flight:checkpointFailed('Blackbox unavailable: '..tostring(why)) else fault('Blackbox unavailable: '..tostring(why)) end;return false
  end
  return true
 end
@@ -110,17 +100,12 @@ local function hardwareReason(prefix)
  return prefix..(a and (': '..a) or '')..(b and ((a and '; ' or ': ')..b) or '')
 end
 -- Recovery is an overlay: preserve route, flight ID and announcement history until a real fault.
-local function resetDwell()
- mission.departSettled=nil;mission.alignSince=nil;mission.arrivalAlignSince=nil
- mission.plateauSince=nil;mission.reserveSince=nil;mission.reserveReady=nil;mission.avoid=nil
- mission.arrivalAligned=false;mission.dwell=nil;mission.holdY=nil
-end
 local function sensorBad(reason,now)
  if not recovery then
   Rec.event('safety.recovery_started',{reason=reason,time=now})
   recovery={started=now,reason=reason}
   sensorStats.interruptions=sensorStats.interruptions+1
-  clearGoal();resetDwell();E.controller.desiredV=0;E.controller.yTrim=0
+  flight:beginRecovery();E.controller.desiredV=0;E.controller.yTrim=0
  end
  recovery.reason=reason;recovery.stableSince=nil;recovery.y=nil;persist()
 end
@@ -137,9 +122,9 @@ local function hardwareReady(now)
 end
 local function resumeConditions()
  local now=os.clock()
- return not recovery and not faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
+ return not recovery and not flight.faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
   and radar and radar.ready and (radar.kind=='terrain' or radar.kind=='NO RETURN')
-  and radarSampleTime and now-radarSampleTime<=1 and radarGeneration==generation
+  and radarSampleTime and now-radarSampleTime<=1 and radarGeneration==flight.generation
 end
 local function recoveryGood(s)
  local now=os.clock();recoveryTimeout(now)
@@ -147,23 +132,11 @@ local function recoveryGood(s)
  recovery.stableSince=recovery.stableSince or s.time
  recovery.y=recovery.y or s.y
  if s.time-recovery.stableSince<C.sensorRecoveryStable then return end
- if mission.dest and not hardwareReady(now) then return end
+ if flight:view().dest and not hardwareReady(now) then return end
  local duration=now-recovery.started
  sensorStats.lastSeconds=duration;sensorStats.totalSeconds=sensorStats.totalSeconds+duration
- if not faultLatched and not recovery.timedOut then sensorStats.recoveries=sensorStats.recoveries+1 end
- Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;clearGoal();resetDwell()
- -- A fresh radar and fresh alignment are mandatory before renewed translation/descent.
- if mission.dest and bootResume then
-  -- Navigation must first obtain a fresh radar before reconstructing a goal.
-  mission.message='Saved flight validated - waiting for fresh radar'
- elseif mission.dest then
-  if mission.phase=='ARRIVED' then bootResume=true
-  elseif mission.phase=='CRUISE' or mission.phase=='ALT_HOLD' then mission.phase='REALIGN';mission.aligned=false
-  elseif mission.phase=='DESCEND' then mission.phase='ALIGN' end
-  mission.message='Sensor data restored - revalidating flight'
- elseif mission.phase=='HOLD' or mission.phase=='FAULT' then
-  mission.hold={x=s.x,y=s.y,z=s.z,heading=s.heading}
- end
+ if not flight.faultLatched and not recovery.timedOut then sensorStats.recoveries=sensorStats.recoveries+1 end
+ Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;flight:recover(s)
  E.controller.holdHeading=s.heading;E.controller.limit=0;E.controller.stable=0;E.controller.desiredV=0;E.controller.precisionLimit=0
  persist()
 end
@@ -185,46 +158,45 @@ local function stabilize()
    Rec.record('pose',pose)
    if restoreHold then
     -- Unclear/held routes do not seek a stale parked pose across a restart.
-    mission.hold={x=s.x,y=s.y,z=s.z,heading=s.heading};restoreHold=false;persist()
+    flight:restoreHold(s);restoreHold=false;persist()
    end
    if recovery then recoveryGood(s) end
-   local g=goalTime and s.time-goalTime<=C.goalTimeout and goal or nil
+   local intent=flight:intent(os.clock());local g=intent and intent.goal
    if recovery then
     -- With valid pose, stabilize roll/pitch and hold recovered height with lift props only.
     -- No M1/M2/T1, yaw, navigation, descent, or burner target changes during recovery.
     g={x=s.x,z=s.z,heading=s.heading,y=recovery.y or s.y,vlimit=0.35,climbLimit=0.35,descentLimit=0,noTranslate=true,recovery=true}
-   elseif bootResume then g={x=s.x,z=s.z,heading=s.heading,y=s.y,vlimit=0,noTranslate=true,recovery=true}
-   elseif mission.dest and not g and C.fixedRadarLayout then
+   elseif flight.bootResume then g={x=s.x,z=s.z,heading=s.heading,y=s.y,vlimit=0,noTranslate=true,recovery=true}
+   elseif flight:view().dest and not g and C.fixedRadarLayout then
     g={x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
-   elseif mission.dest and not g and goalTime then fault('Flight goal stale') end
-   if faultLatched and g then g.noTranslate=true end
+   elseif flight:view().dest and not g and flight:hasIntent() then fault('Flight goal stale') end
+   if flight.faultLatched and g then g.noTranslate=true end
    -- Latch loss of arrival permission in the fast loop, not just at radar cadence.
    if g and g.arrivalAligned and not V.arrivalSafe(s,g) then
-    mission.arrivalAligned=false;mission.arrivalAlignSince=nil;mission.dwell=nil
-    mission.phase='ALIGN';mission.message='Arrival alignment lost - descent inhibited'
+    flight:arrivalLost()
     if not persist() then g.noTranslate=true;g.recovery=true end
     g.arrivalAligned=false;g.y=math.min(C.guardY,math.max(s.y,s.y+math.max(0,-s.vyWorld)*2));g.climbLimit=0.35;g.descentLimit=0;g.vlimit=0.35
    end
-   local motorStart=os.clock();local motorGen=generation
-   local ran,good,why,h,stale=pcall(E.update,s,g,function()return motorGen==generation and poseFresh(sample)end)
+   local motorStart=os.clock();local motorGen=flight.generation
+   local ran,good,why,h,stale=pcall(E.update,s,g,function()return motorGen==flight.generation and poseFresh(sample)end)
    E.motorWork=os.clock()-motorStart
-   Rec.record('safety',{generation=generation,goal=g,fault=faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
+   Rec.record('safety',{generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
    elseif stale then
     report('Level','Motor command superseded - propulsion corrected')
    elseif h.gyroFault then
-    report('Level','Gyro health unavailable or failed');if mission.dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
+    report('Level','Gyro health unavailable or failed');if flight:view().dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
    else
     report('Level',nil)
-    if not bootReady and not faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
+    if not bootReady and not flight.faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
      bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
-   if ran and good and not stale and h.blockDrive and mission.dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
+   if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
-  if recovery and mission.dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
+  if recovery and flight:view().dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   -- Main-thread peripheral writes may already have yielded for a tick.
   -- Do not add a second mandatory tick to an iteration that already took one.
   E.loopWork=os.clock()-start
@@ -235,12 +207,12 @@ end
 local lastRecordedPhase
 local function navigate()
  while true do
-  local s=sample;local gen=generation
+  local s=sample;local gen=flight.generation
   if not recovery and poseFresh(s) then
    local ok,result=pcall(R.sample,s)
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
-   Rec.record('radar',{snapshot=scan,poseTime=s.time,generation=gen,discarded=not not recovery or generation~=gen,error=not ok and tostring(result) or nil})
-   if not recovery and generation==gen then
+   Rec.record('radar',{snapshot=scan,poseTime=s.time,generation=gen,discarded=not not recovery or flight.generation~=gen,error=not ok and tostring(result) or nil})
+   if not recovery and flight.generation==gen then
     radar=scan;radarSampleTime=s.time;radarGeneration=gen
     local current=sample
     if current and os.clock()-current.time<C.sensorTimeout then
@@ -250,29 +222,29 @@ local function navigate()
       radar.clearance=current.y-radar.surfaceRefY
      end
      current.radar=radar
-     if bootResume and mission.dest then
+     if flight.bootResume and flight:view().dest then
       if not resumeConditions() then
-       goal,goalTime=nil,nil
-      elseif awaitingResume then
-       goal,goalTime=nil,nil;mission.message='Saved route held - new captain clearance required'
+       flight:dropIntent()
+      elseif flight.awaitingResume then
+       flight:dropIntent();flight:setMessage('Saved route held - new captain clearance required')
       else
-       local resumed,why=pcall(M.resume,mission,current)
-       if not resumed then fault('Blackbox recovery error: '..tostring(why)) else bootResume=false;persist() end
+       local called,resumed,why=pcall(flight.resume,flight,current)
+       if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;persist() end
       end
      end
      local passed,g=true,nil
-     if not bootResume then
+     if not flight.bootResume then
       current.brakeFactor=P.observeBrake(brakeState,current,E.diag);current.brakeUnavailable=brakeState.brakeUnavailable
-      passed,g=pcall(M.step,mission,current,E.gas,E.diag,os.clock())
+      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,os.clock())
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
-      if persist() then goal,goalTime=g,os.clock() else goal,goalTime=nil,nil end;report('Drive',nil)
-      if faultLatched and goal then goal.noTranslate=true end
-      Rec.record('navigation',{mission=mission,goal=goal,generation=generation})
-      if mission.phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=mission.phase,generation=generation,flightId=mission.flightId});lastRecordedPhase=mission.phase end
-      if mission.phase=='ALIGN' or mission.phase=='DESCEND' or mission.phase=='ARRIVED' then Rec.record('arrival',{phase=mission.phase,target=mission.dest,arrivalY=mission.arrivalY,blocker=mission.arrivalBlocker,aligned=mission.arrivalAligned,centerClearance=R.centerClearance(current)}) end
-      if mission.phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
+      if flight.faultLatched and g then g.noTranslate=true end
+      if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
+      Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
+      if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
+      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
+      if flight:view().phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
      end
     end
    end
@@ -290,11 +262,12 @@ local function monitorHealth()
 end
 local function gasLoop()
  while true do
-  local s=sample;local gen=generation
+  local s=sample;local gen=flight.generation
   if s or recovery then
-   local g=not recovery and not bootResume and poseFresh(s) and not E.health.gyroFault and not E.health.blockDrive and goalTime and os.clock()-goalTime<C.goalTimeout and goal or nil
+   local intent=flight:intent(os.clock())
+   local g=not recovery and not flight.bootResume and poseFresh(s) and not E.health.gyroFault and not E.health.blockDrive and intent and intent.goal or nil
    local descentAuthorized=g and g.arrivalAligned
-   local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==generation and sample and os.clock()-sample.time<C.sensorTimeout and goalTime and os.clock()-goalTime<C.goalTimeout and (not descentAuthorized or (goal and goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
+   local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not flight.bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==flight.generation and sample and os.clock()-sample.time<C.sensorTimeout and flight:intent(os.clock()) and (not descentAuthorized or (flight:intent(os.clock()).goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
    else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
@@ -329,43 +302,42 @@ local function receive()
        if enabled~=announcementsEnabled then
         announcementsEnabled=enabled;audioRevision=audioRevision+1
         -- Snapshot history at the toggle so missed muted packets cannot cause replay.
-        audioSkipFlightId=mission.flightId;audioSkipEvents={}
-        for i,name in ipairs(mission.announcements or {}) do audioSkipEvents[i]=name end
+        audioSkipFlightId=flight:view().flightId;audioSkipEvents={}
+        for i,name in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=name end
        end
        ok,msg=true,announcementsEnabled and 'Passagerarutrop PÅ' or 'Passagerarutrop AV'
       end
      elseif cmd.command=='stop' or cmd.command=='hold' then
       -- HOLD always revokes current authority, even when persistence is broken.
-      bootResume=false;awaitingResume=false;clearGoal();if not recovery and not checkpointError then faultLatched=false;faultReason=nil end
-      E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,'Captain hold - braking and holding')
-      if faultLatched then mission.phase='FAULT';mission.message=faultReason end;ok,msg=true,'Flight cancelled; stabilization remains active'
+      E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'Captain hold - braking and holding',not recovery and not checkpointError)
+      ok,msg=true,'Flight cancelled; stabilization remains active'
      elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
      elseif cmd.command=='resume' then
-      if not awaitingResume or not bootResume or not mission.dest or type(cmd.data)~='table' or cmd.data.planId~=mission.flightId then ok,msg=false,'No matching saved flight awaiting clearance'
+      if not flight.awaitingResume or not flight.bootResume or not flight:view().dest or not flight:matches(cmd.data) then ok,msg=false,'No matching saved flight awaiting clearance'
       elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'
       else
-       local resumed,why=pcall(M.resume,mission,sample)
-       if not resumed then fault('Blackbox recovery error: '..tostring(why));ok,msg=false,'Resume failed'
-       else awaitingResume=false;bootResume=false;clearGoal();E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
+       local called,resumed,why=pcall(flight.resume,flight,sample,cmd.data)
+       if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed));ok,msg=false,'Resume failed'
+       else E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
       end
      elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
-     elseif recovery or bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
+     elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
      elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
      elseif cmd.command=='go' or cmd.command=='plan' then
-      ok,msg=M.plan(mission,cmd.data,sample,cmd.id)
-      if ok then clearGoal();E.controller.holdHeading=sample.heading end
-     elseif type(cmd.data)~='table' or not mission.pending or cmd.data.planId~=mission.flightId then ok,msg=false,'No matching pending flight plan'
+      ok,msg=flight:plan(cmd.data,sample,cmd.id)
+      if ok then E.controller.holdHeading=sample.heading end
+     elseif not flight:view().pending or not flight:matches(cmd.data) then ok,msg=false,'No matching pending flight plan revision'
      elseif E.health.blockDrive or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
      elseif E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then ok,msg=false,'Burner health not ready'
      else
-      ok,msg=M.clearance(mission,cmd.data.planId,sample)
-      if ok then clearGoal();faultLatched=false;faultReason=nil;E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
+      ok,msg=flight:clearance(cmd.data,sample)
+      if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
      end
      if ok and cmd.command~='ping' and not persist() then
       if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
       else ok,msg=false,'Blackbox write failed; flight inhibited' end
      end
-     if ok and cmd.command=='depart' then startRecording(mission,false) end
+     if ok and cmd.command=='depart' then startRecording(flight:view(),false) end
      Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
      if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
      reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted',state=ok and 'COMMITTED' or 'REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence}
@@ -382,12 +354,12 @@ end
 local function status()
  local s=sample
  if not s then
-  if not recovery and not faultLatched then return end
-  return audioStatus({version='1.6.1',phase=faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=faultReason or (recovery and recovery.reason),faultReason=faultReason,
+  if not recovery and not flight.faultLatched then return end
+  return audioStatus({version='1.6.1',phase=flight.faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=flight.faultReason or (recovery and recovery.reason),faultReason=flight.faultReason,
    recovering=recovery~=nil,sensorReason=recovery and recovery.reason,sensorElapsed=recovery and os.clock()-recovery.started,sensorStable=0,sensorStableRequired=C.sensorRecoveryStable,
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),captainId=captain,leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
- local st=M.status(mission,s,radar)
+ local st=M.status(flight:view(),s,radar)
  st.x,st.y,st.z=s.x,s.y,s.z
  st.heading,st.speed,st.vy=s.heading,s.speed,s.vyWorld
  st.pitch,st.roll,st.tilt=s.pitch,s.roll,s.tilt
@@ -396,22 +368,22 @@ local function status()
  st.pressure,st.angularSource,st.linearSource=s.pressure,s.angularSource,s.linearSource
  st.driveLimit=E.diag and E.diag.limit;st.learnedCap=E.diag and E.diag.learnedCap;st.gyroUse=E.diag and E.diag.utilization
  st.gyroSaturated=E.diag and E.diag.saturated;st.burnersFilled=E.gas.filled;st.burnersFillKnown=E.gas.knownFill
- st.gasFull=E.gas.full;st.burnerCount=E.gas.count;st.gasVolume=E.gas.volume;st.gasZones=E.gas.zones;st.faultLatched=faultLatched;st.regHz=s.rawDt>0 and 1/s.rawDt or 0
+ st.gasFull=E.gas.full;st.burnerCount=E.gas.count;st.gasVolume=E.gas.volume;st.gasZones=E.gas.zones;st.faultLatched=flight.faultLatched;st.regHz=s.rawDt>0 and 1/s.rawDt or 0
  st.collective,st.motors=E.collective,E.cmd
  st.reverseActive=E.diag and E.diag.reverseActive
  st.gasMin,st.gasMax=E.gasMin,E.gasMax
  st.burnersAt500=E.burnersAt500
- st.armed=mission.dest~=nil
+ st.armed=flight:view().dest~=nil
  st.operator,st.group,st.ship=B.operator,B.group,B.ship
  st.captainId,st.coreId=captain,os.getComputerID()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=received,rawCount,netCount,rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
- st.centerClearance=R.centerClearance(s);st.arrivalBlocker=mission.arrivalBlocker;st.downReadings=radar and radar.downReadings
+ st.centerClearance=R.centerClearance(s);st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
- st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
- st.reserveReason=mission.reserveReason;st.reserveSeconds=mission.reserveSeconds;st.departBlocker=mission.departBlocker
- st.faultReason=faultReason
+ st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
+ st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker
+ st.faultReason=flight.faultReason
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil
  st.poseAge=math.max(0,os.clock()-s.time);st.poseValid=poseFresh(s) and (not recovery or recovery.stableSince~=nil)
@@ -419,12 +391,13 @@ local function status()
   st.sensorReason=recovery.reason;st.sensorElapsed=os.clock()-recovery.started
   st.sensorStable=recovery.stableSince and math.max(0,os.clock()-recovery.stableSince) or 0
   st.sensorStableRequired=C.sensorRecoveryStable
-  st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil;st.radarReady=false
-  if not faultLatched then st.phase='SENSOR_RECOVERY';st.message=recovery.reason end
+  st.resumePhase=flight:view().phase;st.arrivalAligned=false;st.etaSeconds=nil;st.radarReady=false
+  if not flight.faultLatched then st.phase='SENSOR_RECOVERY';st.message=recovery.reason end
  end
- st.resumePending=awaitingResume;st.resumeReady=awaitingResume and not not resumeConditions();st.movementAuthorized=mission.dest~=nil and not awaitingResume and not faultLatched
- if bootResume and not recovery and not faultLatched then
-  if awaitingResume then st.phase='HOLD';st.recovering=false;st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil
+ local contract=flight:contract();st.flightState=contract;st.planRevision=contract.planRevision
+ st.resumePending=contract.resumePending;st.resumeReady=contract.resumePending and not not resumeConditions();st.movementAuthorized=contract.movementAuthorized
+ if flight.bootResume and not recovery and not flight.faultLatched then
+  if flight.awaitingResume then st.phase='HOLD';st.recovering=false;st.resumePhase=flight:view().phase;st.arrivalAligned=false;st.etaSeconds=nil
    st.message=st.resumeReady and 'Saved route held - new captain clearance required' or 'Saved route held - waiting for fresh sensors and hardware'
   else st.phase='SENSOR_RECOVERY';st.recovering=true;st.message='Restoring saved flight - waiting for radar';st.sensorReason=st.message end
  end
@@ -443,8 +416,8 @@ local function display()
   term.setCursorPos(1,1)
   print(B.ship..' | CORE v1.6.1')
   print('Captain #'..captain..' | '..(link or 'No modem'))
-  print((st and st.phase or mission.phase)..' | '..(st and (st.faultReason or st.message) or mission.message))
-  if mission.returning then print(C.fixedRadarLayout and 'Revalidating parked arrival - audio silent' or 'Returning to saved arrival - audio silent') end
+  print((st and st.phase or flight:view().phase)..' | '..(st and (st.faultReason or st.message) or flight:view().message))
+  if flight:view().returning then print(C.fixedRadarLayout and 'Revalidating parked arrival - audio silent' or 'Returning to saved arrival - audio silent') end
   if recovery then print(string.format('Sensor: %.1fs / stable %.1fs',os.clock()-recovery.started,recovery.stableSince and os.clock()-recovery.stableSince or 0)) end
   if st then
    if link then
@@ -465,8 +438,8 @@ local function display()
    print('Drive cap '..B.num(st.driveLimit,'%.0f')..' | Gyro '..B.num(st.gyroUse and st.gyroUse*100,'%.0f')..'%')
    print('Pressure '..B.num(st.pressure,'%.3f')..' | Loop '..B.num(st.regHz,'%.1f')..' Hz')
    if st.phase=='ALIGN' or st.phase=='DESCEND' or st.phase=='ARRIVED' then
-    print('Arrival gate: '..tostring(mission.arrivalBlocker or '--'))
-    print('Dist '..B.num(st.distanceRemaining,'%.2f')..' | HE '..B.num(mission.arrivalHeading and math.abs(A.angle(mission.arrivalHeading,st.heading)),'%.2f')..' | VY '..B.num(st.vy,'%.2f'))
+    print('Arrival gate: '..tostring(flight:view().arrivalBlocker or '--'))
+    print('Dist '..B.num(st.distanceRemaining,'%.2f')..' | HE '..B.num(flight:view().arrivalHeading and math.abs(A.angle(flight:view().arrivalHeading,st.heading)),'%.2f')..' | VY '..B.num(st.vy,'%.2f'))
     print('Center '..B.num(st.centerClearance,'%.2f')..' | Down0 '..B.num(radar and radar.down0Distance,'%.2f')..' | Limit '..tostring(radar and radar.limitingRadar or '--'))
     local ds=st.downReadings or {};local raw={};for i=0,5 do local v=ds['down_'..i];raw[#raw+1]=B.num(v and v.raw,'%.1f') end
     print('Down raw 0-5: '..table.concat(raw,'/'))
