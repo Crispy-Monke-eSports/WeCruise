@@ -33,7 +33,6 @@ function S.valid(q,m)
  end
  if q.y~=nil and (not finite(q.y) or q.y<C.minY or q.y>C.guardY) then return false end
  if (q.stage=='MOVE' or q.stage=='ASSESS' or q.stage=='SELECTED') and not finite(q.y) then return false end
- if q.stage=='COMPLETE' and m.phase~='ARRIVED' and not m.returning then return false end
  for i,v in ipairs(q.results) do if type(v)~='table' or v.index~=i or type(v.reason)~='string' or #v.reason>100 then return false end end
  return true
 end

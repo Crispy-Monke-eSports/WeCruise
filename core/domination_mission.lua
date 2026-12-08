@@ -440,7 +440,7 @@ function M.resume(m,s)
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  local wasLocal=m.localManeuver;m.localManeuver=nil
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then
-  m.phase=m.siteSearch.stage=='SELECTED' and 'ALIGN' or 'SEARCH_SITE';m.message='Revalidating authorized site search';return
+  m.phase=m.siteSearch.stage=='SELECTED' and 'ALIGN' or 'SEARCH_SITE';m.arrivalDecisionId=nil;m.message='Revalidating authorized site search';return
  end
  if prior=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.message='Revalidating previous terrain assessment';m.waitHoldY=nil;m.arrivalDecisionId=nil;m.arrivalConflictSince=nil;return end
  local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)

@@ -228,7 +228,7 @@ local function logo(x,y,maxW,maxH)
  for i,r in ipairs(l.rows)do screen.setCursorPos(x,y+i-1);screen.blit(r[1],r[2],r[3])end
  return l.w
 end
-local names={WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='STIGER',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',SENSOR_RECOVERY='STABILISERAR',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
+local names={WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',STANDBY='KLAR FÖR AVGÅNG',ASCEND='STIGER',DEPART='STIGER',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',SEARCH_SITE='SÖKER ANKOMSTPLATS',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',REALIGN='RIKTAR SKEPPET',DESCEND='SJUNKER',ARRIVED='FRAMME',HOLD='FLYGNING PAUSAD',SENSOR_RECOVERY='STABILISERAR',FAULT='FLYGNING AVBRUTEN',ESTOP='NÖDSTOPP',OFFLINE='ANSLUTNING SAKNAS'}
 local function phaseColor(p)
  if p=='FAULT' or p=='ESTOP' then return C.red elseif p=='SENSOR_RECOVERY' or p=='WAIT_CLEARANCE' or p=='HOLD' or p=='REALIGN' or p=='OFFLINE' then return C.amber elseif p=='STANDBY' then return C.muted else return C.green end
 end
@@ -553,6 +553,7 @@ local function draw()
  local s=fresh and status or {phase='OFFLINE'}
  local d=type(s.destination)=='table' and s.destination or nil
  local phase=names[s.phase] or 'OKÄND STATUS'
+ if s.phase=='SEARCH_SITE' and s.siteSearch and s.siteSearch.stage=='EXHAUSTED' then phase='HÅLLER POSITION' end
  local progress=s.phase=='ARRIVED' and 1 or (d and finite(s.progress) and clamp(s.progress,0,1) or 0)
  local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'DESTINATION' or (fresh and 'INVÄNTAR MÅL' or 'ANSLUTNING SAKNAS'))
  if d and s.departurePending then dest='NÄSTA: '..dest end
@@ -570,7 +571,7 @@ local function draw()
   elseif mode=='manual' and manualPage=='coordinates' then coordinateSlide(1,2,W,H-1,s)
   elseif mode=='manual' and manualPage=='balloon' then balloonSlide(1,2,W,H-1,s)
   elseif mode=='manual' then
-   local val=({x=grouped(s.x,1),z=grouped(s.z,1),altitude=number(s.y,1),clearance=number(s.groundClearance,1),speed=number(s.speed,2),heading=heading(s.heading) or '--',distance=grouped(s.distanceRemaining,0),eta=eta(s.etaSeconds),elapsed=eta(s.elapsed),balloon=grouped(s.gasVolume,0),motors=rpm((s.motors or {}).M1)})[manualPage]
+   local val=({x=grouped(s.x,1),z=grouped(s.z,1),altitude=number(s.y,1),clearance=number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),speed=number(s.speed,2),heading=heading(s.heading) or '--',distance=grouped(s.distanceRemaining,0),eta=eta(s.etaSeconds),elapsed=eta(s.elapsed),balloon=grouped(s.gasVolume,0),motors=rpm((s.motors or {}).M1)})[manualPage]
    metricSlide(1,2,W,H-1,Pages.labels[manualPage],val or '--',nil)
   else
    big(1,2,W,math.max(1,math.floor((H-1)/2)),dest,C.white,C.navy,2)
@@ -604,13 +605,13 @@ local function draw()
   distance={'BLOCK KVAR',grouped(s.distanceRemaining,0),arrival and ('SLUTKURS '..arrival) or nil},
   speed={'FART',number(s.speed,2),'BLOCK/S'},
   altitude={'HÖJD Y',number(s.y,1),finite(targetY) and ('MÅLHÖJD '..number(targetY,0)) or nil},
-  clearance={'MARKFRIGÅNG',number(s.groundClearance,1),d and finite(d.clearance) and ('ANKOMSTMÅL '..number(d.clearance,1)) or 'BLOCK ÖVER MARK'},
+  clearance={'MARKFRIGÅNG',number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),d and finite(d.clearance) and ('ANKOMSTMÅL '..number(d.clearance,1)) or 'BLOCK ÖVER MARK'},
   eta={'TID TILL MÅL',eta(s.etaSeconds),'UPPSKATTAD FÄRDTID'},
   elapsed={'FÄRDTID',eta(s.elapsed),s.phase=='ARRIVED' and 'GENOMFÖRD RESA' or 'SEDAN AVGÅNG'},
   heading={'AKTUELL KURS',heading(s.heading) or '--',arrival and ('SLUTKURS '..arrival) or nil},
   climb={'STIGNING KVAR',finite(targetY) and finite(s.y) and number(math.max(0,targetY-s.y),1) or '--','BLOCK TILL KRYSSHÖJD'},
   arrival={'ANKOMST','FRAMME','TACK FÖR ATT NI RESER MED OSS'},
-  overview={'FLYGSTATUS',phase,s.departurePending and 'AVGÅNG EJ GODKÄND' or nil},
+  overview={'FLYGSTATUS',phase,s.departurePending and 'AVGÅNG EJ GODKÄND' or (s.siteSearch and s.siteSearch.stage~='COMPLETE' and ('SÖKNING '..s.siteSearch.index..'/'..s.siteSearch.attempts) or nil)},
  }
  if id=='balloon' then balloonSlide(2,slideY,W-2,slideH,s)
  elseif id=='coordinates' then coordinateSlide(2,slideY,W-2,slideH,s)
