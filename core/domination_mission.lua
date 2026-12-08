@@ -1,7 +1,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local M={guard=C.guardY,minY=C.minY,minClearance=1,maxClearance=255,clearanceTolerance=0.25}
 local finite,clamp=A.finite,A.clamp
-local V=require('domination_vertical')
+local V=require('domination_vertical');local P=require('domination_performance')
 local headings={north=180,south=0,west=270,east=90}
 local function profile(s,g,arrival)
  g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
@@ -45,12 +45,14 @@ end
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
+ m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
- m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.phase,m.message='DEPART','Climb before translation';return true
 end
 function M.hold(m,s,reason)
+ m.effectiveCruiseY=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
@@ -88,7 +90,7 @@ local function navigate(m,s,gas)
   local radarOK=not C.requireRadarDeparture or (radar and radar.ready and (ground or radar.kind=='NO RETURN'))
   if radarOK then m.departRadarHold=nil end
   local settled=radarOK and canDepart and math.abs(s.y-m.departY)<=1 and math.abs(s.vyWorld)<=0.25
-   and s.tilt<2 and math.abs(s.yawRate)<=0.5 and math.abs(A.angle(m.depart.heading,s.heading))<=C.alignExit and s.speed<=0.3 and gas and gas.ready
+   and s.tilt<2 and math.abs(s.yawRate)<=0.5 and math.abs(A.angle(m.depart.heading,s.heading))<=C.alignExit and s.speed<=0.3 and gas and gas.ready and (not C.fixedRadarLayout or m.reserveReady)
   m.departSettled=settled and (m.departSettled or s.time) or nil
   if m.departSettled and s.time-m.departSettled>=2 then
    m.phase=dist<=1 and 'ALIGN' or 'REALIGN';m.message='Climb complete - aligning'
@@ -116,7 +118,7 @@ local function navigate(m,s,gas)
    if safe and (m.alignSince and s.time-m.alignSince>=C.alignSettle or (not m.aligned and courseError<0.1 and math.abs(s.yawRate)<0.1)) then
     m.phase='CRUISE';m.aligned=true;m.alignSince=nil
    else
-    g.heading=course;g.y=C.cruiseY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
+    g.heading=course;g.y=P.cruise(m);g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
     m.message='Aligning for cruise - braking translation'
     if ground and radar.clearance<C.minTravelClearance then
      g.heading=s.heading;g.alignTurn=false;g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
@@ -128,10 +130,10 @@ local function navigate(m,s,gas)
  end
  if m.phase=='CRUISE' or m.phase=='ALT_HOLD' then
   if dist>1 or s.speed>0.3 then
-   local approachingCeiling=s.y+math.max(0,s.vyWorld)*C.ceilingBrake>=C.cruiseY-1
+   local approachingCeiling=s.y+math.max(0,s.vyWorld)*C.ceilingBrake>=P.cruise(m)-1
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
-   g.y=C.cruiseY;g.travel=true;g.fullCruise=true;g.preferGas500=false
+   g.y=P.cruise(m);g.travel=true;g.fullCruise=true;g.preferGas500=false
    if ground and radar.clearance<C.minTravelClearance then
     g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
     g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
@@ -143,7 +145,7 @@ local function navigate(m,s,gas)
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) then
-  m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true
+  m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
  -- Gate descent on continuous final heading and stationary horizontal position. A loss
@@ -164,7 +166,7 @@ local function navigate(m,s,gas)
   return g
  end
  m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
- g.y=target;g.arrivalAligned=true
+ g.y=target;g.arrivalAligned=true;g.arrivalClearance=d.clearance
  profile(s,g,true)
  -- Slow correction upwards when below requested arrival height.
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
@@ -197,12 +199,22 @@ function M.resume(m,s)
  if landing and near and headingOK then
   m.phase='ALIGN';m.message='Revalidating saved arrival position'
  else
-  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(C.cruiseY,s.y))
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,C.fixedRadarLayout and P.cruise(m) or math.max(P.cruise(m),s.y))
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end
-function M.step(m,s,gas)
+function M.step(m,s,gas,diag)
+ P.update(m,s,gas,diag,V.floorY(s))
+ if C.fixedRadarLayout and m.dest and m.phase=='ARRIVED' and A.norm(m.dest.x-s.x,m.dest.z-s.z)>1 then M.resume(m,s) end
  local g=navigate(m,s,gas)
+ if C.fixedRadarLayout and m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
+  g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
+  if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
+  m.message=m.performance or 'Lift reserve unavailable'
+ end
+ g=V.protect(s,g)
+ if C.fixedRadarLayout and m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
+ if C.fixedRadarLayout and g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
  if m.dest and m.flightId and not m.returning and not m.savedArrived then
   -- Announce departure only once the authorized departure procedure can run.
   if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then announce(m,'departure') end
@@ -212,7 +224,7 @@ function M.step(m,s,gas)
   if m.phase=='ARRIVED' then announce(m,'arrival') end
  end
  if m.returning and m.phase=='ARRIVED' then m.returning=nil end
- return V.protect(s,g)
+ return g
 end
 function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
@@ -220,7 +232,7 @@ function M.status(m,s,radar)
  local heading=m.pending and (m.pending.heading or (rem>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading)) or m.arrivalHeading
  local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
  if m.phase=='ARRIVED' then progress=1 end
- return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=C.cruiseY,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
+ return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
  elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(s),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY(s))<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}

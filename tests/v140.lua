@@ -1,5 +1,5 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local A=require('domination_math');local V=require('domination_vertical');local M=require('domination_mission');local F=require('domination_control');local Z=require('domination_balloons')
 local n=0;local function check(x,msg)assert(x,msg);n=n+1 end
 local function near(a,b)return math.abs(a-b)<1e-6 end

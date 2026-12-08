@@ -114,7 +114,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
- if diag and diag.saturated and step>0 then step=0 end
+ if diag and diag.saturated and step>0 and (not C.fixedRadarLayout or error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
  if s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked) then step=math.max(0,step) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)

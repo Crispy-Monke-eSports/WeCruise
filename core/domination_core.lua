@@ -6,7 +6,8 @@ local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
 local X=require('domination_blackbox')
-local V=require('domination_vertical')
+local V=require('domination_vertical');local P=require('domination_performance')
+local brakeState={}
 assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.seaHullOffset>=0 and C.seaClearance>=1 and C.seaBrakeDelay>=0 and C.descentBrake>0 and V.floorY()<=C.cruiseY and V.floorY()<=C.guardY,'Invalid sea-level safety configuration')
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local args={...}
@@ -95,6 +96,7 @@ end
 -- Recovery is an overlay: preserve route, flight ID and announcement history until a real fault.
 local function resetDwell()
  mission.departSettled=nil;mission.alignSince=nil;mission.arrivalAlignSince=nil
+ mission.plateauSince=nil;mission.reserveSince=nil;mission.reserveReady=nil
  mission.arrivalAligned=false;mission.dwell=nil;mission.holdY=nil
 end
 local function sensorBad(reason,now)
@@ -154,7 +156,7 @@ local function stabilize()
    local ran,good,why=pcall(E.stopDrive)
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
-   s.radar=radar
+   s.radar=radar;s.brakeFactor=brakeState.brakeFactor;s.brakeUnavailable=brakeState.brakeUnavailable
    sample=s
    if restoreHold then
     -- Unclear/held routes do not seek a stale parked pose across a restart.
@@ -167,6 +169,8 @@ local function stabilize()
     -- No M1/M2/T1, yaw, navigation, descent, or burner target changes during recovery.
     g={x=s.x,z=s.z,heading=s.heading,y=recovery.y or s.y,vlimit=0.35,climbLimit=0.35,descentLimit=0,noTranslate=true,recovery=true}
    elseif bootResume then g={x=s.x,z=s.z,heading=s.heading,y=s.y,vlimit=0,noTranslate=true,recovery=true}
+   elseif mission.dest and not g and C.fixedRadarLayout then
+    g={x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
    elseif mission.dest and not g and goalTime then fault('Flight goal stale') end
    if faultLatched and g then g.noTranslate=true end
    -- Latch loss of arrival permission in the fast loop, not just at radar cadence.
@@ -203,7 +207,11 @@ local function navigate()
    if not recovery and generation==gen then
     local current=sample
     if current and os.clock()-current.time<C.sensorTimeout then
-     if radar and radar.kind=='terrain' then radar.clearance=current.y-radar.surfaceRefY end
+     if radar and radar.kind=='terrain' then
+      local low=C.fixedRadarLayout and R.lowest(current)
+      if low and radar.surfaceWorldY then radar.surfaceRefY=radar.surfaceWorldY-low end
+      radar.clearance=current.y-radar.surfaceRefY
+     end
      current.radar=radar
      if bootResume and mission.dest then
       if not radar or not radar.ready or (radar.kind~='terrain' and radar.kind~='NO RETURN') or not hardwareReady(os.clock()) then
@@ -214,7 +222,10 @@ local function navigate()
       end
      end
      local passed,g=true,nil
-     if not bootResume then passed,g=pcall(M.step,mission,current,E.gas) end
+     if not bootResume then
+      current.brakeFactor=P.observeBrake(brakeState,current,E.diag);current.brakeUnavailable=brakeState.brakeUnavailable
+      passed,g=pcall(M.step,mission,current,E.gas,E.diag)
+     end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
       if persist() then goal,goalTime=g,os.clock() else goal,goalTime=nil,nil end;report('Drive',nil)
@@ -327,8 +338,10 @@ local function status()
  st.operator,st.group,st.ship=B.operator,B.group,B.ship
  st.captainId,st.coreId=captain,os.getComputerID()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=received,rawCount,netCount,rejected
- st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure
+ st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
+ local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
+ st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=mission.reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or E.diag and E.diag.radarHold and 'RADAR_HOLD' or st.safetyStatus
  st.faultReason=faultReason
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil
@@ -380,7 +393,7 @@ local function display()
    if checkpointError then print('BLACKBOX: '..tostring(checkpointError)) end
    end
   end
-  for _,key in ipairs({'Level','Hardware','Drive','Gas','Bearings','Pressure','Link'}) do
+  for _,key in ipairs({'Level','Hardware','Drive','Gas','Bearings','Pressure','Physics','Link'}) do
    if issues[key] then print(key..': '..issues[key]) end
   end
   sleep(0.5)
@@ -405,6 +418,7 @@ local function pressure()
  while true do
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
+  if C.fixedRadarLayout then local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil) end
   sleep(C.pressureInterval)
  end
 end

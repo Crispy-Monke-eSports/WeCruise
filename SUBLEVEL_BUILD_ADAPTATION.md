@@ -1,4 +1,4 @@
-# LZ 01 – fast sublevelbygge (2026-12-08)
+# LZ 01 – fast geometri, dynamisk fysik (2026-12-08)
 
 Källa: uppladdad sublevels.zip, r.0.0.0.slvls, post 1, Avionics-kontrollerns PeripheralNames och block entities. Bow/NamedFor = south (+Z). 19 radarblock och 12 propellerlager. Inga manuella namn; Avionics sparar namn per blockposition.
 
@@ -11,8 +11,22 @@ Källa: uppladdad sublevels.zip, r.0.0.0.slvls, post 1, Avionics-kontrollerns Pe
 | Upp | up_0–1 | 2 |
 | Akter | saknas | 0 |
 
-Referensblock: down_0, plotkoordinater (20481039,101,20485128). Alla individuella koordinater och propellerlagrens referenspunkter finns i domination_radar.lua. Statisk blockomslutning 57 × 41 × 102, inte propellrarnas svepta volym. Motor-ID och polaritet samt PID bevaras. Aktuell rotationPoint och quaternion korrigerar för masscentrum och lutning; byggnation utanför den uppmätta omslutningen måste kalibreras om. Återmontering som flyttar plotkoordinater eller tilldelar nya namn kräver ny verifiering.
+## Permanent geometri
 
-Höjd- och monteringskompenserad minsta nedåtradarfrigång, samtliga förväntade enheter per grupp, stopp vid saknad grupp eller hinder, kontroll i snabb motorreglering och vertikal/gasreglering. Ingen automatisk backning; negativt framåtpådrag tillåts endast för bromsning av framåtfart. Ingen blind automatisk undanmanöver eller stigning runt hinder. Uppåtradar kan blockera stigning. Rutten bevaras vid radarhåll.
+Referensblock: down_0, plotkoordinater (20481039,101,20485128). Alla individuella koordinater och propellerlagrens referenspunkter finns i domination_radar.lua. Statisk blockomslutning 57 × 41 × 102; kaptenen har bekräftat att nya hytter, balkonger och last inte överskrider den. Motor-ID, polaritet och PID bevaras. Aktuell rotationPoint och quaternion korrigerar för masscentrum och lutning och omvandlar enskilda radarträffar till världspunkter. Navigationskoordinaterna är fortsatt posepositionen. Rotation bedöms med en konservativ omslutningsradie kring den aktuella rotationspunkten.
 
-Begränsningar: separata smala strålar, ingen mättidsstämpel från Avionics, ingen säker detektering av oladdade chunks, ingen akterradar. Skyddet kan inte garantera fri svept volym eller bromsning med verklig massa; ingen fullständig autonom hinderundvikning. Bromsparametrarna måste mätas i spelet. Fast krysshöjd 226 är oförändrad; adaptiv lyftbegränsning är inte del av denna PR. Kör preflight och säkrade lågfarstester före fri flygning. Bevara blackbox.
+De monterade propellerbladens exakta geometri finns inte i den tillgängliga sublevelns block-NBT. Därför används preliminära och justerbara omslutande cylindrar per lager: radie 16 (lyft), 12 (huvud), 8 (sida), axial marginal 3 block från lagercentrum. Sammanlagd konservativ box blir 82 × 41 × 102. Dessa är valda säkerhetsantaganden, inte uppmätta bladmått. Bekräfta att samtliga roterande delar ryms inom dessa cylindrar i spelet före fri flygning; öka radie/marginal om det behövs. Ingen ändring av skrovet krävs. Återmontering som flyttar plotkoordinater eller tilldelar nya namn kräver ny verifiering.
+
+## Dynamisk flygprestanda
+
+Massan, masscentrum och hela tröghetstensorn läses i en långsammare worker via tidigare verifierade Sable-metoder. Referensmassa 13323,75 och yaw-tröghet 7409856,573736254 från skeppsinventeringen. Modellen får endast sänka de tidigare uppskattade bromsgränserna, proportionellt mot massförhållande och lufttryck; yaw-raten reduceras vid ökad yaw-tröghet. En tresekunders observation under motbromsning kan sänka bromsmodellen ytterligare. Utebliven bromsverkan låser ny framdrift till Core startas om efter felsökning. Inlärd bromsfaktor är endast i RAM. Detta är inte en uppmätt kraftmodell eller en fullständig reglerallokering utifrån tröghetstensorn.
+
+Önskad krysshöjd ändrad från Y226 till **Y185**, baserat på kaptenens uppskattade maximala lyfthöjd omkring Y200. Om fulla ballonger och hög kollektivinsats ger en stabil platå i 30 sekunder väljs en lägre målhöjd 15 block under observerad platå, endast om radar och havsnivåspärr medger den. Ny horisontell färd kräver ny stabil höjd, lyftreserv och ordinarie avgångsdwell. En lägre effektiv höjd sparas i befintlig blackbox-schema 1 som valfritt fält; tidigare sparfiler går att läsa. Ingen automatisk höjning av den anpassade krysshöjden under samma flygning. Om tillräcklig lyftreserv inte finns bevaras rutten och framdriften spärras. Gamla navigationsmål kan inte kringgå radarspärrarna i den snabba regleringen.
+
+## Hinder
+
+Höjd- och monteringskompenserad minsta nedåtradarfrigång, samtliga förväntade enheter per grupp, stopp vid saknad grupp eller hinder, kontroll i snabb motorreglering och vertikal/gasreglering. Fartgräns från bromssträckan, rörelse sedan radarmätningen samt extra marginal för den cachade radarträffen. Radaravläsningar parallelliseras. Träffpunkter är uppskattade, inte tidsstämplade i Avionics. Ingen automatisk backning; negativt framåtpådrag tillåts endast för bromsning av framåtfart. Ingen blind automatisk undanmanöver eller stigning runt hinder. Uppåtradar kan blockera stigning. Rutten bevaras vid radarhåll. Ingen ny världsgränsspärr; tidigare destinationsvalidering är oförändrad enligt kaptenens instruktion.
+
+## Provning och begränsningar
+
+Separata smala strålar kan missa hinder mellan dem. Avionics ger ingen mättidsstämpel eller säker indikator för oladdade chunks; NO RETURN är inte en garanterat fri volym. Ingen akterradar. Skyddet kan inte garantera fri svept volym eller bromsning med verklig massa; ingen fullständig autonom hinderundvikning. Bromsparametrarna, lyftreserven och propelleromslutningen måste verifieras i spelet. Börja med säkrat skepp och lågfarstester. Kontrollera alla 19 radarnamn, pose och massdata via preflight. Bevara blackbox vid uppdatering.

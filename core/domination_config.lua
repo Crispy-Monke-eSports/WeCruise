@@ -43,7 +43,7 @@ return {
  precisionMax=24,precisionFall=70,precisionRise=30,rateBlend=0.65,pressureInterval=1,
  arrivalTilt=0.8,arrivalRate=0.6,arrivalDwell=3,arrivalMargin=0.0,
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
- cruiseY=226,guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
+ cruiseY=185,guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaLevelY=63,seaClearance=1,seaHullOffset=18,seaBrakeDelay=1,
  takeoffRise=5,takeoffClearance=6, minTravelClearance=3,
@@ -52,6 +52,10 @@ return {
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  -- Exact automatic names and offsets in domination_radar.lua; no aft sensor in save.
  fixedRadarLayout=true,
+ -- Survey reference and conservative provisional sweep envelope; verify in-game.
+ referenceMass=13323.75,referenceYawInertia=7409856.573736254,physicsMaxAge=4,
+ liftReserveCollective=52,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,
+ rotorLiftRadius=16,rotorMainRadius=12,rotorSideRadius=8,rotorAxialMargin=3,
  requireRadarDeparture=true,
  -- Candidate bearing groups reconstructed from names and command/rotation time series of session_0001.
  -- A persistent near-stop limits cruise; it does not latch FAULT based on an unverified mapping.

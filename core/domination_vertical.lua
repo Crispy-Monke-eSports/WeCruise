@@ -1,5 +1,5 @@
 -- Common vertical target for mission, fast gyro and slow gas regulator.
-local A=require('domination_math');local C=require('domination_config');local V={};local R=require('domination_radar')
+local A=require('domination_math');local C=require('domination_config');local V={};local R=require('domination_radar');local P=require('domination_performance')
 -- The floor is independent of the downward radar's terrain return.
 function V.floorY(s)
  local low=C.fixedRadarLayout and s and R.lowest(s)
@@ -9,7 +9,7 @@ end
 -- stopping envelope, demand immediate braking rather than another descent step.
 function V.seaSinkLimit(s)
  local gap=math.max(0,s.y-V.floorY(s))
- local a,delay=C.descentBrake,C.seaBrakeDelay
+ local a,delay=C.descentBrake*P.factor(s),C.seaBrakeDelay
  local v=math.max(0,-(s.vyWorld or 0))
  if gap<=v*delay+v*v/(2*a) then return 0 end
  return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay)
@@ -47,17 +47,18 @@ function V.limits(s,y,arrival)
  local climb=C.climbSpeed+(C.climbMax-C.climbSpeed)*factor
  local sink=C.descentNear+(C.descentMax-C.descentNear)*factor
  local gap=s.y-y
- climb=math.min(climb,math.sqrt(2*C.climbBrake*math.max(0,-gap)))
+ climb=math.min(climb,math.sqrt(2*C.climbBrake*P.factor(s)*math.max(0,-gap)))
  if arrival then
   -- Preserve the final approach envelope; brake earlier at higher speeds.
-  sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,math.sqrt(2*C.descentBrake*math.max(0,gap-C.descentCushion))))
- else sink=math.min(sink,math.sqrt(2*C.descentBrake*math.max(0,gap))) end
+  sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,math.sqrt(2*C.descentBrake*P.factor(s)*math.max(0,gap-C.descentCushion))))
+ else sink=math.min(sink,math.sqrt(2*C.descentBrake*P.factor(s)*math.max(0,gap))) end
  if not agl then sink=math.min(sink,C.descentNear) end
  if s.tilt>2 or math.abs(s.pitchRate or 0)>1 or math.abs(s.rollRate or 0)>1 then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
 end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
+ if C.fixedRadarLayout then local r=s.radar;if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end end
  return math.abs(A.angle(g.heading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
   and A.norm(g.x-s.x,g.z-s.z)<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
 end

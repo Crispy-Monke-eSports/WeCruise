@@ -1,7 +1,7 @@
 -- One allocator owns all seven motors. No peripheral calls in this module.
 local A=require('domination_math');local C=require('domination_config')
 local F={};local clamp,round,slew=A.clamp,A.round,A.slew
-local V=require('domination_vertical')
+local V=require('domination_vertical');local P=require('domination_performance')
 local function force(r) return C.liftMax*(r/C.liftMax)^C.thrustExponent end
 local function rpm(f) return C.liftMax*(math.max(0,f)/C.liftMax)^(1/C.thrustExponent) end
 local lo,hi=force(C.liftMin),force(C.liftMax)
@@ -142,8 +142,9 @@ function F.step(f,s,g,health)
  local m,t=0,0
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
-  local brake=math.sqrt(2*C.brakeAccel*math.max(0,distance-C.brakeDelay*s.speed))
+  local brake=math.sqrt(2*P.brake(s)*math.max(0,distance-C.brakeDelay*s.speed))
   local speedGoal=math.min(g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or 0.35,0.32*distance,brake)
+  if C.fixedRadarLayout then speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s))) end
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
   local factor=speedGoal/math.max(distance,0.001)
@@ -156,7 +157,10 @@ function F.step(f,s,g,health)
   m=clamp(C.forwardSign*(g.travel and 120 or 45)*forwardError,-cap,cap)
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
   -- Aim at full thrust only with measured braking room and alignment.
-  if g.travel and g.fullCruise and not f.precision and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
+  if g.travel and g.fullCruise and not f.precision and (not C.fixedRadarLayout or speedGoal>s.speed+2) and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
+ end
+ if C.fixedRadarLayout and g and g.brakeOnly then
+  if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end
  end
  local hard=hardFault or severe
  if hard then f.main,f.side=0,0 else
@@ -168,13 +172,15 @@ function F.step(f,s,g,health)
  local turn=g and g.alignTurn
  local yawBudget=turn and C.alignYawMax or C.yawMax
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
- local rateCap=(turn and C.alignRate or 1)/(1+0.10*s.speed)
+ local rateCap=(turn and C.alignRate or 1)*P.turn(s)/(1+0.10*s.speed)
  -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
  local rateGoal=clamp(C.yawKp*err,-math.min(rateCap,stopRate),math.min(rateCap,stopRate))
+ if g and g.rotationBlocked then rateGoal=0;f.yTrim=0 end
  local yawError=rateGoal-s.yawRate
  local yawRaw=C.yawKd*yawError+f.yTrim+ff.yawSide*f.side
- if not hard and (math.abs(yawRaw)<yawMax or yawRaw*yawError<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
+ if g and g.rotationBlocked then yawRaw=C.yawKd*yawError;if math.abs(s.yawRate)<.1 then f.yaw=0 end end
+ if not hard and not (g and g.rotationBlocked) and (math.abs(yawRaw)<yawMax or yawRaw*yawError<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
  f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or C.yawSlew,dt),-yawMax,yawMax)
  -- No aft radar on this build: reverse thrust is braking only.
@@ -192,6 +198,6 @@ function F.step(f,s,g,health)
  out,use,scale,actual=F.mix(p,r,collective)
  out.M1,out.M2,out.T1=main+yaw,main-yaw,round(f.side)
  f.appliedMain=main;f.wasCruise=not not cruise
- return out,{collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
+ return out,{radarHold=g and g.radarHold or false,collective=rpm(actual),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
 end
 return F

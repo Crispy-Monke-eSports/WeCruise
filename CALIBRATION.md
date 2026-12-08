@@ -4,6 +4,8 @@ Gör stegen med en säkerhetskopia av världen, fri flygkorridor och möjlighet 
 
 ## v1.6.1 – fast radarbygge
 
+Verifiera de preliminära propellercylindrarna (16/12/8 blocks radie, 3 blocks axial marginal) mot samtliga verkliga blad och axlar. Verifiera den dynamiska modellen med olika last, tryck, stigningsplatå och kontrollerad bromsning. Y185 är nytt önskat kryssmål, inte en uppmätt hållbar höjd. Lägre effektiv höjd kräver verifierad lyftreserv. Låsning BRAKE_UNAVAILABLE kräver felsökning och omstart innan ny framdrift. Ingen ny världsgränsspärr.
+
 Se [SUBLEVEL_BUILD_ADAPTATION.md](SUBLEVEL_BUILD_ADAPTATION.md). Kontrollera alla 19 automatiska radarnamn, pose.rotationPoint och scale med preflight, samt fysisk fri sikt inklusive propellrar. Inga nya namn behövs. Den gamla fasta havsnivåoffseten är endast fallback; den uppdaterade modellen använder aktuell pose. Äldre kalibreringsbeskrivningar av enkel radar avser tidigare versioner.
 
 ## 1. Kartlägg hårdvaran

@@ -1,8 +1,8 @@
 -- Fixed LZ01 layout from Avionics PeripheralNames in the 2026-12-08 save.
 -- Coordinates are block offsets from down_0 (20481039,101,20485128), bow +Z.
-local A=require('domination_math');local C=require('domination_config');local R={}
+local A=require('domination_math');local C=require('domination_config');local R={};local P=require('domination_performance')
 R.origin={20481039,101,20485128}
-R.bounds={{-28,0,-49},{29,41,53}} -- block faces; static hull, not swept propellers
+R.hullBounds={{-28,0,-49},{29,41,53}} -- permanent static box, block faces
 R.layout={
  down_0={0,0,0},down_1={16,11,30},down_2={0,3,41},down_3={-16,11,30},
  down_4={-16,11,-30},down_5={16,11,-30},down_6={0,7,-33},
@@ -11,6 +11,19 @@ R.layout={
  starboard_0={-28,13,-39},starboard_1={-28,13,39},starboard_2={-10,8,0},
  up_0={0,40,-11},up_1={0,40,11}}
 R.bearings={aft_port_0={3,13,-36},aft_port_1={10,13,-32},aft_port_2={25,12,-30},aft_port_3={25,14,-30},aft_starboard_0={-25,12,-30},aft_starboard_1={-25,14,-30},aft_starboard_2={-10,13,-32},aft_starboard_3={-3,13,-36},fore_port_0={25,12,30},fore_port_1={25,14,30},fore_starboard_0={-25,12,30},fore_starboard_1={-25,14,30}}
+-- Mounted blade entities are not in the supplied block NBT. These deliberately broad
+-- configurable rotor cylinders are provisional, not measured blade dimensions.
+R.bounds={{-28,0,-49},{29,41,53}}
+for name,p in pairs(R.bearings) do
+ local side=name=='aft_port_0' or name=='aft_starboard_3'
+ local main=name=='aft_port_1' or name=='aft_starboard_2'
+ local radius=side and C.rotorSideRadius or main and C.rotorMainRadius or C.rotorLiftRadius
+ local axis=side and 1 or main and 3 or 2
+ for i=1,3 do local extent=i==axis and C.rotorAxialMargin or radius
+  R.bounds[1][i]=math.min(R.bounds[1][i],p[i]+.5-extent)
+  R.bounds[2][i]=math.max(R.bounds[2][i],p[i]+.5+extent)
+ end
+end
 local dirs={down={0,-1,0},fore={0,0,1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
 local function group(n)return n:match('^(%a+)_') end
 local function validPose(s)
@@ -19,11 +32,18 @@ end
 local function offset(s,x,y,z)
  return A.rot(s.q,x+R.origin[1]-s.pivot[1],y+R.origin[2]-s.pivot[2],z+R.origin[3]-s.pivot[3])
 end
-function R.lowest(s)
+function R.envelope(s)
  if not validPose(s) then return nil end
- local low=math.huge
- for _,x in ipairs({R.bounds[1][1],R.bounds[2][1]}) do for _,y in ipairs({0,41}) do for _,z in ipairs({-49,53}) do local _,dy=offset(s,x,y,z);low=math.min(low,dy) end end end
- return low
+ local low,high,radius=math.huge,-math.huge,0
+ for _,x in ipairs({R.bounds[1][1],R.bounds[2][1]}) do for _,y in ipairs({R.bounds[1][2],R.bounds[2][2]}) do for _,z in ipairs({R.bounds[1][3],R.bounds[2][3]}) do
+  local dx,dy,dz=offset(s,x,y,z);low=math.min(low,dy);high=math.max(high,dy);radius=math.max(radius,A.norm(dx,dy,dz))
+ end end end
+ return low,high,radius
+end
+function R.lowest(s) local low=R.envelope(s);return low end
+function R.worldPoint(s,x,y,z)
+ if not validPose(s) then return end
+ local dx,dy,dz=offset(s,x,y,z);return s.x+dx,s.y+dy,s.z+dz
 end
 local function read(n)
  local ok,c,r=pcall(function()
@@ -43,13 +63,16 @@ local function legacy(s)
 end
 function R.sample(s)
  if not C.fixedRadarLayout then return legacy(s) end
- local out={ready=false,kind='RADAR GEOMETRY INVALID',groups={},obstacles={},time=s.time}
- local low=R.lowest(s);if not low or s.tilt>8 then return out end
+ local out={ready=false,kind='RADAR GEOMETRY INVALID',groups={},obstacles={},hits={},time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
+ local low=R.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true
  for g in pairs(dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
+ local readings,jobs={},{}
+ for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local d,k=read(name);readings[name]={d,k} end end
+ if parallel and parallel.waitForAll then parallel.waitForAll(table.unpack(jobs)) else for _,job in ipairs(jobs) do job() end end
  for n,p in pairs(R.layout) do
   local g=group(n);local v=dirs[g];local a=out.groups[g];a.count=a.count+1
-  local d,k=read(n)
+  local d,k=table.unpack(readings[n])
   if d then
    a.online=a.online+1
    local x,y,z=p[1]+.5+v[1]*.51,p[2]+.5+v[2]*.51,p[3]+.5+v[3]*.51
@@ -59,15 +82,16 @@ function R.sample(s)
     gap=low-oy-dy*d;lower=math.min(lower,gap)
     if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
    else
-    local extent=g=='fore' and 53-z or g=='port' and 29-x or g=='starboard' and x+28 or 41-y
+    local extent=g=='fore' and R.bounds[2][3]-z or g=='port' and R.bounds[2][1]-x or g=='starboard' and x-R.bounds[1][1] or R.bounds[2][2]-y
     gap=d-math.max(0,extent)
    end
+   if k~='NO RETURN' then local wx,wy,wz=R.worldPoint(s,x+v[1]*d,y+v[2]*d,z+v[3]*d);out.hits[n]={kind=k,x=wx,y=wy,z=wz} end
    a.distance=math.min(a.distance,gap)
   end
  end
  for g,a in pairs(out.groups) do a.ready=a.online==a.count;a.distance=a.distance<math.huge and a.distance or nil;if g~='down' then out.obstacles[g]=a end end
  local down=out.groups.down;out.ready=down.ready and landable;out.range=lower<math.huge and math.max(0,lower) or nil
- if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
+ if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
@@ -79,19 +103,33 @@ function R.protect(s,g)
  local safe={};for k,v in pairs(g) do safe[k]=v end
  local function brake(v,a,delay)return v*delay+v*v/(2*a) end
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
- local turn=math.abs(A.angle(g.heading or s.heading,s.heading))>2 or g.alignTurn or yaw>.5
- local limit=10+brake(speed,C.brakeAccel,C.brakeDelay)
- local low=d and d-(math.max(0,-vy)*math.max(0,s.time-r.time)+.5*math.max(0,-vy))
- local rotating=turn and (not p or not t or not f or math.min(p,t,f)<60)
- local moving=not f or not p or not t or not low or math.min(p,t)<4 or f<limit or low<C.minTravelClearance or rotating
+ local heading=g.heading or s.heading
+ if g.travel and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
+ local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
+ local _,_,radius=R.envelope(s);radius=radius or 80
+ local drift=fresh and A.norm(s.x-r.x,s.z-r.z) or 0
+ local ax,ay,az=0,0,0
+ if fresh and r.q and s.q then ax,ay,az=A.rotation(A.mul(s.q,A.conj(r.q))) end
+ local angular=math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
+ local uncertainty=drift+speed*.5+angular
+ if f then f=f-uncertainty end;if p then p=p-uncertainty end;if t then t=t-uncertainty end
+ local limit=10+brake(speed,P.brake(s),C.brakeDelay)
+ local hullLow=R.lowest(s)
+ local low=d and hullLow and r.lowest and d+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy)-angular
+ if u then u=u-math.max(0,s.y-r.y)-math.max(0,vy)*.5-angular end
+ if f then local a=P.brake(s);safe.speedLimit=math.min(C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-10))-a*C.brakeDelay)) end
+ local rotating=turn and (not p or not t or not f or math.min(p,t,f)<radius+5)
+ local lateral=math.cos(math.rad(s.heading))*(s.vxWorld or 0)-math.sin(math.rad(s.heading))*(s.vzWorld or 0)
+ local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not r.ready or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay) or f<limit or low<C.minTravelClearance or rotating
  if moving then
-  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true
+  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   if g.travel or g.alignTurn then safe.y=s.y;safe.descentLimit=0 end
  end
- if not low or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake,1)) then
+ if g.arrivalAligned and low and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
+ if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then
   safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true
  end
- if not u or u<4+brake(math.max(0,vy),C.climbBrake,1) then
+ if not u or u<4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1) then
   safe.y=math.min(s.y,safe.y or s.y);safe.climbLimit=0;safe.radarClimbBlocked=true
  end
  return safe

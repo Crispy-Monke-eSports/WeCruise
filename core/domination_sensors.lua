@@ -55,6 +55,20 @@ function S.pollPressure(s)
  if ok and A.finite(p) and p>=0 then S.pressure=p;S.pressureTime=measuredAt;return true end
  return false,ok and 'Invalid air pressure value' or tostring(p)
 end
+-- Read mass and tensor in the slow worker; never call physics peripherals in the 20 Hz allocator.
+function S.pollPhysics()
+ local started=os.clock()
+ local ok,m,com,inertia=pcall(function() return sublevel.getMass(),sublevel.getCenterOfMass(),sublevel.getInertiaTensor() end)
+ if not ok or not A.finite(m) or m<=0 then S.physics=nil;return false end
+ local valid,x,y,z=pcall(A.xyz,com);if not valid then S.physics=nil;return false end
+ local tensor={}
+ for i=1,3 do
+  if type(inertia)~='table' or type(inertia[i])~='table' then S.physics=nil;return false end
+  tensor[i]={};for j=1,3 do if not A.finite(inertia[i][j]) then S.physics=nil;return false end;tensor[i][j]=inertia[i][j] end
+  if tensor[i][i]<=0 then S.physics=nil;return false end
+ end
+ S.physics={time=started,mass=m,center={x,y,z},inertia=tensor};return true
+end
 -- Never derive a rate across a failed pose read. Native unit calibration is retained.
 function S.resetPose() S.previous=nil end
 function S.sample()
@@ -93,6 +107,7 @@ function S.sample()
  s.discontinuity=prev~=nil and not valid
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil
+ s.physics=S.physics
  S.previous=s;return s
 end
 return S

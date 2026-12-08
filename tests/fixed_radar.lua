@@ -5,7 +5,7 @@ local function near(a,b)return math.abs(a-b)<.0001 end
 local contacts,missing={},{};local n=0
 for name,p in pairs(R.layout) do n=n+1;if name:match('^down') then contacts[name]={kind='terrain',distance=20+p[2]-.01} end end
 peripheral={getType=function(name) return not missing[name] and 'radar' or nil end,wrap=function(name)return {getContact=function()return contacts[name:sub(12)]end,getRange=function()return 256 end}end}
-local s={x=0,y=100,z=0,pivot={20481039.5,119,20485128.5},unitScale=true,q={w=1,x=0,y=0,z=0},tilt=0,heading=0,time=1,vyWorld=0,speed=0,yawRate=0}
+local s={x=0,y=100,z=0,pivot={20481039.5,119,20485128.5},unitScale=true,pressure=1,physics={time=1,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}},q={w=1,x=0,y=0,z=0},tilt=0,heading=0,time=1,vyWorld=0,speed=0,yawRate=0}
 check(n==19,'19 fixed sensors');check(near(R.lowest(s),-18),'level lower hull');check(near(V.floorY(s),82),'sea floor')
 local r=R.sample(s);s.radar=r;check(r.ready and r.kind=='terrain' and near(r.clearance,20),'height-corrected clearance');check(r.groups.down.count==7 and r.groups.fore.count==4 and r.groups.port.count==3 and r.groups.starboard.count==3 and r.groups.up.count==2,'counts')
 contacts.down_0.distance=50;r=R.sample(s);check(near(r.clearance,20),'hole under center not used')

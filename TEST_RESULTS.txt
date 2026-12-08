@@ -27,3 +27,6 @@ Hull calibration follow-up: captain reports pose Y89, terrain top Y70, one block
 
 
 v1.6.1 fixed layout: local texlua runs passed 13,433 legacy assertions, 49 hardware-map checks and 16 new fixed-layout assertions. Existing integration fixtures explicitly use single-ray synthetic mode; new fixed_radar.lua exercises the actual 19-sensor layout, mount-height correction, missing sensors, ship contacts, stale snapshots and moving COM. No in-game testing performed.
+
+
+Merge-preparation update: local texlua runs passed all 13,476 assertions (13,433 legacy, 16 fixed-radar, 19 expedition geometry/performance, 8 fixed-layout Core integration) and 49 hardware-map checks. Commands: all previous test scripts including integration.lua yield, plus tests/fixed_radar.lua, tests/expedition.lua and tests/integration.lua fixed. Fixed Core integration verifies mass and radar data, departure, obstruction hold, sensor loss and route continuation. The tests use mock physics and peripherals, not Minecraft. Propeller radii are provisional and must be verified before flight.

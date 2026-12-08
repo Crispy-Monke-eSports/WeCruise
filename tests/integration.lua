@@ -1,6 +1,6 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false;local calibratedOffset=C.seaHullOffset;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local fixed=arg and arg[1]=='fixed';local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
 local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
@@ -11,6 +11,11 @@ local function attitude(axis,angle)
  pose.orientation={w=math.cos(math.rad(angle)/2),x=0,y=0,z=0};pose.orientation[axis]=math.sin(math.rad(angle)/2)
 end
 sublevel={getLogicalPose=function()assert(not badPose,'POSE OFFLINE');return pose end};aero={getAirPressure=function()if slowPressure and yielding then sleep(0.7) end;assert(not badPressure,'AIR PRESSURE OFFLINE');return 1 end}
+if fixed then
+ pose.position.y=100;pose.rotationPoint={x=20481039.5,y=119,z=20485128.5};pose.scale={x=1,y=1,z=1}
+ sublevel.getMass=function()return C.referenceMass end;sublevel.getCenterOfMass=function()return pose.rotationPoint end
+ sublevel.getInertiaTensor=function()return {{7518266,0,0},{0,C.referenceYawInertia,0},{0,0,2348893}} end
+end
 for n,id in pairs(C.motors) do
  local key=n;local path=C.motorPrefix..id;targets[n]=0
  devices[path]={getTargetSpeed=function()assert(badMotor~=key,'MOTOR OFFLINE');local v=targets[key];if delayedRead and yielding then sleep(0.1) end;return v+(key=='M1' and readOffset or 0)end,
@@ -35,9 +40,18 @@ for i,name in ipairs(burnerNames) do local k=i;local zone=Z.lookup[name];gas[k]=
  isActive=function()return true end,hasBalloon=function()return not(badGas and k==1)end,getSignalStrength=function()return 15 end,
  getBalloonFilledVolume=function()return volume(zone)end,getBalloonTargetVolume=function()return volume(zone)end,getBalloonCapacity=function()return Z.zones[zone].capacity end,getBalloonLift=function()return volume(zone)*1.5 end} end
 local radarName='ship_radar_down_0';devices[radarName]={getContact=function()return contact end,getRange=function()return 256 end}
+local obstacle,missingRadar
+if fixed then for suffix,p in pairs(require('domination_radar').layout) do
+ local n='ship_radar_'..suffix;local offset=p[2];local group=suffix:match('^(%a+)_')
+ devices[n]={getRange=function()return 256 end,getContact=function()
+  assert(missingRadar~=n,'RADAR OFFLINE')
+  if group=='down' then return {kind='terrain',distance=pose.position.y-80+offset-.01} end
+  if group=='fore' and obstacle then return {kind='ship',distance=obstacle} end
+ end}
+end end
 peripheral={getNames=function()local list={radarName};for i=1,connected do list[#list+1]=burnerNames[i] end;for _,id in pairs(C.motors)do list[#list+1]=C.motorPrefix..id end;for _,n in ipairs(bearingNames) do list[#list+1]=n end;return list end,
  wrap=function(n)return devices[n]end,call=function(n,m,...)return assert(devices[n],n)[m](...)end,
- getType=function(n)return n==radarName and 'radar' or 'mock'end,isPresent=function(n)return devices[n]~=nil end}
+ getType=function(n)return (n==radarName or fixed and n:match('^ship_radar_')) and 'radar' or 'mock'end,isPresent=function(n)return devices[n]~=nil end}
 local B=require('domination_bus');local status,acks=nil,{}
 local disk=dofile('tests/mock_blackbox_fs.lua')
 B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)assert(k=='ack');acks[b.id]=b end
@@ -73,6 +87,18 @@ local function flight(id,data)
 end
 local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
+if fixed then
+ modem=true;run(5);check(status.mass==C.referenceMass and status.radarGroups.down.online==7,'fixed Core live physics and all down radars')
+ check(flight('fixed',{x=0,z=50000,clearance=1}),'fixed layout authorized')
+ run(3);check(status.phase=='DEPART','departure gated')
+ pose.position.y=C.cruiseY;run(50)
+ check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1<0,'fixed Core can cruise after reserve dwell')
+ obstacle=20;run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive(),'ship ahead prevents forward commands')
+ obstacle=nil;run(15);check(targets.M1<0,'clear radar releases same authorized route')
+ missingRadar='ship_radar_down_3';run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive() and status.destination.z==50000,'one missing radar holds without destroying route')
+ missingRadar=nil;run(15);check(targets.M1<0,'restored radar releases hold')
+ console('PASS: '..checks..' fixed-build Core integration assertions.');return
+end
 run(1);check(not status and targets.S1<0 and targets.S4<0,'gyro starts without modem');check(gas[1]==100,'standby gas untouched');check(noDrive(),'standby stops stale propulsion')
 modem=true;run(1);check(status.phase=='STANDBY' and status.leveling,'standby telemetry')
 attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping and polarity');attitude('z',0);run(1)
