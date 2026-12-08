@@ -23,6 +23,8 @@ local encoded={};textutils={serializeJSON=function(v)local key='token'..(#encode
  unserializeJSON=function(s)return encoded[tonumber(s:match('^token(%d+)$'))]end}
 local path='/data/flight_recorder/latest/'
 local function manifest()return textutils.unserializeJSON(assert(files[path..'manifest.json']))end
+local commitA,commitB=string.rep('a',40),string.rep('b',40)
+wecruise_program_commit=commitA
 local R=require('domination_recorder')
 R.tick();assert(R.status().status=='IDLE')
 R.begin('one',{x=1},{gain=2},{},false)
@@ -35,9 +37,35 @@ R.event('critical',{});R.tick();assert(R.status().status=='DEGRADED')
 assert(R.status().dropped.pose>0 and files[path..'events.jsonl'],'bounded queue with events')
 R.finish('HOLD');now=12;R.tick();R.tick();R.tick();assert(manifest().completed,'drains before finalizing')
 assert(manifest().flightId=='one')
-now=13;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+now=13;wecruise_program_commit=commitB;package.loaded.domination_recorder=nil;R=require('domination_recorder')
 R.begin('one',{x=1},{gain=2},{},true);R.tick()
 assert(#manifest().segments==2 and manifest().flightId=='one','same-flight continuation')
+local function restartEvent(session)
+ local found
+ for k in files[path..'events.jsonl']:gmatch('token%d+') do
+  local row=textutils.unserializeJSON(k)
+  if row.sessionId==session and row.data.event=='core.restart' then assert(not found,'duplicate restart event');found=row end
+ end
+ return assert(found,'missing restart event')
+end
+local m=manifest();local seg=m.segments[2]
+assert(m.gitCommit==commitB and m.segments[1].gitCommit==commitA and seg.gitCommit==commitB)
+assert(seg.restart.previousGitCommit==commitA and seg.restart.newGitCommit==commitB and seg.restart.commitChanged==true)
+assert(seg.restart.previousSessionId==m.segments[1].sessionId and seg.restart.newSessionId==seg.sessionId)
+local restart=restartEvent(seg.sessionId)
+assert(restart.sequence==1 and restart.data.details.previousGitCommit==commitA and restart.data.details.newGitCommit==commitB and restart.data.details.bootUtc==113000)
+now=13.1;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+R.begin('one',{x=1},{gain=2},{},true);R.tick()
+seg=manifest().segments[3];assert(seg.restart.commitChanged==false and seg.restart.previousGitCommit==commitB and seg.restart.newGitCommit==commitB)
+assert(restartEvent(seg.sessionId).data.details.commitChanged==false)
+now=13.2;wecruise_program_commit=nil;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+R.begin('one',{x=1},{gain=2},{},true);R.tick()
+seg=manifest().segments[4];assert(seg.restart.previousGitCommit==commitB and seg.restart.newGitCommit=='unknown' and seg.restart.commitChanged==nil)
+assert(restartEvent(seg.sessionId).data.details.newGitCommit=='unknown')
+now=13.3;wecruise_program_commit=commitA;package.loaded.domination_recorder=nil;R=require('domination_recorder')
+R.begin('one',{x=1},{gain=2},{},true);R.tick()
+seg=manifest().segments[5];assert(seg.restart.previousGitCommit=='unknown' and seg.restart.newGitCommit==commitA and seg.restart.commitChanged==nil)
+assert(restartEvent(seg.sessionId).data.details.previousGitCommit=='unknown')
 now=14;R.begin('two',{x=5},{},{},false);R.tick()
 assert(manifest().flightId=='two' and not files[path..'pose.jsonl'],'new flight replaces latest')
 fs.getCapacity=function()return 2000000000 end
