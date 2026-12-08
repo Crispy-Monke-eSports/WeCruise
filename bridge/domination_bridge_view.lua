@@ -29,8 +29,9 @@ function V.draw(t,m)
  local s=m.fresh and m.status or {};local d=s.destination;local phase=phases[s.phase] or 'INGEN ANSLUTNING'
  if s.departurePending and s.phase~='FAULT' and not s.recovering then phase=phases.WAIT_CLEARANCE elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
  if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION / '..(phases[s.phase] or '') end
+ if s.phase=='ARRIVED' and s.parkedStatus=='REVALIDATING' then phase='FRAMME / HÅLLNING KONTROLLERAS' end
  if s.resumePending and not s.recovering and s.phase~='FAULT' then phase='INVÄNTAR NYTT KLARTECKEN' end
- local phaseColor=(s.phase=='FAULT' or s.phase=='ESTOP') and C.red or (not m.fresh or s.recovering or s.returning or s.departurePending or s.phase=='HOLD' or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.green
+ local phaseColor=(s.phase=='FAULT' or s.phase=='ESTOP') and C.red or (not m.fresh or s.recovering or s.returning or s.parkedStatus=='REVALIDATING' or s.departurePending or s.phase=='HOLD' or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.green
  local allow=m.fresh and (not s.captainId or s.captainId==m.computer)
  local canPlan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local large=w>=36 and h>=23
@@ -61,7 +62,7 @@ function V.draw(t,m)
   local bh=large and 3 or desktop and 2 or 1;local by=noticeY-bh-1
   local items=page==1 and {
    {'KOORDINAT X',G.grouped(s.x,1)}, {'KOORDINAT Z',G.grouped(s.z,1)},
-   {'HÖJD Y',G.grouped(s.y,1)}, {'MARKFRIGÅNG',G.number(s.groundClearance,1)},
+   {'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)},
    {'FART',G.number(s.speed,2)..' b/s'}, {'VERTIKALFART',G.number(s.vy,2)..' b/s'},
    {'KURS',G.number(s.heading,0)}, {'SLUTKURS',G.number(s.arrivalHeading,0)},
   } or {
@@ -74,6 +75,7 @@ function V.draw(t,m)
    {'TIMEOUT / SENASTE',tostring(stats.timeouts or '--')..' / '..G.number(stats.lastSeconds,1)..' s'},
    {'STABIL DATA',s.recovering and (G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s') or (m.fresh and 'OK' or '--')},
    {'MASSA',s.mass and G.grouped(s.mass,0) or '--'},
+   {'BOXFRIGÅNG',G.number(s.groundClearance,1)},
    {'RECORDER',s.recorder and (tostring(s.recorder.status)..' / '..G.grouped((s.recorder.bytes or 0)/1024,0)..' KiB') or '--'},
    {'KRYS Y / MÅL',G.number(s.cruiseY,1)..' / '..G.number(s.requestedCruiseY,0)},
   }
@@ -150,7 +152,7 @@ function V.draw(t,m)
   -- Connection, phase, destination. Four native telemetry tiles on the standard 51x19 screen.
   G.rect(2,y,w-2,1,C.head);text(t,3,y,w-4,phase,phaseColor,C.head);y=y+1
   if y<cy then text(t,2,y,w-2,d and ((s.departurePending and 'Nästa: ' or 'Mål: ')..tostring(d.label or 'Destination')) or 'Inväntar flygplan');y=y+1 end
-  local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MARKFRIGÅNG',G.number(s.groundClearance,1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
+  local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
   if (desktop or large) and cy-y>=4 then
    local cw=math.floor((w-3)/2);local rw=w-3-cw;local tileStep=cy-y>=5 and 3 or 2
    for i,it in ipairs(items) do
@@ -162,7 +164,7 @@ function V.draw(t,m)
    if y<cy then text(t,2,y,w-2,'Kurs '..G.number(s.heading,0)..' | Gyro '..(s.leveling and 'ON' or 'WAIT')..' | RPM '..G.number(s.driveLimit,0),C.muted) end
   else
    if y<cy then text(t,2,y,w-2,'Y '..G.number(s.y,1)..' | Fart '..G.number(s.speed,2));y=y+1 end
-   if y<cy then text(t,2,y,w-2,'Mark '..G.number(s.groundClearance,1)..' | Kvar '..G.grouped(s.distanceRemaining,0));y=y+1 end
+   if y<cy then text(t,2,y,w-2,'Mitt '..G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' | Kvar '..G.grouped(s.distanceRemaining,0));y=y+1 end
   end
   local bh=(large or desktop) and 2 or 1;local gap=(large or desktop) and 1 or 0;local bw=math.floor((w-3)/2)
   local aw=math.floor((w-4)/3);local dw=w-4-2*aw

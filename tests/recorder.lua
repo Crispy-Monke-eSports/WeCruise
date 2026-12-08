@@ -97,4 +97,9 @@ R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status
 local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
 assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
 assert(not data.readings.down_0.mount and not data.readings.down_0.hit and not data.readings.down_0.ray.localOrigin and row.mount and row.hit,'compact detached duplicate geometry')
+R.finish('ARRIVED');now=30;R.tick();assert(manifest().completed,'normal arrival tail closes')
+local countBefore=manifest().written.events
+R.cancelFinish();R.record('pose',{x=9});R.tick()
+assert(not manifest().completed and manifest().flightId=='three' and manifest().written.events==countBefore+1 and manifest().written.pose==1,'late parked disturbance reopens same recording')
+R.finish('ARRIVED');now=45;R.tick();assert(manifest().completed,'second stable tail closes')
 print('recorder lifecycle/queue/failure tests passed')

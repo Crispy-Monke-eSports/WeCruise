@@ -74,6 +74,15 @@ check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches A
 s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(mission.arrivalBlocker=='PARKED_HOLD' and goal.rotationBlocked and not goal.travel and goal.descentLimit==0,'completed arrival holds instead of reapproach')
+check(mission.phase=='ARRIVED' and mission.parkedStatus=='REVALIDATING','completion retained during parked displacement')
+s.x=.2;s.z=.25;updateRadar(99.95,1);missing.ship_radar_down_3=true;s.radar=R.sample(s)
+goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
+check(mission.phase=='ARRIVED' and not mission.arrivalDecisionId and goal.descentLimit==0,'parked radar loss never becomes another flight')
+missing.ship_radar_down_3=nil
+for j=1,10 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
+check(mission.phase=='ARRIVED' and mission.parkedStatus=='HOLDING','parked hold recovers automatically')
+local FM=require('domination_flight_manager');local manager=FM.new(mission);manager:arrivalLost()
+check(manager:view().phase=='ARRIVED' and manager:view().parkedStatus=='REVALIDATING','fast revocation preserves completed mission')
 -- A fresh, not-yet-completed approach may still climb for a major correction.
 mission.arrivedAt=nil;mission.savedArrived=nil;s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;updateRadar(99.95,1)
 goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})

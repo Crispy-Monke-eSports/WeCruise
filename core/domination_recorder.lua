@@ -109,7 +109,13 @@ function R.finish(reason)
  a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
 end
 function R.cancelFinish()
- if active and not active.closed and not active.finishing and active.finishReason=='ARRIVED' then active.finishAt=nil;active.finishReason=nil;R.event('flight.arrival_reopened',{}) end
+ local a=active
+ if a and a.status~='FAILED' and a.finishReason=='ARRIVED' then
+  local wasClosed=a.closed or false
+  a.closed=false;a.finishing=false;a.finishAt=nil;a.finishReason=nil
+  if wasClosed then a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE' end
+  R.event('flight.arrival_reopened',{previouslyClosed=wasClosed})
+ end
 end
 function R.status()
  local a=active

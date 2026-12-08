@@ -182,7 +182,7 @@ local function stabilize()
    if decision.staleIntentFault then
     fault('Flight goal stale');g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock())
    elseif decision.arrivalLost then
-    Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
+    Rec.cancelFinish();Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
     -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
     g,decision=safety:evaluate(s,fallback,safetyContext(s,g),os.clock())
@@ -247,10 +247,14 @@ local function navigate()
      else
       if flight.faultLatched and g then g.noTranslate=true end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
+      local arrivedStable=flight:view().phase=='ARRIVED' and (not C.fixedRadarLayout or flight:view().parkedStatus=='HOLDING')
+      -- Reopen the same recording if post-arrival holding becomes unsettled,
+      -- even after the initial ten-second tail was written.
+      if not arrivedStable then Rec.cancelFinish() end
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
       if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
-      if flight:view().phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
+      if arrivedStable then Rec.finish('ARRIVED') end
      end
     end
    end
@@ -409,7 +413,7 @@ local function status()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=comm.received,rawCount,netCount,rejected+comm.rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
- st.centerClearance=R.centerClearance(s);st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
+ st.centerClearance=R.centerClearance(s);st.clearanceModel=C.fixedRadarLayout and 'GLOBAL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker

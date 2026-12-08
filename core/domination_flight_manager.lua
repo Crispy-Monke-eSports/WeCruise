@@ -125,7 +125,10 @@ function F:resume(pose,data)
 end
 function F:arrivalLost()
  self:clearIntent();local m=self.store:snapshot()
- m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited'
+ m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
+ if C.fixedRadarLayout and (m.arrivedAt or m.savedArrived) then
+  m.phase='ARRIVED';m.parkedStatus='REVALIDATING';m.message='Parked hold revalidating - descent inhibited'
+ else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end
  self.store:publish(m)
 end
 function F:step(pose,gas,diag,now)
