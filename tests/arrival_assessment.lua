@@ -27,4 +27,8 @@ assert(a.assessmentStatus=='UNKNOWN' and not a.requiresCaptain and not a.minimum
 terrain(50,50);target.clearance=1;a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='UNREACHABLE' and a.reason=='SEA_LEVEL_LIMIT' and not a.approvedArrivalY)
 assert(L.assess(s,target,0,3).assessmentStatus=='UNKNOWN')
+terrain(2,1);s.radar.x=2
+local stale=L.assess(s,target,0,1);assert(stale.assessmentStatus=='UNKNOWN' and stale.reason=='RADAR_SOURCE_POSE_UNSETTLED' and not stale.requiresCaptain)
+s.radar.x=0;s.radar.q={w=math.cos(math.rad(10)/2),x=0,y=math.sin(math.rad(10)/2),z=0}
+stale=L.assess(s,target,0,1);assert(stale.assessmentStatus=='UNKNOWN' and stale.reason=='RADAR_SOURCE_POSE_UNSETTLED')
 print('PASS: central arrival Y, known hull limit, captain height, unknown observations and sea floor')

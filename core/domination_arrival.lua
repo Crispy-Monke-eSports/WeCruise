@@ -35,6 +35,17 @@ function L.assess(s,target,heading,now)
   result.reason='POSITION_OR_HEADING_UNSETTLED';return result
  end
  local radar=s.radar;local gaps=E.clearances(s)
+ -- The source pose of the rays, not merely the latest pose, must also
+ -- correspond to the final approach. A scan from before a turn cannot
+ -- establish a collision at the destination heading.
+ if not A.finite(radar.x) or not A.finite(radar.z) or not radar.q then
+  result.reason='RADAR_SOURCE_POSE_UNKNOWN';return result
+ end
+ local _,_,sourceHeading=A.orientation(radar.q)
+ result.sourceHeading=sourceHeading;result.sourceDistance=A.norm(target.x-radar.x,target.z-radar.z)
+ if result.sourceDistance>1 or math.abs(A.angle(heading,sourceHeading))>C.arrivalHeadingTolerance then
+  result.reason='RADAR_SOURCE_POSE_UNSETTLED';return result
+ end
  local minimum=floor(s);local complete=true;local obstruction=false;local terrainConflict=false
  local limits={}
  local function limit(n)limits[n]=true end

@@ -222,8 +222,10 @@ local function navigate()
   if not recovery and poseFresh(s) then
    local started=os.clock();local ok,result=pcall(R.sample,s);local finished=os.clock()
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
-   local accepted=not recovery and estimator:publishRadar(scan,s,gen,flight.generation,started,finished)
-   Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,error=not ok and tostring(result) or nil})
+   local accepted,discardReason
+   if recovery then accepted=false;discardReason='RECOVERY_ACTIVE'
+   else accepted,discardReason=estimator:publishRadar(scan,s,gen,flight.generation,started,finished) end
+   Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,discardReason=discardReason,error=not ok and tostring(result) or nil})
    if accepted then
     sample=estimator:view();local current=sample;radar=current and current.radar
     if poseFresh(current) then

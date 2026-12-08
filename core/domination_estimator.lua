@@ -28,9 +28,32 @@ function E:invalidatePose(reason,now)
  end
  return self:view()
 end
+-- A new peripheral call timestamp does not prove that the simulator produced
+-- a new contact. In the actual flight all six terrain distances were exactly
+-- repeated despite a .271-block vertical displacement. Re-projecting them
+-- with the newer pose manufactured a moving ground surface.
+local function repeatedTerrain(previous,scan,reference,generation)
+ if not C.fixedRadarLayout or not previous or previous.generation~=generation
+  or not previous.ready or not scan.ready or previous.kind~='terrain' or scan.kind~='terrain'
+  or not A.finite(previous.y) or not A.finite(reference.y)
+  or not A.finite(previous.x) or not A.finite(reference.x)
+  or not A.finite(previous.z) or not A.finite(reference.z) then return false end
+ if math.abs(reference.y-previous.y)<C.radarRepeatVertical
+  or A.norm(reference.x-previous.x,reference.z-previous.z)>C.radarRepeatHorizontal then return false end
+ local count=0
+ for n in pairs(R.layout) do
+  if n:match('^down_') then
+   local a=previous.readings and previous.readings[n];local b=scan.readings and scan.readings[n]
+   if not a or not b or a.kind~='terrain' or b.kind~='terrain' or not A.finite(a.raw) or a.raw~=b.raw then return false end
+   count=count+1
+  end
+ end
+ return count==6
+end
 function E:publishRadar(scan,reference,generation,currentGeneration,started,finished)
- if generation~=currentGeneration then return false end
+ if generation~=currentGeneration then return false,'GENERATION_CHANGED' end
  assert(reference and A.finite(reference.time) and A.finite(started) and A.finite(finished) and finished>=started,'Invalid radar timestamps')
+ if repeatedTerrain(self.radar,scan,reference,generation) then return false,'REPEATED_TERRAIN_RANGES_WHILE_MOVING' end
  local r=State.copy(scan)
  self.radarRevision=self.radarRevision+1;self.revision=self.revision+1
  r.time=reference.time;r.poseRevision=reference.poseRevision
