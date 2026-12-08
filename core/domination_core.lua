@@ -191,7 +191,7 @@ local function stabilize()
    local ran,good,why,h=pcall(E.update,s,g)
    E.motorWork=os.clock()-motorStart
    if recorder.active and os.clock()>=(recorder.next.control or 0) then
-    rec(F.sample,'control',{pose=s,goal=g,diagnostics=E.diag,motors=E.cmd,health=h,writeOK=ran and good,writeError=not ran and tostring(good) or why,phase=mission.phase,sampleWork=E.sampleWork,motorWork=E.motorWork,loopWork=E.loopWork})
+    rec(F.sample,'control',{pose=F.pose(s),goal=g,diagnostics=E.diag,motors=E.cmd,health={blockDrive=h and h.blockDrive,gyroFault=h and h.gyroFault,degraded=h and h.degraded},writeOK=ran and good,writeError=not ran and tostring(good) or why,phase=mission.phase,sampleWork=E.sampleWork,motorWork=E.motorWork,loopWork=E.loopWork})
    end
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -248,7 +248,7 @@ local function navigate()
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
-      if persist() then goal,goalTime=g,os.clock();if mission.phase=='ARRIVED' then rec(F.complete,'arrival',{mission=mission,pose=current,goal=g},30) end else goal,goalTime=nil,nil end;report('Drive',nil)
+      if persist() then goal,goalTime=g,os.clock();if mission.phase=='ARRIVED' then rec(F.complete,'arrival',{mission=mission,pose=F.pose(current),goal=g},30) end else goal,goalTime=nil,nil end;report('Drive',nil)
       if faultLatched and goal then goal.noTranslate=true end
      end
     end
@@ -478,9 +478,9 @@ local function recording()
  while true do
   if recorder.active then
    local now=os.clock()
-   if now>=(recorder.next.timeline or 0) then rec(F.sample,'timeline',{status=status(),goal=goal,mission=mission,issues=issues,recovery=recovery}) end
+   if now>=(recorder.next.timeline or 0) then local st=status();if st then st.radarGroups=nil;st.radarObstacles=nil;st.downReadings=nil;st.flightRecorder=nil end;rec(F.sample,'timeline',{status=st,goal=goal,mission=mission,issues=issues,recovery=recovery}) end
    if now>=(recorder.next.systems or 0) then rec(F.sample,'systems',{health=E.health,gas=E.gas,gasPlan=E.gasPlan,bearings=E.bearingState,physics=S.physics,controller=E.controller,brake=brakeState,sensorStats=sensorStats,issues=issues,loopWork=E.loopWork,sampleWork=E.sampleWork,motorWork=E.motorWork}) end
-   rec(F.flush,{phase=mission.phase,pose=sample,goal=goal,issues=issues})
+   rec(F.flush,{phase=mission.phase,pose=F.pose(sample),goal=goal,issues=issues,radar=radar and {clearance=radar.clearance,center=sample and R.centerClearance(sample),limitingRadar=radar.limitingRadar}})
   end
   sleep(.25)
  end

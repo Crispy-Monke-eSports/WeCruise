@@ -47,6 +47,15 @@ local function read(p)
  local h=assert(fs.open(p,"r"));local ok,v=pcall(h.readAll);pcall(h.close);assert(ok,v);return v
 end
 local function size(p)return fs.exists(p) and fs.getSize(p) or 0 end
+-- Pose is sampled at high rate; radar and slow physics have their own
+-- timestamped streams. Avoid serializing a 19-beam scan ten times per second.
+function F.pose(s)
+ if not s then return nil end
+ local p={}
+ for k,v in pairs(s) do if k~="radar" and k~="nativePosition" and k~="physics" then p[k]=v end end
+ p.radarTime=s.radar and s.radar.time;p.physicsTime=s.physics and s.physics.time
+ return p
+end
 function F.new()
  return {queue={},urgent={},seq=0,dropped=0,omitted={},sizes={},limits={},next={},active=false,used=0,state="IDLE"}
 end
@@ -73,14 +82,14 @@ end
 function F.begin(f,id,header)
  if type(id)~="string" or id=="" then return end
  f.id=id;f.session=tostring(utc() or os.clock());f.seq=0;f.queue={};f.urgent={};f.next={};f.sizes={};f.limits={};f.omitted={};f.dropped=0
- f.active=true;f.state="STARTING";f.pending={resume=false,header=copy(header,8)};f.finish=nil
+ f.active=true;f.state="STARTING";f.error=nil;f.pending={resume=false,header=copy(header,8)};f.finish=nil;f.partial=false
  -- Before disk allocation, still capture initial samples.
  for _,n in ipairs(names) do f.limits[n]=math.floor(F.maxBytes*weights[n]) end
  F.event(f,"plan",header)
 end
 function F.resume(f,id,header,arrived)
  if type(id)~="string" or id=="" then return end
- F.begin(f,id,header);f.urgent={};f.pending.resume=true
+ F.begin(f,id,header);f.urgent={};f.pending.resume=true;f.pending.arrived=arrived
  if arrived then f.finish={at=os.clock()+30,reason="arrival_revalidated",data=copy(header,8)} end
  F.event(f,"core_restart",header)
 end
@@ -124,7 +133,7 @@ local function initialize(f)
  if pending.resume and not resume then
   -- Missing/mismatched recording after upgrade: start a clearly marked partial
   -- recording, rather than pretending the planning phase was captured.
-  pending.header.partial=true
+  pending.header.partial=true;f.partial=true
  end
  if not resume then
   for _,n in ipairs(names) do local p=path(n);if fs.exists(p) then fs.delete(p) end end
@@ -140,6 +149,7 @@ local function initialize(f)
   local ok,e=pcall(handle.write,line);local closed,why=pcall(handle.close);assert(ok,e);assert(closed,why)
   assert(size(meta)==#line,"Incomplete recorder header")
  else
+  f.partial=previous.header and previous.header.partial==true or false
   for _,n in ipairs(names) do
    local limit=previous.limits and previous.limits[n]
    assert(finite(limit) and limit>=0 and limit<=F.maxBytes,"Invalid recorder budget")
@@ -150,11 +160,16 @@ local function initialize(f)
  for _,n in ipairs(names) do f.sizes[n]=size(path(n));f.used=f.used+f.sizes[n] end
  assert(f.used<=F.maxBytes,"Recorder already exceeds maximum size")
  f.pending=nil;f.state="RECORDING"
+ if resume and pending.arrived and size(path("final"))>0 then
+  -- A later reboot while parked must not alter a completed recording.
+  f.queue={};f.urgent={};f.active=false;f.finish=nil;f.state="COMPLETE"
+ end
 end
 -- Called in a dedicated slow coroutine. Failures are diagnostic only.
 function F.flush(f,finalSnapshot)
  if not f.active then return end
  if f.pending then initialize(f) end
+ if not f.active then return end
  -- Bound each scheduler slice; events take precedence over periodic samples.
  for i=1,16 do
   local item=table.remove(f.urgent,1) or table.remove(f.queue,1)
@@ -165,7 +180,12 @@ function F.flush(f,finalSnapshot)
   local final=record(f,"end",{reason=f.finish.reason,completion=f.finish.data,last=finalSnapshot,
    dropped=f.dropped,omitted=f.omitted,bytes=f.used,limits=f.limits})
   local written=append(f,"final",final)
-  f.active=false;f.state=written and "COMPLETE" or "LIMIT";f.finish=nil
+  if not written then
+   -- Keep a compact outcome record when the disk has a small CC quota.
+   written=append(f,"final",record(f,"end",{reason=f.finish.reason,dropped=f.dropped,omitted=f.omitted,partial=true}))
+  end
+  local partial=f.partial or f.dropped>0 or next(f.omitted)~=nil
+  f.active=false;f.state=written and (partial and "PARTIAL" or "COMPLETE") or "LIMIT";f.finish=nil
  end
 end
 function F.guard(f,fn,...)
