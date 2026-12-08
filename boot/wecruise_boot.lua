@@ -28,18 +28,32 @@ local function write(p,s)
  local ok,e=pcall(h.write,s);local closed,why=pcall(h.close)
  assert(ok,e);assert(closed,why);assert(read(p)==s,"Write verification failed "..p)
 end
+-- Check literal local dependencies as part of package validation. No
+-- module is executed here; dynamic names still fail in isolated require.
+local function dependencies(bodies,names)
+ for name,body in pairs(bodies) do
+  for _,dep in body:gmatch("require%s*%(?%s*(['\"])([%w_]+)%1") do
+   if (dep:match("^domination_") or dep:match("^wecruise_")) and not names[dep..".lua"] then
+    return false,name.." requires missing "..dep..".lua"
+   end
+  end
+ end
+ return true
+end
 local function manifest(dir,expected)
  if not fs.isDir(dir) or not fs.exists(join(dir,".manifest")) then return false end
  local raw=read(join(dir,".manifest"));if expected and raw~=expected then return false end
- local names,count,total={},0,0
+ local names,bodies,count,total={},{},0,0
  for line in raw:gmatch("[^\n]+") do
   local n,h,size=line:match("^([%w_]+%.lua) ([0-9a-f]+) (%d+)$");size=tonumber(size)
   if not n or not hash(h) or not size or size<=0 or size>131072 or names[n] then return false end
   names[n]=true;count=count+1;total=total+size
   local p=join(dir,n)
   if not fs.exists(p) or fs.isDir(p) or fs.getSize(p)~=size or not loadfile(p,"t",{}) then return false end
+  bodies[n]=read(p)
  end
  if count>48 or total>524288 then return false end
+ if not dependencies(bodies,names) then return false end
  for _,n in ipairs(required) do if not names[n..".lua"] then return false end end
  for _,n in ipairs(fs.list(dir)) do
   if not names[n] and n~=".manifest" and n~=".ready" and n~=".ready.tmp" and n~=".trying" then return false end
@@ -47,18 +61,23 @@ local function manifest(dir,expected)
  return true
 end
 -- Ready markers are generation-numbered and never removed before promotion.
+local function readyGeneration(commit)
+ if not hash(commit) then return nil end
+ local dir=join(root,commit)
+ local ok,g=pcall(function()
+  if not fs.exists(join(dir,".ready")) or not manifest(dir) then return nil end
+  local h,num=read(join(dir,".ready")):match("^([0-9a-f]+) (%d+)\n$");num=tonumber(num)
+  if h==commit and num and num>0 and num<9007199254740991 then return num end
+ end)
+ return ok and g or nil
+end
 local function confirmed(exclude)
  local best,gen=nil,0
  if not fs.isDir(root) then return best,gen end
  for _,n in ipairs(fs.list(root)) do
   if hash(n) and n~=exclude then
-   local p=join(root,n)
-   local ok,g=pcall(function()
-    if not fs.exists(join(p,".ready")) or not manifest(p) then return end
-    local h,num=read(join(p,".ready")):match("^([0-9a-f]+) (%d+)\n$");num=tonumber(num)
-    if h==n and num and num>0 and num<9007199254740991 then return num end
-   end)
-   if ok and g and (g>gen or (g==gen and n>(best or ""))) then best,gen=n,g end
+   local g=readyGeneration(n)
+   if g and (g>gen or (g==gen and n>(best or ""))) then best,gen=n,g end
   end
  end
  return best,gen
@@ -90,6 +109,11 @@ local function rejected(commit)
  return fs.exists(join(dest,".trying")) and not fs.exists(join(dest,".ready"))
 end
 local function prepare(commit,active)
+ -- A previously confirmed exact Core target is usable offline. This also
+ -- avoids trying to activate an older ready marker a second time.
+ if commit and readyGeneration(commit) then
+  log("Reusing confirmed local installation "..commit);return commit
+ end
  assert(http and type(http.get)=="function","HTTP disabled")
  if not commit then
   log("Checking GitHub main...")
@@ -137,6 +161,7 @@ local function prepare(commit,active)
  fs.makeDir(root)
  if fs.exists(stage) then assert(fs.isDir(stage),"Partial path is not a directory");fs.delete(stage) end
  fs.makeDir(stage)
+ local complete,why=dependencies(bodies,names);assert(complete,why)
  log("Writing and verifying staging directory")
  for n,s in pairs(bodies) do write(join(stage,n),s) end
  write(join(stage,".manifest"),signature);assert(manifest(stage,signature),"Invalid staged installation")
@@ -354,7 +379,7 @@ else
 end
 if not selected then log("Update unavailable: "..tostring(reason).."; retaining "..(previous or "initial local installation")) end
 local chosen=selected or previous
-local candidate=chosen and chosen~=previous and not fs.exists(join(join(root,chosen),".ready"))
+local candidate=chosen and chosen~=previous and not readyGeneration(chosen)
 local ok,chunk,ready=pcall(build,chosen)
 if ok and candidate then
  local marked,e=pcall(write,join(join(root,chosen),".trying"),chosen.."\n")

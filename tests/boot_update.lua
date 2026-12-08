@@ -79,6 +79,7 @@ local function machine(role)
   for i,n in ipairs(roleFiles[role]) do
    local name=n..".lua";local body=i==1 and program(m.head) or "return {}\n"
    if m.mode=="syntax" and i==1 then body="!!" end
+   if m.mode=="dependency" and i==1 then body="require('domination_missing'); "..body end
    contents[name]=body
    list[#list+1]={name=name,path=role.."/"..name,type="file",size=#body,sha=A}
   end
@@ -151,6 +152,7 @@ boot("missing",B,A)
 boot("unsafe",B,A)
 boot("partial",B,A)
 boot("syntax",B,A)
+boot("dependency",B,A)
 boot("disk",B,A)
 boot("timeout",B,A)
 check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
@@ -196,4 +198,17 @@ check(live.fs.exists(live.root.."/"..A.."/.ready"),"previous commit remains unti
 live.syncTarget=nil;live.remoteMain=C
 ok,why=live.boot("offline",C)
 check(ok and #live.requests==0 and live.launches[1][1]==B,"live request pins target across reboot")
+-- A retained confirmed package can be selected by the configured Core
+-- without HTTP and without rewriting its immutable readiness marker.
+local reserve=machine("audio")
+ok,why=reserve.boot("ok",A);check(ok,tostring(why))
+ok,why=reserve.boot("ok",B);check(ok,tostring(why))
+local marker=reserve.files[reserve.root.."/"..A.."/.ready"]
+reserve.remoteMain=B;reserve.syncTarget=A;reserve.syncSender=2
+ok,why=reserve.boot("offline",B)
+check(not ok and reserve.rebooted and reserve.files[reserve.root.."/.requested"]==A,"cached Core target can stage offline")
+reserve.syncTarget=nil
+ok,why=reserve.boot("offline",B)
+check(ok and #reserve.requests==0 and reserve.launches[1][1]==A,"retained confirmed target starts without network")
+check(reserve.files[reserve.root.."/"..A.."/.ready"]==marker and reserve.fs.exists(reserve.root.."/"..B.."/.ready"),"ready markers and newer reserve retained")
 print("PASS: "..count.." boot updater assertions")
