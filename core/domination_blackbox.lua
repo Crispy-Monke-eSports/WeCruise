@@ -20,6 +20,9 @@ local function valid(d)
  if active[p] then
   m.dest=M.validate(d.destination);m.depart=pose(d.depart)
   if not m.dest or not m.depart or m.pending or d.authorized~=true or not A.finite(d.arrivalHeading) or not A.finite(d.departY) or d.departY<C.minY or d.departY>C.guardY or not A.finite(d.distanceTotal) or d.distanceTotal<0 or not A.finite(d.elapsed) or d.elapsed<0 then return nil,'Invalid authorized flight' end
+  if d.effectiveCruiseY~=nil then if not A.finite(d.effectiveCruiseY) or d.effectiveCruiseY<C.minY or d.effectiveCruiseY>C.guardY then return nil,'Invalid effective cruise altitude' end;m.effectiveCruiseY=d.effectiveCruiseY end
+  if d.avoidAttempts~=nil then if not A.finite(d.avoidAttempts) or d.avoidAttempts<0 or d.avoidAttempts%1~=0 or d.avoidAttempts>C.avoidMaxAttempts then return nil,'Invalid detour attempts' end;m.avoidAttempts=d.avoidAttempts end
+  if d.avoidBlocked~=nil then if type(d.avoidBlocked)~='boolean' then return nil,'Invalid detour latch' end;m.avoidBlocked=d.avoidBlocked end
   m.departY=d.departY;m.arrivalHeading=d.arrivalHeading;m.distanceTotal=d.distanceTotal
   m.savedElapsed=d.elapsed;m.savedArrived=d.arrived==true or p=='ARRIVED';m.returning=d.returning==true or (m.savedArrived and p~='ARRIVED')
   if d.arrivalY~=nil then if not A.finite(d.arrivalY) or d.arrivalY<C.minY or d.arrivalY>C.guardY then return nil,'Invalid arrival altitude' end;m.arrivalY=d.arrivalY end
@@ -40,13 +43,14 @@ function X.snapshot(m,enabled,recovering,fault,now)
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
   destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
-  arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
+  avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
+  effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
   hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
   updatedUtc=os.epoch and os.epoch('utc') or nil}
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({d.phase,d.resumePhase,d.flightId or '',tostring(d.authorized),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

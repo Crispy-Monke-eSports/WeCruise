@@ -2,6 +2,12 @@
 
 Gör stegen med en säkerhetskopia av världen, fri flygkorridor och möjlighet att stoppa framdriften fysiskt. Avsluta tidigare Core innan enskilda periferier testas. Inga automatiska motortester skrivs från preflight-programmet.
 
+## v1.6.1 – fast radarbygge
+
+Verifiera de preliminära propellercylindrarna (16/12/8 blocks radie, 3 blocks axial marginal) mot samtliga verkliga blad och axlar. Verifiera den dynamiska modellen med olika last, tryck, stigningsplatå och kontrollerad bromsning. Y185 är nytt önskat kryssmål, inte en uppmätt hållbar höjd. Lägre effektiv höjd kräver verifierad lyftreserv. Låsning BRAKE_UNAVAILABLE kräver felsökning och omstart innan ny framdrift. Ingen ny världsgränsspärr.
+
+Se [SUBLEVEL_BUILD_ADAPTATION.md](SUBLEVEL_BUILD_ADAPTATION.md). Kontrollera alla 19 automatiska radarnamn, pose.rotationPoint och scale med preflight, samt fysisk fri sikt inklusive propellrar. Inga nya namn behövs. Den gamla fasta havsnivåoffseten är endast fallback; den uppdaterade modellen använder aktuell pose. Äldre kalibreringsbeskrivningar av enkel radar avser tidigare versioner.
+
 ## 1. Kartlägg hårdvaran
 
 Kör `domination_preflight` på Core. Kontrollera ID mot fysisk placering, att samtliga fyra S-grupper lyfter i den riktning som `liftSign` anger, och att M1/M2:s negativa varvtal driver skeppet framåt. Kontrollera T1:s sidledsriktning och differentialens yaw-riktning. Testa en grupp i taget med låg effekt medan skeppet är säkrat. Om en riktning är fel, ändra konfigurationen, inte regulatorns förstärkningar. Kontrollera särskilt S1 (ID 10, negativt tecken i paketet).
@@ -89,3 +95,10 @@ Prova först en väntande plan och starta om Core med skeppet säkrat: avgångsk
 `seaLevelY=63` är ytan i vanlig Overworld; `seaClearance=1` ger ett referensgolv Y 64. `seaHullOffset` är det vertikala avståndet från den lägsta fysiska skrovpunkten upp till den rapporterade posehöjden, minst 0. Kaptenens korrigerade mätning för LZ 01: pose Y 89, markyta Y 70, 1 blocks frigång, radar vid lägsta skrovpunkten. Offset = 89 - (70 + 1) = 18; configens posegolv är därför Y 82. Markyta avser blockets ovansida; om Y 70 i stället är blockets koordinat är offset 17 och valt värde 18 ger ett extra block marginal. Bekräfta med exakt radarfrigång och plan attityd. Med skeppet plant och säkrat ovanför plan, känd terräng kan den ungefärliga offseten för radarns undersida bestämmas som pose-Y minus (terrängytans absoluta Y + radarens vertikala avstånd). Kontrollera att radarn verkligen sitter vid lägsta skrovpunkten; välj en konservativ högre offset om skrov, propellrar, last eller tilt sträcker sig längre ned. Om skrovet ligger exempelvis 3 block under pose-referensen, sätt `seaHullOffset=3` så att målet blir Y 67. Anpassa värdet även för förändrad konstruktion.
 
 Testa med säkrat skepp och fri korridor. Prova landankomst och havsankomst. Vid havsankomst ska markradarns avstånd till botten finnas kvar, men ARRIVED får nås på höjdgränsen efter normal stabilitetsdwell. Kontrollera faktisk bromssträcka före gränsen; `seaBrakeDelay=1` och `descentBrake=0.10` är modellerade värden, inte uppmätta garantier. Öka bromsmarginalen om skeppet sjunker för långt. Ingen programlogik kan garantera skrovfrigång när Core, fysik eller lyftsystem slutar fungera.
+
+
+## Provning av automatisk hinderundvikning
+
+Kör `texlua tests/avoidance.lua` och `texlua tests/integration.lua fixed` på utvecklingsdatorn. I Minecraft: kontrollera först fast radarmappning och rotoromslutning, bromsverkan, sidval och faktisk svängfrigång. Prova låga hastigheter, hinder på båda sidor, blockerad passage, bortfall av radar under sväng och kaptenens HÅLL. Kontrollera DETOUR_* i bryggans DATA. En spärrad undanmanöver kräver nytt klarerat flygplan; blackbox bevarar spärren vid omstart. `avoidEnabled=false` avaktiverar den nya lokala planeringen men behåller grundläggande radar- och höjdskydd.
+
+**Uppdaterad radarmappning:** kontrollera sex nedåtradarer (`down_0`–`down_5`) och `ship_radar_aft_0` (norr i plotkoordinater). Prova akterkontakt och akterradarbortfall före stillastående sväng och under lågfarstester. Bekräfta att nedåtfrigången inte påverkas av akterkontakt. Ingen autonom backning aktiveras.

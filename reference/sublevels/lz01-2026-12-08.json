@@ -1,0 +1,233 @@
+{
+  "source": {
+    "archive": "sublevels(1).zip",
+    "archive_sha256": "7745d9cb5b6bc8cbb7a0ec45ed7302841d41b81207c0215361d0365d423a8d5b",
+    "region": "sublevels/r.0.0.0.slvls",
+    "record_index": 1,
+    "sector": 33,
+    "sectors": 30,
+    "sector_size": 4096,
+    "compressed_nbt_bytes": 120339,
+    "decompressed_nbt_bytes": 859751,
+    "compressed_nbt_sha256": "c7da7f4ff6def4dec6b16d55b8f655644d61ae4d6135b6ff97a5d381b65fdf1b",
+    "git_blob_sha1": "9f35131fae379213d0181d041c01d2d6537ffd33"
+  },
+  "origin": [
+    20481039,
+    101,
+    20485128
+  ],
+  "coordinate_frame": "plot blocks, bow +Z; offsets relative to ship_radar_down_0",
+  "fields": [
+    "dx",
+    "dy",
+    "dz",
+    "facing"
+  ],
+  "radar_block": "create_avionics:radar_mk1",
+  "bearing_block": "aeronautics:propeller_bearing",
+  "radars": {
+    "aft_0": [
+      0,
+      7,
+      -33,
+      "north"
+    ],
+    "down_0": [
+      0,
+      0,
+      0,
+      "down"
+    ],
+    "down_1": [
+      16,
+      11,
+      30,
+      "down"
+    ],
+    "down_2": [
+      0,
+      3,
+      41,
+      "down"
+    ],
+    "down_3": [
+      -16,
+      11,
+      30,
+      "down"
+    ],
+    "down_4": [
+      -16,
+      11,
+      -30,
+      "down"
+    ],
+    "down_5": [
+      16,
+      11,
+      -30,
+      "down"
+    ],
+    "fore_0": [
+      0,
+      7,
+      45,
+      "south"
+    ],
+    "fore_1": [
+      -10,
+      13,
+      33,
+      "south"
+    ],
+    "fore_2": [
+      10,
+      13,
+      33,
+      "south"
+    ],
+    "fore_3": [
+      0,
+      30,
+      45,
+      "south"
+    ],
+    "port_0": [
+      10,
+      8,
+      0,
+      "east"
+    ],
+    "port_1": [
+      28,
+      13,
+      39,
+      "east"
+    ],
+    "port_2": [
+      28,
+      13,
+      -39,
+      "east"
+    ],
+    "starboard_0": [
+      -28,
+      13,
+      -39,
+      "west"
+    ],
+    "starboard_1": [
+      -28,
+      13,
+      39,
+      "west"
+    ],
+    "starboard_2": [
+      -10,
+      8,
+      0,
+      "west"
+    ],
+    "up_0": [
+      0,
+      40,
+      -11,
+      "up"
+    ],
+    "up_1": [
+      0,
+      40,
+      11,
+      "up"
+    ]
+  },
+  "bearings": {
+    "aft_port_0": [
+      3,
+      13,
+      -36,
+      "east"
+    ],
+    "aft_port_1": [
+      10,
+      13,
+      -32,
+      "north"
+    ],
+    "aft_port_2": [
+      25,
+      12,
+      -30,
+      "down"
+    ],
+    "aft_port_3": [
+      25,
+      14,
+      -30,
+      "up"
+    ],
+    "aft_starboard_0": [
+      -25,
+      12,
+      -30,
+      "down"
+    ],
+    "aft_starboard_1": [
+      -25,
+      14,
+      -30,
+      "up"
+    ],
+    "aft_starboard_2": [
+      -10,
+      13,
+      -32,
+      "north"
+    ],
+    "aft_starboard_3": [
+      -3,
+      13,
+      -36,
+      "west"
+    ],
+    "fore_port_0": [
+      25,
+      12,
+      30,
+      "down"
+    ],
+    "fore_port_1": [
+      25,
+      14,
+      30,
+      "up"
+    ],
+    "fore_starboard_0": [
+      -25,
+      12,
+      30,
+      "down"
+    ],
+    "fore_starboard_1": [
+      -25,
+      14,
+      30,
+      "up"
+    ]
+  },
+  "comparison": {
+    "previous_archive": "sublevels.zip",
+    "previous_nbt_sha256": "97608bf883b07973a0983ade0d0a686fb56ae11673e5aa892ec3e0ac2f83c5d3",
+    "removed": "ship_radar_down_6",
+    "added": "ship_radar_aft_0",
+    "same_offset": [
+      0,
+      7,
+      -33
+    ],
+    "previous_facing": "down",
+    "new_facing": "north",
+    "other_named_radar_and_bearing_states_unchanged": true
+  }
+}

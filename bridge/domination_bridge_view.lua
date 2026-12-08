@@ -65,17 +65,19 @@ function V.draw(t,m)
    {'KURS',G.number(s.heading,0)}, {'SLUTKURS',G.number(s.arrivalHeading,0)},
   } or {
    {'GYRO / DRIVGRÄNS',(s.leveling and 'ON' or 'WAIT')..' / '..G.number(s.driveLimit,0)..' RPM'},
-   {'RADAR',tostring(s.radarKind or '--')},
+   {'RADAR',tostring(s.safetyStatus or s.radarKind or '--')},
    {'BALLONGVOLYM',G.grouped(s.gasVolume,0)..' m3'},
    {'BRÄNNARE',G.number(s.burnerCount,0)..' / 42'},
    {'SENSORAVBROTT',tostring(stats.interruptions or '--')},
    {'ÅTERHÄMTNINGAR',tostring(stats.recoveries or '--')},
    {'TIMEOUT / SENASTE',tostring(stats.timeouts or '--')..' / '..G.number(stats.lastSeconds,1)..' s'},
    {'STABIL DATA',s.recovering and (G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s') or (m.fresh and 'OK' or '--')},
+   {'MASSA',s.mass and G.grouped(s.mass,0) or '--'},
+   {'KRYS Y / MÅL',G.number(s.cruiseY,1)..' / '..G.number(s.requestedCruiseY,0)},
   }
   if page==3 then
    -- Keep the actual diagnostic verbatim, not merely a translated phase name.
-   local details=diagnostic or s.issue or (m.fresh and 'Inget aktivt systemfel.' or 'Ingen aktuell telemetri.')
+   local details=diagnostic or (s.safetyStatus and (s.safetyStatus..' | '..tostring(s.message or '')..(s.avoidanceAttempt and (' | Försök '..s.avoidanceAttempt) or ''))) or (s.performance and s.performance~='NORMAL' and s.performance) or s.issue or (m.fresh and 'Inget aktivt systemfel.' or 'Ingen aktuell telemetri.')
    local rest=native(details);local width=w-4
    while #rest>0 and y<by do
     local line=rest:sub(1,width);local at=#rest>width and line:match('^.*() ') or nil
@@ -84,6 +86,7 @@ function V.draw(t,m)
     text(t,3,y,width,rest:sub(1,cut),diagnostic and (s.phase=='FAULT' and C.red or C.amber) or C.white);y=y+1
     rest=rest:sub(cut+1):gsub('^ +','')
    end
+   if y<by then text(t,3,y,width,'Avbrott / återhämtningar: '..tostring(stats.interruptions or '--')..' / '..tostring(stats.recoveries or '--'),C.muted);y=y+1 end
    if y<by then text(t,3,y,width,'Senaste avbrott: '..G.number(stats.lastSeconds,1)..' s',C.muted);y=y+1 end
    if y<by then text(t,3,y,width,'Total avbrottstid: '..G.number(stats.totalSeconds,1)..' s',C.muted) end
   else

@@ -1,6 +1,6 @@
 -- Plan authorization, reliable audio event ledger, and sample-accurate playback envelope.
 package.path='core/?.lua;audio/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local M=require('domination_mission');local C=require('domination_config');C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local M=require('domination_mission');local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local A=require('domination_audio_events')
 local n=0
 local function check(ok,msg) assert(ok,msg);n=n+1 end
