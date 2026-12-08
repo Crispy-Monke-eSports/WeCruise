@@ -43,11 +43,12 @@ function F:publishIntent(goal,generation,now,sensorRevision)
   producedAt=now,validUntil=now+C.goalTimeout,goal=S.copy(goal)}
  return true
 end
-function F:intent(now)
+function F:intentView(now)
  local i=self.navigationIntent
- if not i or i.generation~=self.generation or not A.finite(now) or now>i.validUntil then return nil end
- return S.copy(i)
+ if not i or i.generation~=self.generation or not A.finite(now) or now<i.producedAt or now>i.validUntil then return nil end
+ return i
 end
+function F:intent(now) return S.copy(self:intentView(now)) end
 function F:hasIntent() return self.navigationIntent~=nil end
 function F:setMessage(msg)
  local m=self.store:snapshot();if m.message~=msg then m.message=msg;self.store:publish(m) end

@@ -45,3 +45,7 @@ Motor and burner write operations are now owned by domination_actuators.lua. The
 ## Flight Manager extraction (stage 4)
 
 Flight Manager now owns the mission, plan revision, fault latch, restart authority, generation and expiring NavigationIntent. Legacy navigation operates on an isolated working copy and publishes the completed mission; Core no longer changes mission fields directly. Checkpoint schema 1 accepts optional planRevision (old active plans migrate to revision 1); depart/resume require exact flight ID and revision. Bridge captures both in confirmation dialogs. Published views are read-only by contract, while snapshot() returns a detached copy. Legacy guidance still combines navigation and phase calculations internally; full separation and sensor ownership are subsequent steps.
+
+## State Estimator (stage 3)
+
+The estimator owns pose/radar/performance publication, separate source revisions and acquisition timestamps. It rejects a completed radar scan from an obsolete generation, projects retained terrain observations into the current pose without mutating raw scan fields, and explicitly invalidates failed pose snapshots. The same pose/radar revision is visible to telemetry, NavigationIntent and Recorder. Native pose position is borrowed read-only by the existing pressure driver. Legacy radar/pose tests and the Flight Manager regression suite are run on main.

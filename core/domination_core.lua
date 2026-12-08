@@ -2,6 +2,7 @@
 local B=require('domination_bus')
 local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
+local Estimator=require('domination_estimator');local estimator=Estimator.new()
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
@@ -47,11 +48,10 @@ local function audioStatus(st)
  return st
 end
 local sample,link,radar
-local radarSampleTime,radarGeneration
 local restoreHold=restored and not restored.dest and restored.hold~=nil
 if flight.bootResume then recovery={started=os.clock(),reason='Restoring saved flight'} end
 local sensorStats={interruptions=0,recoveries=0,timeouts=0,totalSeconds=0,lastSeconds=0}
-local function poseFresh(s) return s and os.clock()-s.time<C.sensorTimeout end
+local function poseFresh(s) return Estimator.fresh(s,os.clock()) end
 local issues={}
 local replies,history={},{}
 local received,rawCount,netCount,rejected=0,0,0,0
@@ -124,7 +124,7 @@ local function resumeConditions()
  local now=os.clock()
  return not recovery and not flight.faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
   and radar and radar.ready and (radar.kind=='terrain' or radar.kind=='NO RETURN')
-  and radarSampleTime and now-radarSampleTime<=1 and radarGeneration==flight.generation
+  and radar.time and now>=radar.time and now-radar.time<=1 and radar.generation==flight.generation
 end
 local function recoveryGood(s)
  local now=os.clock();recoveryTimeout(now)
@@ -147,13 +147,12 @@ local function stabilize()
   E.sampleWork=os.clock()-start
   if not ok or os.clock()-s.time>C.sensorTimeout or s.discontinuity then
    local reason=not ok and ('Pose lost: '..tostring(s)) or s.discontinuity and string.format('Pose timing discontinuity (%.3fs)',s.rawDt) or 'Stale pose after sensor read'
-   S.resetPose();sensorBad(reason,math.min(start,sample and sample.time or start));recoveryTimeout(os.clock());report('Level',reason)
+   S.resetPose();sample=estimator:invalidatePose(reason,os.clock());sensorBad(reason,math.min(start,sample and sample.time or start));recoveryTimeout(os.clock());report('Level',reason)
    E.lastMotorOK=false
    local ran,good,why=pcall(E.stopDrive)
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
-   s.radar=radar;s.brakeFactor=brakeState.brakeFactor;s.brakeUnavailable=brakeState.brakeUnavailable
-   sample=s
+   sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)
    if restoreHold then
@@ -209,19 +208,13 @@ local function navigate()
  while true do
   local s=sample;local gen=flight.generation
   if not recovery and poseFresh(s) then
-   local ok,result=pcall(R.sample,s)
+   local started=os.clock();local ok,result=pcall(R.sample,s);local finished=os.clock()
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
-   Rec.record('radar',{snapshot=scan,poseTime=s.time,generation=gen,discarded=not not recovery or flight.generation~=gen,error=not ok and tostring(result) or nil})
-   if not recovery and flight.generation==gen then
-    radar=scan;radarSampleTime=s.time;radarGeneration=gen
-    local current=sample
-    if current and os.clock()-current.time<C.sensorTimeout then
-     if radar and radar.kind=='terrain' then
-      local low=C.fixedRadarLayout and R.lowest(current)
-      if low and radar.surfaceWorldY then radar.surfaceRefY=radar.surfaceWorldY-low end
-      radar.clearance=current.y-radar.surfaceRefY
-     end
-     current.radar=radar
+   local accepted=not recovery and estimator:publishRadar(scan,s,gen,flight.generation,started,finished)
+   Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,error=not ok and tostring(result) or nil})
+   if accepted then
+    sample=estimator:view();local current=sample;radar=current and current.radar
+    if poseFresh(current) then
      if flight.bootResume and flight:view().dest then
       if not resumeConditions() then
        flight:dropIntent()
@@ -234,7 +227,8 @@ local function navigate()
      end
      local passed,g=true,nil
      if not flight.bootResume then
-      current.brakeFactor=P.observeBrake(brakeState,current,E.diag);current.brakeUnavailable=brakeState.brakeUnavailable
+      local factor=P.observeBrake(brakeState,current,E.diag)
+      estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
       passed,g=pcall(flight.step,flight,current,E.gas,E.diag,os.clock())
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
@@ -267,7 +261,7 @@ local function gasLoop()
    local intent=flight:intent(os.clock())
    local g=not recovery and not flight.bootResume and poseFresh(s) and not E.health.gyroFault and not E.health.blockDrive and intent and intent.goal or nil
    local descentAuthorized=g and g.arrivalAligned
-   local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not flight.bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==flight.generation and sample and os.clock()-sample.time<C.sensorTimeout and flight:intent(os.clock()) and (not descentAuthorized or (flight:intent(os.clock()).goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
+   local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not flight.bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==flight.generation and sample and os.clock()-sample.time<C.sensorTimeout and flight:intentView(os.clock()) and (not descentAuthorized or (flight:intentView(os.clock()).goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
    else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
@@ -360,6 +354,8 @@ local function status()
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),captainId=captain,leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
  local st=M.status(flight:view(),s,radar)
+ st.sensorRevision=s.sensorRevision;st.poseRevision=s.poseRevision;st.radarRevision=s.radarRevision
+ st.radarAge=radar and radar.time and math.max(0,os.clock()-radar.time) or nil
  st.x,st.y,st.z=s.x,s.y,s.z
  st.heading,st.speed,st.vy=s.heading,s.speed,s.vyWorld
  st.pitch,st.roll,st.tilt=s.pitch,s.roll,s.tilt
