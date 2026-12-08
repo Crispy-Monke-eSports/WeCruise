@@ -1,5 +1,5 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local Z=require('domination_balloons');local n=0
+local C=require('domination_config');C.fixedRadarLayout=false;local Z=require('domination_balloons');local n=0
 local function check(x,msg)assert(x,msg);n=n+1 end
 local function sum(t)local v=0;for _,a in pairs(t) do v=v+a end;return v end
 check(#Z.zones.FORE.names==12 and #Z.zones.AFT.names==12 and #Z.zones.MID_A.names==9 and #Z.zones.MID_B.names==9,'42 mapped burners')

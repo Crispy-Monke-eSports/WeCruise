@@ -1,5 +1,5 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local Z=require('domination_balloons');local A=require('domination_math')
+local C=require('domination_config');C.fixedRadarLayout=false;local Z=require('domination_balloons');local A=require('domination_math')
 local n=0
 local function check(x,msg)assert(x,msg);n=n+1 end
 local function near(a,b,tol)return math.abs(a-b)<(tol or 1e-6) end

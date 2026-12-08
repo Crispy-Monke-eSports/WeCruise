@@ -65,6 +65,8 @@ function S.sample()
  if parallel then parallel.waitForAll(readPose,angular,linear) else readPose();angular();linear() end
  local s={time=poseTime,nativePosition=pose.position}
  s.x,s.y,s.z=A.xyz(pose.position);s.q=A.quat(pose.orientation)
+ if pose.rotationPoint then local ok,x,y,z=pcall(A.xyz,pose.rotationPoint);if ok then s.pivot={x,y,z} end end
+ if pose.scale then local ok,x,y,z=pcall(A.xyz,pose.scale);s.unitScale=ok and x==1 and y==1 and z==1 end
  s.pitch,s.roll,s.heading,s.tilt=A.orientation(s.q)
  local prev=S.previous
  s.dt=prev and s.time-prev.time or 0.05

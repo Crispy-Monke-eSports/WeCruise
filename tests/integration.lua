@@ -1,6 +1,6 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local calibratedOffset=C.seaHullOffset;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local C=require('domination_config');C.fixedRadarLayout=false;local calibratedOffset=C.seaHullOffset;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false

@@ -2,6 +2,10 @@
 
 Gör stegen med en säkerhetskopia av världen, fri flygkorridor och möjlighet att stoppa framdriften fysiskt. Avsluta tidigare Core innan enskilda periferier testas. Inga automatiska motortester skrivs från preflight-programmet.
 
+## v1.6.1 – fast radarbygge
+
+Se [SUBLEVEL_BUILD_ADAPTATION.md](SUBLEVEL_BUILD_ADAPTATION.md). Kontrollera alla 19 automatiska radarnamn, pose.rotationPoint och scale med preflight, samt fysisk fri sikt inklusive propellrar. Inga nya namn behövs. Den gamla fasta havsnivåoffseten är endast fallback; den uppdaterade modellen använder aktuell pose. Äldre kalibreringsbeskrivningar av enkel radar avser tidigare versioner.
+
 ## 1. Kartlägg hårdvaran
 
 Kör `domination_preflight` på Core. Kontrollera ID mot fysisk placering, att samtliga fyra S-grupper lyfter i den riktning som `liftSign` anger, och att M1/M2:s negativa varvtal driver skeppet framåt. Kontrollera T1:s sidledsriktning och differentialens yaw-riktning. Testa en grupp i taget med låg effekt medan skeppet är säkrat. Om en riktning är fel, ändra konfigurationen, inte regulatorns förstärkningar. Kontrollera särskilt S1 (ID 10, negativt tecken i paketet).

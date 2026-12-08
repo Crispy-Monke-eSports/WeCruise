@@ -50,7 +50,8 @@ return {
  climbMax=1.4,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
  descentMax=1.5,descentBrake=0.10,descentCushion=5,descentNear=0.18,descentFinal=0.08,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
- -- Radar is one downward ray only; pilot must verify flight corridor.
+ -- Exact automatic names and offsets in domination_radar.lua; no aft sensor in save.
+ fixedRadarLayout=true,
  requireRadarDeparture=true,
  -- Candidate bearing groups reconstructed from names and command/rotation time series of session_0001.
  -- A persistent near-stop limits cruise; it does not latch FAULT based on an unverified mapping.

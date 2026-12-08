@@ -1,6 +1,6 @@
 -- v1.5.1 departure gate, display policy and graphical rendering / touch tests.
 package.path='core/?.lua;passenger/?.lua;bridge/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local M=require('domination_mission');local C=require('domination_config');local P=require('domination_display_pages')
+local M=require('domination_mission');local C=require('domination_config');C.fixedRadarLayout=false;local P=require('domination_display_pages')
 local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
 local s={x=10,y=80,z=30,heading=180,tilt=0,yawRate=0,speed=0,vyWorld=0,pitchRate=0,rollRate=0,time=0}
 local gas={ready=true};local m=M.new()

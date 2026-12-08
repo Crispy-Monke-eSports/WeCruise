@@ -69,7 +69,7 @@ local function navigate(m,s,gas)
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed}
  local radar=s.radar;local ground=terrain(s)
  local terrainTarget=ground and radar.surfaceRefY+d.clearance or nil
- local floor=V.floorY()
+ local floor=V.floorY(s)
  local target=terrainTarget and math.max(terrainTarget,floor) or nil
  local seaLimited=terrainTarget and terrainTarget<=floor or false
  local validTarget=target and target<=M.guard and target>=M.minY
@@ -119,7 +119,7 @@ local function navigate(m,s,gas)
     g.heading=course;g.y=C.cruiseY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
     m.message='Aligning for cruise - braking translation'
     if ground and radar.clearance<C.minTravelClearance then
-     g.heading=s.heading;g.alignTurn=false;g.y=math.min(C.cruiseY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
+     g.heading=s.heading;g.alignTurn=false;g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
      m.message='Low clearance - climb before turning'
     end
     return profile(s,g,false)
@@ -134,7 +134,7 @@ local function navigate(m,s,gas)
    g.y=C.cruiseY;g.travel=true;g.fullCruise=true;g.preferGas500=false
    if ground and radar.clearance<C.minTravelClearance then
     g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
-    g.y=math.min(C.cruiseY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
+    g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
    end
    return profile(s,g,false)
   end
@@ -222,7 +222,7 @@ function M.status(m,s,radar)
  if m.phase=='ARRIVED' then progress=1 end
  return {phase=m.phase,message=m.message,destination=d,nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=C.cruiseY,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
- elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY())<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
+ elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(s),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY(s))<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}
 end
 return M

@@ -154,6 +154,7 @@ local function stabilize()
    local ran,good,why=pcall(E.stopDrive)
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
+   s.radar=radar
    sample=s
    if restoreHold then
     -- Unclear/held routes do not seek a stale parked pose across a restart.
@@ -305,7 +306,7 @@ local function status()
  local s=sample
  if not s then
   if not recovery and not faultLatched then return end
-  return audioStatus({version='1.6.0',phase=faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=faultReason or (recovery and recovery.reason),faultReason=faultReason,
+  return audioStatus({version='1.6.1',phase=faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=faultReason or (recovery and recovery.reason),faultReason=faultReason,
    recovering=recovery~=nil,sensorReason=recovery and recovery.reason,sensorElapsed=recovery and os.clock()-recovery.started,sensorStable=0,sensorStableRequired=C.sensorRecoveryStable,
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),captainId=captain,leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
@@ -314,7 +315,7 @@ local function status()
  st.heading,st.speed,st.vy=s.heading,s.speed,s.vyWorld
  st.pitch,st.roll,st.tilt=s.pitch,s.roll,s.tilt
  st.leveling=E.lastMotorOK==true and not issues.Level and os.clock()-s.time<C.sensorTimeout
- st.version='1.6.0';st.yawRate,st.pitchRate,st.rollRate=s.yawRate,s.pitchRate,s.rollRate
+ st.version='1.6.1';st.yawRate,st.pitchRate,st.rollRate=s.yawRate,s.pitchRate,s.rollRate
  st.pressure,st.angularSource,st.linearSource=s.pressure,s.angularSource,s.linearSource
  st.driveLimit=E.diag and E.diag.limit;st.learnedCap=E.diag and E.diag.learnedCap;st.gyroUse=E.diag and E.diag.utilization
  st.gyroSaturated=E.diag and E.diag.saturated;st.burnersFilled=E.gas.filled;st.burnersFillKnown=E.gas.knownFill
@@ -327,6 +328,7 @@ local function status()
  st.captainId,st.coreId=captain,os.getComputerID()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=received,rawCount,netCount,rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure
+ st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
  st.faultReason=faultReason
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil
@@ -352,7 +354,7 @@ local function display()
   local st=status()
   term.clear()
   term.setCursorPos(1,1)
-  print(B.ship..' | CORE v1.6.0')
+  print(B.ship..' | CORE v1.6.1')
   print('Captain #'..captain..' | '..(link or 'No modem'))
   print((st and st.phase or mission.phase)..' | '..(st and (st.faultReason or st.message) or mission.message))
   if mission.returning then print('Returning to saved arrival - audio silent') end

@@ -1,6 +1,6 @@
 -- Sea-level floor, absolute arrival and stale fast-loop/blackbox goals.
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local V=require('domination_vertical');local M=require('domination_mission');local F=require('domination_control');local Z=require('domination_balloons')
+local C=require('domination_config');C.fixedRadarLayout=false;local V=require('domination_vertical');local M=require('domination_mission');local F=require('domination_control');local Z=require('domination_balloons')
 local disk=dofile('tests/mock_blackbox_fs.lua');local X=require('domination_blackbox')
 local n=0;local function check(x,msg)assert(x,msg);n=n+1 end
 local function pose(y,terrain)

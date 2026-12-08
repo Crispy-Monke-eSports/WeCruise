@@ -1,6 +1,6 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local disk=dofile('tests/mock_blackbox_fs.lua')
-local M=require('domination_mission');local X=require('domination_blackbox');local C=require('domination_config')
+local M=require('domination_mission');local X=require('domination_blackbox');local C=require('domination_config');C.fixedRadarLayout=false
 local n=0;local function check(v,msg)assert(v,msg);n=n+1 end
 local s={x=10,y=70,z=20,heading=0,time=1,tilt=0,vyWorld=0,yawRate=0,speed=0,radar={ready=true,kind='terrain',clearance=3,surfaceRefY=67,measured=3}}
 local d={x=200,z=5000,clearance=4,heading='north',label='Test'}
