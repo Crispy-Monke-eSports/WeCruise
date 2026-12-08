@@ -94,33 +94,51 @@ function R.sample(s)
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
+-- Shared snapshot correction for the planner and fast actuator guard.
+-- A partial scan may still provide independent vertical protection, but never
+-- authorizes translation or yaw. Local scan time is not a source timestamp.
+function R.clearances(s)
+ local r=s.radar
+ local hullLow,_,radius=R.envelope(s)
+ if not hullLow or s.tilt>8 or not r or not r.q or not A.finite(r.time) or s.time<r.time or s.time-r.time>1
+  or not A.finite(r.x) or not A.finite(r.y) or not A.finite(r.z) then return {} end
+ local speed,vy,yaw=s.speed or 0,s.vyWorld or 0,math.abs(s.yawRate or 0)
+ local ax,ay,az=A.rotation(A.mul(s.q,A.conj(r.q)))
+ local angular=math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
+ local uncertainty=A.norm(s.x-r.x,s.z-r.z)+speed*.5+angular
+ local function available(n)
+  local a=r.groups and r.groups[n]
+  if a and a.ready and A.finite(a.distance) then return a.distance-uncertainty end
+ end
+ local down,up=available('down'),available('up')
+ return {radius=radius,fore=available('fore'),port=available('port'),starboard=available('starboard'),
+  down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
+  up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
+  ready=r.ready}
+end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function R.protect(s,g)
  if not C.fixedRadarLayout or not g then return g end
- local r=s.radar;local fresh=r and A.finite(r.time) and s.time-r.time<=1 and s.time>=r.time
- local function available(n) local a=fresh and r.groups and r.groups[n];return a and a.ready and A.finite(a.distance) and a.distance or nil end
- local f,p,t,u,d=available('fore'),available('port'),available('starboard'),available('up'),available('down')
+ local r=s.radar;local gaps=R.clearances(s)
+ local f,p,t,u,low=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down
  local safe={};for k,v in pairs(g) do safe[k]=v end
  local function brake(v,a,delay)return v*delay+v*v/(2*a) end
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading
  if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
- local _,_,radius=R.envelope(s);radius=radius or 80
- local drift=fresh and A.norm(s.x-r.x,s.z-r.z) or 0
- local ax,ay,az=0,0,0
- if fresh and r.q and s.q then ax,ay,az=A.rotation(A.mul(s.q,A.conj(r.q))) end
- local angular=math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
- local uncertainty=drift+speed*.5+angular
- if f then f=f-uncertainty end;if p then p=p-uncertainty end;if t then t=t-uncertainty end
+ local radius=gaps.radius or 80
  local limit=10+brake(speed,P.brake(s),C.brakeDelay)
  local hullLow=R.lowest(s)
- local low=d and hullLow and r.lowest and d+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy)-angular
- if u then u=u-math.max(0,s.y-r.y)-math.max(0,vy)*.5-angular end
+ local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
  local rotating=turn and (not p or not t or not f or math.min(p,t,f)<radius+5)
  local lateral=math.cos(math.rad(s.heading))*(s.vxWorld or 0)-math.sin(math.rad(s.heading))*(s.vzWorld or 0)
- local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not r.ready or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay) or f<limit or low<(g.avoidance and C.takeoffClearance or C.minTravelClearance) or rotating or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
+ local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not gaps.ready or u<upLimit
+  or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
+  or f<limit or low<(g.avoidance and C.takeoffClearance or C.minTravelClearance) or rotating
+  or (g.avoidance and g.alignTurn and speed>.2)
+  or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   if g.travel or g.alignTurn then safe.y=s.y;safe.descentLimit=0 end
@@ -129,7 +147,7 @@ function R.protect(s,g)
  if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then
   safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true
  end
- if not u or u<4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1) then
+ if not u or u<upLimit then
   safe.y=math.min(s.y,safe.y or s.y);safe.climbLimit=0;safe.radarClimbBlocked=true
  end
  return safe

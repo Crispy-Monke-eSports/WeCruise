@@ -42,6 +42,15 @@ target=m.avoid.waypoint;tick(60,target.x,target.z,h,0);step(m);stage(m,'SETTLE')
 reset();m=new();missing='port_1';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'missing radar inhibits detour')
 missing=nil;tick(1,0,0,0,6);step(m);stage(m,'BRAKE');missing='fore_0';tick(1,0,0,0,0);g=step(m);check(g.brakeOnly and not g.alignTurn,'incomplete scan pauses active detour')
 missing=nil;tick(1);s.time=s.time+2;s.physics.time=s.time;g=step(m);check(g.brakeOnly and not g.alignTurn,'stale scan pauses active detour')
+-- An interrupted turn needs a new stationary dwell; its original deadline
+-- still expires even while the radar is offline.
+reset();m=new();tick(1,0,0,0,6);step(m);tick(1,0,35,0,0);step(m);tick(2);step(m);stage(m,'TURN_OUT')
+missing='up_1';tick(1);g=step(m);check(g.brakeOnly and g.rotationBlocked,'upper beam lost during turn')
+missing=nil;tick(1,0,35,0,1);g=step(m);check(not g.alignTurn,'cannot resume turn while drifting')
+tick(1);g=step(m);check(not g.alignTurn,'first stationary scan does not authorize turn')
+tick(C.avoidSettle);g=step(m);check(not g.alignTurn,'reacquisition completes in hold')
+tick(1);g=step(m);check(g.alignTurn and not g.travel,'resume turn only after reacquisition')
+missing='up_0';tick(C.avoidTurnTimeout+1);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'turn deadline expires during sensor loss')
 -- A moving ship is never a terrain detour target.
 reset();m=new();ship=true;tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'ship contact holds instead of detour')
 -- Narrow gorge: no turn, latch until captain re-plans. Persist without old waypoints.

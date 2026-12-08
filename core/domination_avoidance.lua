@@ -11,16 +11,13 @@ local function hold(s,a)
 end
 local function snapshot(s)
  local r=s.radar
- if not r or not r.ready or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 or not P.physics(s) or s.brakeUnavailable then return end
- local _,_,radius=R.envelope(s);if not radius or not A.finite(r.x) or not A.finite(r.z) then return end
- local drift=A.norm(s.x-r.x,s.z-r.z)+s.speed*.5
- if r.q and s.q then local x,y,z=A.rotation(A.mul(s.q,A.conj(r.q)));drift=drift+math.rad(A.norm(x,y,z)+.5*(s.rate or math.abs(s.yawRate)))*radius end
- local gaps={radius=radius,terrain=false,ship=false}
+ local gaps=R.clearances(s)
+ if not gaps.ready or not gaps.radius or not P.physics(s) or s.brakeUnavailable then return end
  for _,n in ipairs({'down','fore','port','starboard','up'}) do
-  local g=r.groups and r.groups[n]
-  if not g or not g.ready or not A.finite(g.distance) then return end
-  gaps[n]=g.distance-drift
+  if not A.finite(gaps[n]) then return end
  end
+ local radius=gaps.radius
+ gaps.terrain=false;gaps.ship=false
  for n,h in pairs(r.hits or {}) do
   if n:match('^fore_') and h.kind=='terrain' then gaps.terrain=true end
   if h.kind=='ship' and n:match('^(%a+)_')~='down' and A.finite(h.x) and A.finite(h.z) and A.norm(h.x-s.x,h.z-s.z)<radius+160 then gaps.ship=true end
@@ -74,7 +71,17 @@ function D.step(m,s,normal)
   m.phase='CRUISE';m.arrivalAligned=false;m.dwell=nil
  end
  if s.time-a.start>C.avoidTimeout or distance(s,a)>C.avoidMaxDistance then return fail(m,s,a,'Detour time/distance limit') end
- if not r or r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then a.stable=nil;return hold(s,a) end
+ if (a.stage=='TURN_OUT' or a.stage=='TURN_BACK') and s.time-a.since>C.avoidTurnTimeout then return fail(m,s,a,'Turn could not be completed safely') end
+ if not r or r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then
+  a.interrupted=true;a.stable=nil;return hold(s,a)
+ end
+ -- Reacquire stationary, continuously valid clearance after an interruption.
+ -- Never resume a turn or a leg just because a single scan becomes available.
+ -- The original episode/turn deadlines and attempt count still apply.
+ if a.interrupted then
+  if dwell(a,s,stopped(s)) then a.interrupted=nil;a.stable=nil end
+  return hold(s,a)
+ end
  if a.stage=='BRAKE' then
   if dwell(a,s,stopped(s)) then
    -- If the original obstruction went away before any turn, return to mission logic.
@@ -89,10 +96,9 @@ function D.step(m,s,normal)
   end
   return hold(s,a)
  elseif a.stage=='TURN_OUT' or a.stage=='TURN_BACK' then
-  if s.time-a.since>C.avoidTurnTimeout then return fail(m,s,a,'Turn could not be completed safely') end
   local g=turnGoal(s,a)
   local checked=R.protect(s,g)
-  if checked.radarHold then a.stable=nil;return hold(s,a) end
+  if checked.radarHold then a.interrupted=true;a.stable=nil;return hold(s,a) end
   if dwell(a,s,stopped(s) and math.abs(A.angle(a.heading,s.heading))<=2) then
    local len=a.stage=='TURN_OUT' and C.avoidLeg or math.min(C.avoidLeg,distance(s,m.dest))
    if a.stage=='TURN_BACK' and len<=3 then D.reset(m,true);return end
@@ -109,7 +115,7 @@ function D.step(m,s,normal)
    state(a,'SETTLE',s);return hold(s,a)
   end
   local g=legGoal(s,a)
-  if R.protect(s,g).radarHold then a.stable=nil;return hold(s,a) end
+  if R.protect(s,g).radarHold then a.interrupted=true;a.stable=nil;return hold(s,a) end
   return g
  elseif a.stage=='SETTLE' then
   if dwell(a,s,stopped(s)) then
