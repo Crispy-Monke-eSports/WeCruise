@@ -13,7 +13,7 @@ local function snapshot(s)
  local r=s.radar
  local gaps=R.clearances(s)
  if not gaps.ready or not gaps.radius or not P.physics(s) or s.brakeUnavailable then return end
- for _,n in ipairs({'down','fore','port','starboard','up'}) do
+ for _,n in ipairs({'down','fore','aft','port','starboard','up'}) do
   if not A.finite(gaps[n]) then return end
  end
  local radius=gaps.radius
@@ -88,7 +88,7 @@ function D.step(m,s,normal)
    if not a.side and not r.terrain then D.reset(m,true);return end
    local margin=r.radius+10
    if not a.side then a.side=r.port>=r.starboard and 1 or -1 end
-   if math.min(r.fore,r.port,r.starboard)<margin then return fail(m,s,a,'Insufficient measured turning clearance') end
+   if math.min(r.fore,r.aft,r.port,r.starboard)<margin then return fail(m,s,a,'Insufficient measured turning clearance') end
    local sidegap=a.side==1 and r.port or r.starboard
    if sidegap<margin+15 then return fail(m,s,a,'No usable lateral passage') end
    a.heading=course(s,m.dest)+a.side*90

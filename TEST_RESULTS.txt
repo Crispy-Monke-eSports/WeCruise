@@ -33,3 +33,5 @@ Merge-preparation update: local texlua runs passed all 13,476 assertions (13,433
 
 
 Local obstacle avoidance update: 13,511 assertions passed (13,476 prior + 30 obstacle avoidance + 5 additional fixed-layout Core integration checks), plus 49 hardware-map checks. All Lua files passed loadfile syntax validation. tests/avoidance.lua uses geometric mock raycasts and scripted pose changes; tests/integration.lua fixed verifies actual Core output, detour initiation, yaw command, sensor-loss stop and captain cancellation. No physical Minecraft test.
+
+Aft radar update: updated save has 19 radars, six down and one aft (former down_6 remounted facing north). Added regression assertions for rear hull correction, rearward braking, aft sensor loss, yaw inhibition and detour/actual Core hold. New assertions have not yet been executed as part of the full suite. Historical counts above do not include these changes. No physical Minecraft flight test.

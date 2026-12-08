@@ -50,7 +50,7 @@ return {
  climbMax=1.4,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
  descentMax=1.5,descentBrake=0.10,descentCushion=5,descentNear=0.18,descentFinal=0.08,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
- -- Exact automatic names and offsets in domination_radar.lua; no aft sensor in save.
+ -- Updated automatic names and offsets in domination_radar.lua; six down beams and one aft beam.
  fixedRadarLayout=true,
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,

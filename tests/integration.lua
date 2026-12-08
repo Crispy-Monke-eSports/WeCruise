@@ -88,7 +88,7 @@ end
 local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
 if fixed then
- modem=true;run(5);check(status.mass==C.referenceMass and status.radarGroups.down.online==7,'fixed Core live physics and all down radars')
+ modem=true;run(5);check(status.mass==C.referenceMass and status.radarGroups.down.online==6 and status.radarGroups.aft.online==1,'fixed Core live physics and all down/aft radars')
  check(flight('fixed',{x=0,z=50000,clearance=1}),'fixed layout authorized')
  run(3);check(status.phase=='DEPART','departure gated')
  pose.position.y=C.cruiseY;run(50)
@@ -97,6 +97,8 @@ if fixed then
  obstacle=nil;run(15);check(targets.M1<0,'clear radar releases same authorized route')
  missingRadar='ship_radar_down_3';run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive() and status.destination.z==50000,'one missing radar holds without destroying route')
  missingRadar=nil;run(15);check(targets.M1<0,'restored radar releases hold')
+ missingRadar='ship_radar_aft_0';run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive() and status.destination.z==50000,'aft radar loss holds original route')
+ missingRadar=nil;run(15);check(targets.M1<0,'restored aft radar releases hold')
  obstacleKind='terrain';obstacle=110;run(1);check(status.avoidanceStage=='BRAKE' and status.destination.z==50000 and noDrive(),'terrain starts bounded detour with same route')
  run(4);check(status.avoidanceStage=='TURN_OUT' and targets.M1~=targets.M2,'settled ship commands yaw before detour')
  missingRadar='ship_radar_port_1';run(3);check(noDrive() and status.destination.z==50000,'missing side radar stops detour turn')

@@ -3,7 +3,7 @@ package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local A=require('domination_math');local R=require('domination_radar');local D=require('domination_avoidance');local M=require('domination_mission');local V=require('domination_vertical');local X=require('domination_blackbox')
 local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
 local s={x=0,y=185,z=0,heading=0,tilt=0,vyWorld=0,speed=0,yawRate=0,time=1,pressure=1,q={w=1,x=0,y=0,z=0},unitScale=true,pivot={20481039.5,119,20485128.5},physics={mass=C.referenceMass,time=1,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}}
-local dirs={down={0,-1,0},fore={0,0,1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
+local dirs={down={0,-1,0},fore={0,0,1},aft={0,0,-1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
 local mountain={xmin=-65,xmax=65,zmin=175,zmax=320};local missing,ship,forced
 local function contact(n)
  local g=n:match('^(%a+)_');local p=R.layout[n];local d=dirs[g]
@@ -57,6 +57,9 @@ reset();m=new();ship=true;tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.rada
 reset();m=new();tick(1,0,0,0,6);step(m);forced={port=25,starboard=25};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.brakeOnly and m.dest.z==4000,'unsafe turn latched')
 local disk=dofile('tests/mock_blackbox_fs.lua');check(X.save(X.snapshot(m,true,false,nil,s.time)),'persist avoidance failure');local _,restored=X.load();check(restored.avoidBlocked and restored.avoidAttempts==1 and not restored.avoid,'failure and budget restored, no stale waypoint');M.resume(restored,s);tick(1);g=step(restored);check(g.brakeOnly and g.rotationBlocked,'reboot cannot clear failed detour')
 M.hold(restored,s);check(not restored.avoidBlocked and not restored.avoidAttempts and not restored.dest,'captain hold clears route and latch')
+-- Aft coverage is required before starting and while turning.
+reset();m=new();missing='aft_0';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'missing aft beam inhibits detour')
+reset();m=new();tick(1,0,0,0,6);step(m);forced={aft=35};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'aft obstacle prevents turning')
 -- Budget exhaustion on repeated blocked rejoin, and deadline bound.
 reset();m=new();m.avoidAttempts=C.avoidMaxAttempts;tick(1,0,0,0,6);g=step(m);check(m.avoidBlocked and g.brakeOnly,'no unbounded repeat')
 reset();m=new();tick(1,0,0,0,6);step(m);tick(C.avoidTimeout+1);g=step(m);check(m.avoidBlocked and g.brakeOnly,'deadline bounded')

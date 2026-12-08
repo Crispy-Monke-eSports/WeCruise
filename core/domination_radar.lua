@@ -1,11 +1,11 @@
--- Fixed LZ01 layout from Avionics PeripheralNames in the 2026-12-08 save.
+-- Fixed LZ01 layout from updated 2026-12-08 sublevels(1).zip (names AND block facing).
 -- Coordinates are block offsets from down_0 (20481039,101,20485128), bow +Z.
 local A=require('domination_math');local C=require('domination_config');local R={};local P=require('domination_performance')
 R.origin={20481039,101,20485128}
 R.hullBounds={{-28,0,-49},{29,41,53}} -- permanent static box, block faces
 R.layout={
  down_0={0,0,0},down_1={16,11,30},down_2={0,3,41},down_3={-16,11,30},
- down_4={-16,11,-30},down_5={16,11,-30},down_6={0,7,-33},
+ down_4={-16,11,-30},down_5={16,11,-30},aft_0={0,7,-33}, -- same block formerly facing down
  fore_0={0,7,45},fore_1={-10,13,33},fore_2={10,13,33},fore_3={0,30,45},
  port_0={10,8,0},port_1={28,13,39},port_2={28,13,-39},
  starboard_0={-28,13,-39},starboard_1={-28,13,39},starboard_2={-10,8,0},
@@ -24,7 +24,7 @@ for name,p in pairs(R.bearings) do
   R.bounds[2][i]=math.max(R.bounds[2][i],p[i]+.5+extent)
  end
 end
-local dirs={down={0,-1,0},fore={0,0,1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
+local dirs={down={0,-1,0},fore={0,0,1},aft={0,0,-1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
 local function group(n)return n:match('^(%a+)_') end
 local function validPose(s)
  local p=s.pivot;return p and s.unitScale and s.q and math.abs(p[1]-R.origin[1])<80 and math.abs(p[2]-R.origin[2])<80 and math.abs(p[3]-R.origin[3])<100
@@ -82,7 +82,7 @@ function R.sample(s)
     gap=low-oy-dy*d;lower=math.min(lower,gap)
     if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
    else
-    local extent=g=='fore' and R.bounds[2][3]-z or g=='port' and R.bounds[2][1]-x or g=='starboard' and x-R.bounds[1][1] or R.bounds[2][2]-y
+    local extent=g=='fore' and R.bounds[2][3]-z or g=='aft' and z-R.bounds[1][3] or g=='port' and R.bounds[2][1]-x or g=='starboard' and x-R.bounds[1][1] or R.bounds[2][2]-y
     gap=d-math.max(0,extent)
    end
    if k~='NO RETURN' then local wx,wy,wz=R.worldPoint(s,x+v[1]*d,y+v[2]*d,z+v[3]*d);out.hits[n]={kind=k,x=wx,y=wy,z=wz} end
@@ -111,7 +111,7 @@ function R.clearances(s)
   if a and a.ready and A.finite(a.distance) then return a.distance-uncertainty end
  end
  local down,up=available('down'),available('up')
- return {radius=radius,fore=available('fore'),port=available('port'),starboard=available('starboard'),
+ return {radius=radius,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
   down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
   up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
   ready=r.ready}
@@ -120,7 +120,7 @@ end
 function R.protect(s,g)
  if not C.fixedRadarLayout or not g then return g end
  local r=s.radar;local gaps=R.clearances(s)
- local f,p,t,u,low=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down
+ local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
  local function brake(v,a,delay)return v*delay+v*v/(2*a) end
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
@@ -132,9 +132,12 @@ function R.protect(s,g)
  local hullLow=R.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
- local rotating=turn and (not p or not t or not f or math.min(p,t,f)<radius+5)
- local lateral=math.cos(math.rad(s.heading))*(s.vxWorld or 0)-math.sin(math.rad(s.heading))*(s.vzWorld or 0)
- local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not gaps.ready or u<upLimit
+ local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<radius+5)
+ local h=math.rad(s.heading);local vx,vz=s.vxWorld or 0,s.vzWorld or 0
+ local lateral=math.cos(h)*vx-math.sin(h)*vz
+ local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))
+ local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+  or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or low<(g.avoidance and C.takeoffClearance or C.minTravelClearance) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)

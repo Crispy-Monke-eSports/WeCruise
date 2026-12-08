@@ -100,3 +100,5 @@ Testa med säkrat skepp och fri korridor. Prova landankomst och havsankomst. Vid
 ## Provning av automatisk hinderundvikning
 
 Kör `texlua tests/avoidance.lua` och `texlua tests/integration.lua fixed` på utvecklingsdatorn. I Minecraft: kontrollera först fast radarmappning och rotoromslutning, bromsverkan, sidval och faktisk svängfrigång. Prova låga hastigheter, hinder på båda sidor, blockerad passage, bortfall av radar under sväng och kaptenens HÅLL. Kontrollera DETOUR_* i bryggans DATA. En spärrad undanmanöver kräver nytt klarerat flygplan; blackbox bevarar spärren vid omstart. `avoidEnabled=false` avaktiverar den nya lokala planeringen men behåller grundläggande radar- och höjdskydd.
+
+**Uppdaterad radarmappning:** kontrollera sex nedåtradarer (`down_0`–`down_5`) och `ship_radar_aft_0` (norr i plotkoordinater). Prova akterkontakt och akterradarbortfall före stillastående sväng och under lågfarstester. Bekräfta att nedåtfrigången inte påverkas av akterkontakt. Ingen autonom backning aktiveras.

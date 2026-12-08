@@ -183,7 +183,7 @@ function F.step(f,s,g,health)
  if not hard and not (g and g.rotationBlocked) and (math.abs(yawRaw)<yawMax or yawRaw*yawError<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-C.yawTrimMax,C.yawTrimMax) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
  f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or C.yawSlew,dt),-yawMax,yawMax)
- -- No aft radar on this build: reverse thrust is braking only.
+ -- One aft beam is not a cleared reverse corridor. Reverse thrust remains braking only.
  if C.fixedRadarLayout and f.main*C.forwardSign<0 then
   local h=math.rad(s.heading);if s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)<=0.15 then f.main=0 end
  end
