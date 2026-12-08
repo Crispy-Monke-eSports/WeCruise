@@ -122,4 +122,25 @@ R.finish('ARRIVED');now=60;R.tick()
 now=61;package.loaded.domination_recorder=nil;R=require('domination_recorder')
 R.begin('four',{x=9},{},{},true,false,true);R.record('pose',{x=11});R.tick()
 assert(manifest().flightId=='four' and manifest().written.pose==1,'durable new-start authority permits recovery of interrupted setup')
+-- Burst of actuator diagnostics (42 burners plus motor-write corrections)
+-- must not prevent a later lifecycle/command record being admitted.
+local C=require('domination_config')
+now=62;R.begin('five',{x=10},{},{},false);R.tick()
+for i=1,C.recorderCriticalQueue+3 do
+ R.event('actuator.burner_superseded',{burner=i})
+end
+R.event('operator.command',{ok=true});R.event('flight.phase_changed',{to='ALIGN'})
+R.record('motors',{motor='M1',requested=0,stale=true},true)
+assert(R.status().dropped.events==3 and R.status().droppedEvents['actuator.burner_superseded']==3)
+assert(R.status().dropped.motors==1,'actuator queue remains bounded')
+for j=1,5 do R.tick() end
+local m=manifest();local seen,seq={},0
+for token in files[path..'events.jsonl']:gmatch('token%d+') do
+ local row=textutils.unserializeJSON(token)
+ assert(row.sequence>seq,'event order retained across queues');seq=row.sequence
+ seen[row.data.event]=(seen[row.data.event] or 0)+1
+end
+assert(seen['operator.command']==1 and seen['flight.phase_changed']==1 and seen['actuator.burner_superseded']==C.recorderCriticalQueue)
+assert(m.queuePeak.lifecycle>=2 and m.queuePeak.critical==C.recorderCriticalQueue and m.droppedEvents['actuator.burner_superseded']==3)
+R.finish('HOLD');now=80;R.tick();assert(manifest().completed,'lifecycle queue drains before completion')
 print('recorder lifecycle/queue/failure tests passed')

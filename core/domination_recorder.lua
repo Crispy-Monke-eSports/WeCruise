@@ -58,19 +58,24 @@ local function pop(q)
  if q.first>q.last then q.first,q.last=1,0 end
  return row
 end
-local function drop(a,name,n)
+local function drop(a,name,n,event)
  a.dropped[name]=(a.dropped[name] or 0)+(n or 1)
+ if event then a.droppedEvents[event]=(a.droppedEvents[event] or 0)+(n or 1) end
  if a.status~='FAILED' and a.status~='COMPLETED' then a.status='DEGRADED' end
 end
 function R.record(name,data,critical)
  local a=active
  if not a or a.closed or a.finishing or a.parkedBoot or not known[name] then return end
  a.sequence=a.sequence+1
- if a.status=='FAILED' then drop(a,name);return end
- local q=critical and a.critical or a.normal
- if count(q)>=(critical and maxCritical or maxNormal) then drop(a,name);return end
+ local event=name=='events' and type(data)=='table' and type(data.event)=='string' and data.event or nil
+ if a.status=='FAILED' then drop(a,name,nil,event);return end
+ -- Repetitive actuator diagnostics must not consume the bounded reserve
+ -- for flight lifecycle, operator decisions, restart and runtime faults.
+ local key=event and not event:match('^actuator%.') and 'lifecycle' or critical and 'critical' or 'normal'
+ local q=a[key]
+ if count(q)>=(key=='normal' and maxNormal or maxCritical) then drop(a,name,nil,event);return end
  local ok,row=pcall(snapshot,data)
- if not ok or row==nil then drop(a,name);return end
+ if not ok or row==nil then drop(a,name,nil,event);return end
  -- Static mount/direction and duplicated hit geometry are reconstructible
  -- from hardware metadata and snapshot.hits. Preserve every raw observation,
  -- acquisition timestamp, world ray, hit, clearance and source pose.
@@ -88,18 +93,19 @@ function R.record(name,data,critical)
   end
  end
  push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row})
+ a.queuePeak[key]=math.max(a.queuePeak[key] or 0,count(q))
 end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
 local function begin(id,plan,config,hardware,resume,parked,allowReplace)
  if type(id)~='string' or id=='' or (active and active.flightId==id) then return end
  session=session or tostring(os.getComputerID and os.getComputerID() or 0)..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
  active={flightId=id,plan=snapshot(plan),config=snapshot(config),hardware=snapshot(hardware),
-  resume=resume,allowReplace=allowReplace==true and not parked,normal=queue(),critical=queue(),sequence=0,dropped={},written={},status='STARTING',
+  resume=resume,allowReplace=allowReplace==true and not parked,normal=queue(),critical=queue(),lifecycle=queue(),sequence=0,dropped={},droppedEvents={},queuePeak={},written={},status='STARTING',
   startedUtc=utc(),started=os.clock(),bytes=0}
  active.gitCommit=bootCommit
  if resume then
   R.event('core.restart',{previousGitCommit='unknown',newGitCommit=bootCommit,newSessionId=session,bootUtc=bootUtc})
-  active.restartRow=active.critical.items[active.critical.last]
+  active.restartRow=active.lifecycle.items[active.lifecycle.last]
  end
  R.event(resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
  -- A restart while docked records provenance only, not a new telemetry tail.
@@ -122,8 +128,8 @@ end
 function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
- return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
-  dropped=snapshot(a.dropped),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
+ return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
+  dropped=snapshot(a.dropped),droppedEvents=snapshot(a.droppedEvents),queuePeak=snapshot(a.queuePeak),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
 local function readJSON(path)
  if not fs.exists(path) then return nil end
@@ -144,7 +150,7 @@ end
 local function manifest(a)
  local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=a.gitCommit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
-  streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
+  streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end
@@ -236,6 +242,7 @@ local function setup(a)
   a.startedUtc=m.startedUtc;a.segments=m.segments or {};a.bytes=m.bytes or 0;a.written=m.written or {}
   if a.parkedBoot then a.endedUtc=m.endedUtc end
   for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
+  for k,v in pairs(m.droppedEvents or {}) do a.droppedEvents[k]=(a.droppedEvents[k] or 0)+v end
   appendSegment(a,m)
   if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
   -- A new segment begins on a fresh line even after a truncated last write.
@@ -284,12 +291,16 @@ local function flush(a)
  if not groups then
   groups={};a.pending=groups
   for i=1,batchSize do
-   local n,c=a.normal.items[a.normal.first],a.critical.items[a.critical.first]
-   if not n and not c then break end
-   local row=pop(c and (not n or c.sequence<n.sequence) and a.critical or a.normal)
+   local q,first
+   for _,candidate in ipairs({a.normal,a.critical,a.lifecycle}) do
+    local row=candidate.items[candidate.first]
+    if row and (not first or row.sequence<first.sequence) then q,first=candidate,row end
+   end
+   if not q then break end
+   local row=pop(q)
    local ok,line=pcall(json,row)
    if ok then local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
-   else drop(a,row.stream) end
+   else drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
   end
  end
  -- Events are written first; storage failure in a later stream cannot lose them.
@@ -337,7 +348,7 @@ local function tick()
   end
   -- Stop accepting samples once post-flight capture ends, but drain the queue.
   if not flush(a) then return end
-  if a.finishing and count(a.normal)+count(a.critical)==0 then
+  if a.finishing and count(a.normal)+count(a.critical)+count(a.lifecycle)==0 then
    a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true;a.endedUtc=a.endedUtc or utc()
   end
   saveManifest(a,latest)
@@ -345,8 +356,9 @@ local function tick()
  if not ok then
   a.status='FAILED';a.error=tostring(err);a.storagePaused=false
   for k,v in pairs(a.pending or {}) do drop(a,k,#v) end;a.pending=nil
-  while count(a.normal)>0 do drop(a,pop(a.normal).stream) end
-  while count(a.critical)>0 do drop(a,pop(a.critical).stream) end
+  for _,q in ipairs({a.normal,a.critical,a.lifecycle}) do
+   while count(q)>0 do local row=pop(q);drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
+  end
   if a.ready then pcall(saveManifest,a,latest) end
  end
 end
