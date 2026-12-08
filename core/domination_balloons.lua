@@ -90,6 +90,23 @@ function Z.roundZones(volumes)
  end
  return out
 end
+-- Near departure height, let the fast lift loop correct height and the slow
+-- gas loop unload the sustained collective demand instead of chasing every
+-- small vertical oscillation with delayed balloon volume changes.
+function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
+ if not C.fixedRadarLayout or not g.departureSettling or g.radarClimbBlocked or g.radarDescentBlocked or g.seaRecovery
+  or not diag or not A.finite(diag.collective) or diag.saturated or diag.severe or s.tilt>=2
+  or not A.finite(s.pressure) or s.pressure<C.gasPressureMin or math.abs(s.vyWorld)>.25
+  or math.abs(s.y-g.y)>C.departAltitudeTolerance then return step,nil end
+ local effort=diag.collective-C.liftNeutral
+ local filtered=previous or effort
+ filtered=filtered+(effort-filtered)*dt/(5+dt)
+ local trim=12*filtered
+ -- Do not trim lift in a direction that would worsen predicted altitude error.
+ if projected>g.y+C.departAltitudeTolerance then trim=math.min(0,trim)
+ elseif projected<g.y-C.departAltitudeTolerance then trim=math.max(0,trim) end
+ return trim,filtered
+end
 -- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end -- never integrate a stale target below the sea floor
@@ -114,6 +131,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
+ local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (not C.fixedRadarLayout or error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
  if s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked) then step=math.max(0,step) end
@@ -189,6 +207,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

@@ -114,6 +114,7 @@ local function navigate(m,s,gas)
    if not radarOK then m.departRadarHold=m.departRadarHold or math.min(m.departY,s.y);g.y=m.departRadarHold;m.message='Waiting for downward radar'
    elseif settled then m.message='Settling at cruise altitude'
    else m.message='Climbing vertically to cruise altitude' end
+   g.departureSettling=C.fixedRadarLayout and radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
    g.preferGas500=false;return profile(s,g,false)
   end
  end

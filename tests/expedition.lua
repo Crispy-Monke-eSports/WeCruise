@@ -38,4 +38,18 @@ s.physics.time=s.time;diag.collective=52;P.update(hover,s,gas,diag,V.floorY(s),s
 check(not hover.reserveReady and hover.reserveReason=='COLLECTIVE_HIGH','lift reserve threshold retained')
 diag.collective=50;s.vyWorld=-.26;P.update(hover,s,gas,diag,V.floorY(s),s.time+.05)
 check(not hover.reserveReady and hover.reserveReason=='VERTICAL_SPEED','vertical settling threshold retained')
+-- Gas settling uses the measured collective, not an instantaneous vertical
+-- error that reverses with every small altitude oscillation.
+local Z=require('domination_balloons')
+local h={y=185.1,vyWorld=.05,tilt=0,pressure=.613}
+local g={y=185,departureSettling=true}
+local d={collective=56,saturated=false}
+local step,effort=Z.departureGasStep(h,g,d,nil,1,-100,185.35)
+check(step>0 and effort==8,'high collective unloads into available balloon volume')
+step=Z.departureGasStep(h,g,d,effort,1,-100,187)
+check(step==0,'predicted overshoot inhibits additional gas')
+g.radarClimbBlocked=true;step=Z.departureGasStep(h,g,d,effort,1,-100,185.35)
+check(step==-100,'radar protection keeps original vertical response')
+g.radarClimbBlocked=nil;h.vyWorld=.3;step=Z.departureGasStep(h,g,d,effort,1,-100,185.35)
+check(step==-100,'fast vertical motion keeps original regulation')
 print('PASS: '..count..' expedition performance and geometry assertions.')

@@ -75,6 +75,10 @@ Uppdatera samtliga fyra datorer enligt installationsavsnittet. Inga ändringar p
 - Bridge körs enbart på den avancerade datorns inbyggda skärm (51x19 teckenceller). Ingen extern monitor behövs eller används. Gränssnittet har WE-logotyp, samma färgpalett och klickbara knappar. Alla menyval, bekräftelser och avbrott sker med vänster musklick. Tangentbordet används enbart för att skriva flygdata, redigera formulärfält och slutföra dem med Enter. Formuläret visas i samma grafiska gränssnitt. Klicka SPARA eller AVBRYT efter inmatning. Avgångsklartecken ges separat (AVGÅ eller AVBRYT). HÅLL är fortfarande omedelbart. DATA visar kompletterande flygtelemetri. Bekräftelseytor spärras vid länkförlust och avgångsorder binds till exakt plan-ID.
 
 
+## Avgångsstabilisering – korrigering efter provflygning
+
+När Core är nära Y=185 men visar `LIFT_LIMITED` kan reservtimern ha nollställts av parallellt uppdaterad ballong-/fysiktelemetri. Färskhet bedöms nu mot avläsningens faktiska utvärderingstid. Core visar `Target Y`, `VY`, kollektiv RPM, reservorsak/tid och `Depart gate`. Krysshöjdens stabiliseringstolerans är 1,5 block; lyftreserv (under 52 RPM i fem sekunder), vertikalhastighet, radar och övriga avgångsvillkor är oförändrade. Nära målhöjden använder den långsamma gasregleringen filtrerat kollektivbehov för att avlasta lyftpropellrarna istället för att följa små vertikala svängningar; vid större avvikelse eller radarbegränsning används ordinarie reglering. Ändringen är inte fysiskt provflugen. Regressionstester finns i `tests/expedition.lua`.
+
 ## Automatisk uppdatering vid start
 
 Se [boot/README.md](boot/README.md) för commitbaserad installation, reservversion, datamigrering och startkommandon. Efter första bekräftade GitHub-starten ligger programmen enbart i versionskataloger och permanent data i `/data/` samt `/audio/` på ljuddatorn. Nedanstående manuella instruktioner beskriver den tidigare rootinstallationen och engångsövergången.
