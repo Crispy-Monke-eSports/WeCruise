@@ -75,8 +75,9 @@ def export(rec: Recording, destination: str | Path) -> dict:
                                                 separators=(",", ":")) for k, v in values.items()})
                 count += 1
         result["streams"][stream] = {"rows": count, "file": name, "columns": columns}
-    result["incomplete"] = not result["sourceComplete"] or not validation["valid"] or any(
-        item["rows"] != validation["counts"].get(stream, 0) for stream, item in result["streams"].items())
+    result["incomplete"] = (not result["sourceComplete"] or not validation["valid"]
+        or bool(validation["observableSequenceGaps"]) or bool(any(validation["declaredDrops"].values())) or any(
+        item["rows"] != validation["counts"].get(stream, 0) for stream, item in result["streams"].items()))
     result["exportFinished"] = True
     save()
     return result

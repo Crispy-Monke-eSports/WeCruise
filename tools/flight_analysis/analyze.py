@@ -5,6 +5,7 @@ import json
 import math
 from load_recording import Recording
 from validate_recording import validate
+from phase_metrics import phase_metrics
 
 
 def analyze(rec: Recording) -> dict:
@@ -47,7 +48,8 @@ def analyze(rec: Recording) -> dict:
               for row in rec.rows("events", track_issues=False) if isinstance(row["data"], dict)]
     return {"validation": validation, "poseSamples": samples, "positionBounds": bounds,
             "observedDistanceBlocks": distance, "maxHorizontalSpeedBlocksPerSecond": max_speed,
-            "maxTiltDegrees": max_tilt, "phases": phases, "events": events}
+            "maxTiltDegrees": max_tilt, "phases": phases, "events": events,
+            **phase_metrics(rec)}
 
 
 if __name__ == "__main__":

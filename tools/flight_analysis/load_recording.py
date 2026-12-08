@@ -13,7 +13,12 @@ from zipfile import ZipFile
 def strict_json(data):
     def invalid(value):
         raise ValueError(f"non-finite JSON constant {value}")
-    return json.loads(data, parse_constant=invalid)
+    def finite_float(value):
+        n = float(value)
+        if not math.isfinite(n):
+            raise ValueError(f"non-finite JSON number {value}")
+        return n
+    return json.loads(data, parse_constant=invalid, parse_float=finite_float)
 
 
 class Recording:
@@ -111,4 +116,28 @@ class Recording:
                     if track_issues:
                         self.issue(f"{stream}:{index}: {exc}")
                     continue
+                yield row
+
+    def timeline(self, streams=None) -> Iterator[dict]:
+        """Merge by recorded session order and global sequence, not UTC or
+        floating time. Never interpolate across a reboot. Validation separately
+        reports corrupt/duplicate/unknown rows; skip them here.
+        """
+        from heapq import merge
+        order = {s["sessionId"]: i for i, s in enumerate(self.manifest.get("segments", []))}
+        def ordered(stream):
+            previous = (-1, 0)
+            for row in self.rows(stream, track_issues=False):
+                session = order.get(row["sessionId"])
+                if session is None:
+                    continue
+                key = (session, row["sequence"])
+                if key <= previous:
+                    continue
+                previous = key
+                yield key, stream, row
+        last = (-1, 0)
+        for key, _, row in merge(*(ordered(s) for s in (self.streams if streams is None else streams))):
+            if key > last:
+                last = key
                 yield row

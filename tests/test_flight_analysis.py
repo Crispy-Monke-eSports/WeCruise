@@ -11,6 +11,7 @@ from load_recording import Recording
 from validate_recording import validate
 from analyze import analyze
 from export_csv import export
+from replay import prepare
 
 
 class TestRecording(unittest.TestCase):
@@ -101,6 +102,36 @@ class TestRecording(unittest.TestCase):
             result = export(Recording(self.path), Path(output) / "export")
             self.assertTrue(result["incomplete"])
             self.assertTrue(result["exportFinished"])
+
+    def test_timeline_and_replay(self):
+        rows = list(Recording(self.path).timeline())
+        self.assertEqual([r["sequence"] for r in rows], [1, 2, 3])
+        output = self.path / "replay.jsonl"
+        self.assertEqual(prepare(Recording(self.path), output), 3)
+        records = [json.loads(line) for line in output.read_text().splitlines()]
+        self.assertEqual(records[0]["kind"], "header")
+        self.assertEqual(records[-1]["kind"], "end")
+        self.assertEqual([r["row"]["sequence"] for r in records[1:-1]], [1, 2, 3])
+
+    def test_phase_metrics_no_cross_boot(self):
+        self.manifest["segments"].append({"sessionId": "s2"})
+        self.manifest["written"] = {"pose": 3, "events": 1, "navigation": 2}
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest))
+        self.write("navigation", [(4, 1.2, {"mission": {"phase": "CRUISE"}}),
+                                  (5, 1.5, {"mission": {"phase": "CRUISE"}})])
+        with (self.path / "pose.jsonl").open("a") as f:
+            f.write(json.dumps({"stream": "pose", "flightId": "f", "sessionId": "s2",
+                                "sequence": 1, "time": 0.2, "data": {"speed": 10}}) + "\n")
+        report = analyze(Recording(self.path))
+        self.assertAlmostEqual(report["phaseMetrics"]["CRUISE"]["observedSeconds"], .3)
+        self.assertNotIn("speed", report["phaseMetrics"]["CRUISE"]["measurements"])
+        self.assertEqual(report["phaseMetrics"]["UNKNOWN"]["measurements"]["speed"]["max"], 10)
+
+    def test_nonfinite_json_row_is_rejected(self):
+        with (self.path / "pose.jsonl").open("a") as f:
+            f.write('{"stream":"pose","flightId":"f","sessionId":"s","sequence":4,"time":2,"data":{"x":1e999}}\n')
+        report = validate(Recording(self.path))
+        self.assertEqual(report["invalidRows"], 1)
 
 if __name__ == "__main__":
     unittest.main()
