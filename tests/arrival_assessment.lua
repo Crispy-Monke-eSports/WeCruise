@@ -25,8 +25,16 @@ assert(a.assessmentStatus=='SAFE' and math.abs(a.approvedArrivalY-120)<.001)
 rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='UNKNOWN' and not a.requiresCaptain and not a.minimumSafeY and a.knownLowerBoundY)
 terrain(50,50);target.clearance=1;a=L.assess(s,target,0,1)
-assert(a.assessmentStatus=='SAFE' and a.reason=='SEA_LEVEL_ADJUSTED' and a.seaLimited and not a.requiresCaptain)
-assert(math.abs(a.approvedArrivalY-82)<.001 and math.abs(a.effectiveCenterClearance-12)<.001)
+assert(a.assessmentStatus=='SAFE' and a.hoverReference=='SEA_LEVEL' and not a.requiresCaptain)
+assert(math.abs(a.approvedArrivalY-82)<.001 and math.abs(a.effectiveCenterClearance-1)<.001)
+assert(math.abs(a.rawCenterTerrainClearance-50)<.001 and math.abs(a.centerClearance-39)<.001)
+target.clearance=3;a=L.assess(s,target,0,1)
+assert(a.assessmentStatus=='SAFE' and a.reason=='SEA_SURFACE_CLEARANCE_OK' and not a.requiresCaptain)
+assert(math.abs(a.approvedArrivalY-84)<.001 and math.abs(a.effectiveCenterClearance-3)<.001)
+s.y=84;terrain(14,14)
+assert(E.arrivalEvidence(s,3,.1,false))
+assert(not E.arrivalEvidence(s,1,.1,true),'overshoot cannot satisfy effective clearance')
+s.y=120;terrain(50,50);target.clearance=1
 -- A floor adjustment must not bypass incomplete observations or genuine
 -- terrain penetration above the adjusted level.
 rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)

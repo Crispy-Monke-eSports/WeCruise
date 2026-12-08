@@ -347,7 +347,7 @@ local function navigate(m,s,gas)
   seaLimited=a.seaLimited==true
   gap=s.y-target;validTarget=target<=M.guard and target>=floor
   poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
-  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,seaLimited)
+  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then

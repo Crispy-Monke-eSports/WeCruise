@@ -62,7 +62,7 @@ function V.draw(t,m)
   local bh=large and 3 or desktop and 2 or 1;local by=noticeY-bh-1
   local items=page==1 and {
    {'KOORDINAT X',G.grouped(s.x,1)}, {'KOORDINAT Z',G.grouped(s.z,1)},
-   {'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)},
+   {'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1)},
    {'FART',G.number(s.speed,2)..' b/s'}, {'VERTIKALFART',G.number(s.vy,2)..' b/s'},
    {'KURS',G.number(s.heading,0)}, {'SLUTKURS',G.number(s.arrivalHeading,0)},
   } or {
@@ -153,7 +153,7 @@ function V.draw(t,m)
   -- Connection, phase, destination. Four native telemetry tiles on the standard 51x19 screen.
   G.rect(2,y,w-2,1,C.head);text(t,3,y,w-4,phase,phaseColor,C.head);y=y+1
   if y<cy then text(t,2,y,w-2,d and ((s.departurePending and 'Nästa: ' or 'Mål: ')..tostring(d.label or 'Destination')) or 'Inväntar flygplan');y=y+1 end
-  local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
+  local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
   if (desktop or large) and cy-y>=4 then
    local cw=math.floor((w-3)/2);local rw=w-3-cw;local tileStep=cy-y>=5 and 3 or 2
    for i,it in ipairs(items) do
@@ -165,7 +165,7 @@ function V.draw(t,m)
    if y<cy then text(t,2,y,w-2,'Kurs '..G.number(s.heading,0)..' | Gyro '..(s.leveling and 'ON' or 'WAIT')..' | RPM '..G.number(s.driveLimit,0),C.muted) end
   else
    if y<cy then text(t,2,y,w-2,'Y '..G.number(s.y,1)..' | Fart '..G.number(s.speed,2));y=y+1 end
-   if y<cy then text(t,2,y,w-2,'Mitt '..G.number(s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' | Kvar '..G.grouped(s.distanceRemaining,0));y=y+1 end
+   if y<cy then text(t,2,y,w-2,'Mitt '..G.number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' | Kvar '..G.grouped(s.distanceRemaining,0));y=y+1 end
   end
   local bh=(large or desktop) and 2 or 1;local gap=(large or desktop) and 1 or 0;local bw=math.floor((w-3)/2)
   local aw=math.floor((w-4)/3);local dw=w-4-2*aw

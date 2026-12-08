@@ -256,4 +256,13 @@ _,plan=Z.plan(gas,s,heightHold,{collective=54,pitchDemand=0,goalY=s.y,controlTim
 check(plan.fineSettling and near(plan.total,gas.totalTarget+40),'cruise lift reserve uses slow collective offload')
 s.vyWorld=-.7;_,plan=Z.plan(gas,s,heightHold,{collective=54,pitchDemand=0,goalY=s.y,controlTime=s.time},nil,1)
 check(not plan.fineSettling,'large cruise sink retains normal gas recovery')
+-- Complete sea arrival with 3 blocks above Y63, not above seabed Y52.
+s.x=0;s.z=0;s.heading=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.vyWorld=0;s.tilt=0;s.yawRate=0
+updateRadar(185,115)
+local ocean=M.new();check(M.start(ocean,{x=0,z=0,heading=0,clearance=3},s),'ocean route')
+ocean.phase='ALIGN'
+for j=1,10 do updateRadar(185,115);goal=M.step(ocean,s,{ready=true},{collective=48,saturated=false}) end
+check(ocean.phase=='DESCEND' and goal.arrivalAligned and near(goal.y,84) and not ocean.arrivalDecisionId,'ocean descent uses water reference')
+for j=1,12 do updateRadar(84,14);goal=M.step(ocean,s,{ready=true},{collective=48,saturated=false}) end
+check(ocean.phase=='ARRIVED' and near(ocean.arrivalY,84) and near(R.hoverClearance(s),3),'arrive 3 blocks above configured sea level')
 print('PASS: '..count..' fixed-build radar assertions.')

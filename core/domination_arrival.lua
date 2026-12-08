@@ -19,15 +19,17 @@ function L.requestedHeight(s,clearance,now)
  local _,reference=G.centerReference(s)
  if not hit or hit.kind~='terrain' or not A.finite(hit.y) or not A.finite(reference) then return nil end
  local offset=reference-s.y
- return hit.y+clearance-offset,reference-hit.y,offset,hit.y
+ local surface=math.max(hit.y,C.seaLevelY)
+ return surface+clearance-offset,reference-surface,offset,hit.y,surface
 end
 function L.assess(s,target,heading,now)
  now=now or s.time
  local result={assessmentStatus='UNKNOWN',reason='RADAR_UNKNOWN',limitingSensors={},unknownSensors={},
   coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,rotorProfileId=G.rotorProfileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and s.radar.time,
   requestedClearance=target.clearance,minimumHullClearance=C.arrivalHullClearance}
- local wanted,central,offset,ground=L.requestedHeight(s,target.clearance,now)
- result.requestedArrivalY=wanted;result.centerClearance=central;result.centerReferenceOffsetY=offset;result.centerGroundY=ground
+ local wanted,central,offset,ground,surface=L.requestedHeight(s,target.clearance,now)
+ result.requestedArrivalY=wanted;result.centerClearance=central;result.centerReferenceOffsetY=offset;result.centerGroundY=ground;result.hoverReferenceY=surface;result.hoverReference=ground and (ground<C.seaLevelY and 'SEA_LEVEL' or 'TERRAIN') or nil
+ result.rawCenterTerrainClearance=ground and central+surface-ground or nil
  local low,_,radius=G.envelope(s)
  if not low or not fresh(s,now) then result.reason='GEOMETRY_OR_RADAR_STALE';return result end
  if A.norm(target.x-s.x,target.z-s.z)>1 or math.abs(A.angle(heading,s.heading))>C.arrivalHeadingTolerance
@@ -49,7 +51,7 @@ function L.assess(s,target,heading,now)
  local seaFloor=floor(s);local minimum=seaFloor;local complete=true;local obstruction=false;local terrainConflict=false
  result.seaLimited=wanted~=nil and wanted<seaFloor;result.seaFloorY=seaFloor
  local tiltLoss=G.terrainTiltLoss(s,radius);local observedGap=math.huge
- local levelWanted=ground and math.max(ground+target.clearance+s.pivot[2]-G.origin[2],C.seaLevelY+C.seaClearance+math.max(0,s.pivot[2]-G.origin[2]-G.bounds[1][2]))
+ local levelWanted=surface and math.max(surface+target.clearance+s.pivot[2]-G.origin[2],C.seaLevelY+C.seaClearance+math.max(0,s.pivot[2]-G.origin[2]-G.bounds[1][2]))
  local limits={}
  local function limit(n)limits[n]=true end
  local function unknown(n)complete=false;result.unknownSensors[#result.unknownSensors+1]=n end
@@ -103,7 +105,7 @@ function L.assess(s,target,heading,now)
   result.assessmentStatus='SAFE';result.approvedArrivalY=math.max(wanted,minimum)
   result.marginAdjustment=result.approvedArrivalY-wanted
   result.effectiveCenterClearance=target.clearance+result.marginAdjustment
-  result.reason=result.seaLimited and 'SEA_LEVEL_ADJUSTED' or result.marginAdjustment>1e-6 and 'HULL_MARGIN_ADJUSTED' or 'OBSERVED_CLEARANCE_OK'
+  result.reason=result.seaLimited and 'SEA_LEVEL_ADJUSTED' or result.marginAdjustment>1e-6 and 'HULL_MARGIN_ADJUSTED' or result.hoverReference=='SEA_LEVEL' and 'SEA_SURFACE_CLEARANCE_OK' or 'OBSERVED_CLEARANCE_OK'
  end
  for n in pairs(limits)do result.limitingSensors[#result.limitingSensors+1]=n end
  table.sort(result.limitingSensors);table.sort(result.unknownSensors)

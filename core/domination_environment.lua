@@ -97,15 +97,24 @@ function E.centerClearance(s)
  local _,y=G.centerReference(s)
  if A.finite(y) then return y-hit.y end
 end
+-- Downward radar may see the seabed rather than the water surface.
+-- Keep raw center clearance for diagnostics and expose the actual hover reference.
+function E.hoverClearance(s)
+ local center=E.centerClearance(s)
+ if not A.finite(center) then return nil end
+ local hit=s.radar.hits.down_0
+ return center-math.max(0,C.seaLevelY-hit.y),math.max(hit.y,C.seaLevelY),hit.y<C.seaLevelY and 'SEA_LEVEL' or 'TERRAIN'
+end
 function E.arrivalEvidence(s,requested,tolerance,seaLimited)
  local gaps=E.clearances(s)
  if not gaps.ready then return false,'RADAR' end
  for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do
   if not A.finite(gaps[n]) then return false,'RADAR_'..n:upper() end
  end
- local center=E.centerClearance(s)
+ local center=E.hoverClearance(s)
  if not A.finite(center) then return false,'CENTER_RADAR' end
- if seaLimited then return center>=requested-tolerance,'CENTER_HEIGHT' end
+ -- Fixed-layout arrivals verify the effective ordered clearance, including
+ -- any conservative floor/obstacle margin. Never accept arbitrary excess height.
  if math.abs(center-requested)>tolerance then
   return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'
  end

@@ -269,7 +269,7 @@ local function navigate()
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
-      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current)}) end
+      if flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
      end
     end
@@ -428,7 +428,7 @@ local function status()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=comm.received,rawCount,netCount,rejected+comm.rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
- st.centerClearance=R.centerClearance(s);st.localHullClearance=C.fixedRadarLayout and R.clearances(s).localDown or nil;st.clearanceModel=C.fixedRadarLayout and 'LOCAL_PROFILE_WITH_GLOBAL_TRAVEL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
+ st.centerClearance=R.centerClearance(s);st.hoverClearance,st.hoverReferenceY,st.hoverReference=R.hoverClearance(s);st.localHullClearance=C.fixedRadarLayout and R.clearances(s).localDown or nil;st.clearanceModel=C.fixedRadarLayout and 'LOCAL_PROFILE_WITH_GLOBAL_TRAVEL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker
