@@ -1,0 +1,51 @@
+-- Read-only HAL for the seven rotation controllers, bearings and 42 burners.
+-- No actuator writes or health/mission decisions. The caller owns timestamps
+-- around the complete device/revision observation and partial row on error.
+local C=require('domination_config')
+local H={}
+local function optional(dev,k)
+ if not dev or type(dev[k])~='function' then return nil,'unsupported' end
+ local ok,v=pcall(dev[k]);if not ok then return nil,tostring(v) end;return v
+end
+local function parallelJobs(jobs)
+ if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end
+end
+function H.motor(motor,row)
+ local dev=assert(peripheral.wrap(C.motorPrefix..C.motors[motor]),'not connected')
+ parallelJobs({function() row.target,row.targetError=optional(dev,'getTargetSpeed') end,
+  function() row.speed=optional(dev,'getSpeed') end,
+  function() row.overstress=optional(dev,'isOverstressed') end,
+  function() row.hasSource=optional(dev,'hasSource') end,
+  function() row.network=optional(dev,'getNetworkId') end,
+  function() row.anchor=optional(dev,'getSubnetworkAnchorId') end})
+end
+function H.motorBearing(name,row)
+ local b=assert(peripheral.wrap(name),'configured bearing missing')
+ row.rotation=optional(b,'getRotationSpeed');row.thrust=optional(b,'getThrust')
+end
+function H.bearingRows()
+ local jobs,rows={},{}
+ for _,n in ipairs(peripheral.getNames()) do if n:match('^ship_propeller_bearing_') then
+  local bn=n;jobs[#jobs+1]=function()
+   local b=peripheral.wrap(bn);local r={};rows[bn]=r
+   parallelJobs({function() r.rotation=optional(b,'getRotationSpeed') end,
+    function() r.thrust=optional(b,'getThrust') end,function() r.anchor=optional(b,'getSubnetworkAnchorId') end})
+  end
+ end end
+ parallelJobs(jobs)
+ return rows
+end
+function H.burnerNames()
+ local found={};for _,n in ipairs(peripheral.getNames()) do if n:match(C.burnerPrefix) then found[#found+1]=n end end
+ table.sort(found);return found
+end
+function H.burner(name,row,onTarget)
+ local b=assert(peripheral.wrap(name),'missing');row.target=b.getTargetAmount()
+ -- Preserve the previous validation/readback ordering; onTarget is a pure
+ -- caller-side policy callback and receives no peripheral handle.
+ if onTarget then onTarget(row.target) end
+ row.active=optional(b,'isActive');row.attached=optional(b,'hasBalloon');row.signal=optional(b,'getSignalStrength')
+ row.volume=optional(b,'getBalloonFilledVolume');row.volumeTarget=optional(b,'getBalloonTargetVolume');row.capacity=optional(b,'getBalloonCapacity')
+ row.output=optional(b,'getGasOutput');row.lift=optional(b,'getBalloonLift');row.change=optional(b,'getBalloonVolumeChange')
+end
+return H

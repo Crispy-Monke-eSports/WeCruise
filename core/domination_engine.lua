@@ -1,10 +1,9 @@
 -- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
 local A=require('domination_math');local C=require('domination_config')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
-local Rec=require('domination_recorder');local Gateway=require('domination_actuators')
+local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware')
 local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
-local function name(n)return C.motorPrefix..C.motors[n] end
 local function validConfig()
  local seen={}
  for _,n in ipairs(names) do local id=C.motors[n];assert(A.finite(id) and id>=0 and id==math.floor(id) and not seen[id],'Invalid/duplicate motor ID '..n);seen[id]=true end
@@ -18,10 +17,6 @@ local function validConfig()
  end
 end
 validConfig()
-local function optional(dev,k)
- if not dev or type(dev[k])~='function' then return nil,'unsupported' end
- local ok,v=pcall(dev[k]);if not ok then return nil,tostring(v) end;return v
-end
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 local zeroSince,discrepancies,stallSince={},{},{}
@@ -72,15 +67,9 @@ function E.pollHealth()
    local expected,revision=E.cmd[motor],revisions[motor]
    local started=os.clock();m.started=started;local inFlight=writing[motor]
    local ok,err=pcall(function()
-    local dev=assert(peripheral.wrap(name(motor)),'not connected')
+    -- Revision capture and health policy stay here; raw reads belong to HAL.
+    H.motor(motor,m)
     m.expected=expected
-    -- These independent read-only calls can share a tick. Capture revision around the whole snapshot.
-    parallelJobs({function() m.target,m.targetError=optional(dev,'getTargetSpeed') end,
-     function() m.speed=optional(dev,'getSpeed') end,
-     function() m.overstress=optional(dev,'isOverstressed') end,
-     function() m.hasSource=optional(dev,'hasSource') end,
-     function() m.network=optional(dev,'getNetworkId') end,
-     function() m.anchor=optional(dev,'getSubnetworkAnchorId') end})
     if m.overstress==true then error('overstressed network') end
     assert(A.finite(m.target),m.targetError or 'invalid target')
     local now=os.clock();local stable=expected~=nil and not inFlight and not writing[motor] and revision==revisions[motor]
@@ -102,8 +91,7 @@ function E.pollHealth()
     else zeroSince[motor]=nil end
     local bearing=C.bearings[motor]
     if bearing then
-     local b=assert(peripheral.wrap(bearing),'configured bearing missing')
-     m.rotation=optional(b,'getRotationSpeed');m.thrust=optional(b,'getThrust')
+     H.motorBearing(bearing,m)
     end
    end)
    m.finished=os.clock()
@@ -149,20 +137,8 @@ function E.update(s,g,lease)
 end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}
-local function discoverBurners()
- local found={};for _,n in ipairs(peripheral.getNames()) do if n:match(C.burnerPrefix) then found[#found+1]=n end end
- table.sort(found);return found
-end
 function E.pollBearings()
- local started=os.clock();local jobs,rows={},{}
- for _,n in ipairs(peripheral.getNames()) do if n:match('^ship_propeller_bearing_') then
-  local bn=n;jobs[#jobs+1]=function()
-   local b=peripheral.wrap(bn);local r={};rows[bn]=r
-   parallelJobs({function() r.rotation=optional(b,'getRotationSpeed') end,
-    function() r.thrust=optional(b,'getThrust') end,function() r.anchor=optional(b,'getSubnetworkAnchorId') end})
-  end
- end end
- parallelJobs(jobs)
+ local started=os.clock();local rows=H.bearingRows()
  local now=os.clock();local stalled,missing={},{}
  for _,motor in ipairs(names) do
   for _,suffix in ipairs(C.bearingGroups[motor] or {}) do
@@ -179,7 +155,7 @@ function E.pollBearings()
  return E.bearingState
 end
 function E.setGas(g,s,stillValid,refresh)
- local list=discoverBurners();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
+ local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
  if #list~=C.burnerCount then issue('Burners',#list..'/'..C.burnerCount..' connected') end
@@ -189,19 +165,18 @@ function E.setGas(g,s,stillValid,refresh)
    local row={name=bn,started=os.clock()};state.rows[bn]=row
    local ok,err=pcall(function()
     local key=assert(Z.lookup[bn],'unexpected burner name');row.zone=key
-    local b=assert(peripheral.wrap(bn),'missing');row.target=b.getTargetAmount();assert(A.finite(row.target) and row.target>=0 and row.target<=C.gasMax,'invalid target')
-    local pending=pendingGas[bn]
-    if pending then
-     row.expected=pending.target
-     if row.target==pending.target then pendingGas[bn]=nil
-     else
-      pending.misses=pending.misses+1;row.mismatch=pending.misses
-      if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..row.target);pendingGas[bn]=nil end
+    H.burner(bn,row,function(target)
+     assert(A.finite(target) and target>=0 and target<=C.gasMax,'invalid target')
+     local pending=pendingGas[bn]
+     if pending then
+      row.expected=pending.target
+      if target==pending.target then pendingGas[bn]=nil
+      else
+       pending.misses=pending.misses+1;row.mismatch=pending.misses
+       if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..target);pendingGas[bn]=nil end
+      end
      end
-    end
-    row.active=optional(b,'isActive');row.attached=optional(b,'hasBalloon');row.signal=optional(b,'getSignalStrength')
-    row.volume=optional(b,'getBalloonFilledVolume');row.volumeTarget=optional(b,'getBalloonTargetVolume');row.capacity=optional(b,'getBalloonCapacity')
-    row.output=optional(b,'getGasOutput');row.lift=optional(b,'getBalloonLift');row.change=optional(b,'getBalloonVolumeChange')
+    end)
     assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey')
     assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
