@@ -1,13 +1,13 @@
 local B=require('domination_bus');local args={...};local core=tonumber(args[1]);assert(core and core>=0 and core==math.floor(core),'Usage: domination_bridge CORE_ID');assert(core~=os.getComputerID(),'Core ID must differ from Bridge ID');local link=B.open()
-local status,seen,notice=nil,nil,'Awaiting core';local serial=0;local running=true
-local pending,urgent;local session,lastStatusSequence,sessionStartedUtc
+local Q=require('domination_bridge_commands');local commands=Q.new(os.getComputerID(),os.clock,function()return os.epoch('utc') end)
+local status,notice=nil,'Awaiting core';local running=true
 local V=require('domination_bridge_view');local G=require('domination_bridge_graphics')
 -- Always use the computer's own terminal, never an external monitor.
 local target=term.current()
 assert(target.isColor and target.isColor(),'Advanced Computer required for graphical Bridge')
 G.palette(target)
 local canvas,W,H,buttons,dialog
-local function fresh()return status and seen and os.clock()-seen<3 end
+local function fresh()return commands:fresh() end
 local function draw()
  local w,h=target.getSize()
  if not canvas or w~=W or h~=H then W,H=w,h;canvas=window.create(target,1,1,w,h,false) end
@@ -17,36 +17,12 @@ local function draw()
 end
 -- Queue commands without waiting for a receipt in the UI coroutine.
 -- HOLD supersedes an ordinary queued/retrying command and has its own slot.
-local function send(cmd,data)
- local hold=cmd=='hold' or cmd=='stop'
- if not status or not session then return 'No Core session; command not sent' end
- if not hold and not fresh() then return 'No live link; command not sent' end
- if status.commandVersion~=3 then return 'Incompatible Core command protocol; update Core' end
- if status.captainId and status.captainId~=os.getComputerID() then return 'Wrong captain ID: Core expects #'..status.captainId end
- if urgent then return 'HOLD awaiting result; check Core' end
- if pending and not hold then return 'Order awaiting result; HOLD remains available' end
- serial=math.max(serial,status.commandSequence or 0)+1
- local id=tostring(os.getComputerID())..'-'..tostring(os.epoch('utc'))..'-'..serial
- local p={id=id,command=cmd,data=data or {},commandVersion=3,coreSession=session,sequence=serial,issuedAt=os.epoch('utc')}
- local q={packet=p,nextAt=0,deadline=os.clock()+20}
- if hold then pending=nil;urgent=q else pending=q end
- return hold and 'HOLD queued; delivery not confirmed' or 'Order queued; awaiting Core'
-end
 local function sender()
  while running do
-  local q=urgent or pending
-  if q then
-   local now=os.clock()
-   if now>=q.deadline then
-    if urgent==q then urgent=nil elseif pending==q then pending=nil end
-    notice=(q.packet.command=='hold' and 'HOLD result unknown; check Core' or 'Order result unknown; check Core')
-    os.queueEvent('domination_ack')
-   elseif now>=q.nextAt then
-    q.nextAt=now+2
-    -- A peripheral call may yield; receive/UI coroutines remain responsive.
-    pcall(B.send,core,'command',q.packet)
-   end
-  end
+  local packet,result=commands:nextSend()
+  if result then notice=result;os.queueEvent('domination_ack') end
+  -- The transport may yield; receive/UI coroutines remain responsive.
+  if packet then pcall(B.send,core,'command',packet) end
   sleep(.1)
  end
 end
@@ -95,27 +71,27 @@ local function editField(ev,a)
 end
 local function openArrival()
  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or not status.arrivalDecisionId then notice='No current arrival decision';return end
- dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=session,searchLimits=status.searchLimits}
+ dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=commands.session,searchLimits=status.searchLimits}
 end
 local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='No pending flight with live Core link';return end
  if status.resumePending then
   if not status.resumeReady then notice='Resume blocked by Core readiness';return end
-  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=session}
- elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=session}
+  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session}
+ elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session}
  else notice='No pending flight' end
 end
 local function perform(cmd,data)
- dialog=nil;notice=send(cmd,data)
+ dialog=nil;notice=commands:enqueue(cmd,data)
 end
 local function confirm()
  local d=dialog;if not d then return end
  if d.kind=='depart' or d.kind=='resume' then
   local resume=d.kind=='resume'
-  if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
+  if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=commands.session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
   perform(resume and 'resume' or 'depart',{planId=d.planId,planRevision=d.planRevision})
  elseif d.kind=='height_confirm' or d.kind=='search_confirm' then
-  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or status.flightId~=d.planId or status.planRevision~=d.planRevision or status.arrivalDecisionId~=d.decisionId or session~=d.session then notice='Arrival decision changed';dialog=nil;return end
+  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or status.flightId~=d.planId or status.planRevision~=d.planRevision or status.arrivalDecisionId~=d.decisionId or commands.session~=d.session then notice='Arrival decision changed';dialog=nil;return end
   if d.kind=='search_confirm' then
    if not status.searchLimits or not d.searchLimits or status.searchLimits.radius~=d.searchLimits.radius or status.searchLimits.attempts~=d.searchLimits.attempts or status.searchLimits.seconds~=d.searchLimits.seconds then notice='Search limits changed';dialog=nil;return end
    perform('arrival.authorize_search',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId})
@@ -128,31 +104,14 @@ local function receive()
   local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d)
   if id==core and transport then
    if B.valid(p,'status') then
-    local body=p.body
-    if B.validStatus(body) then
-     local new=body.coreSession~=session
-     local older=new and sessionStartedUtc and body.sessionStartedUtc and body.sessionStartedUtc<=sessionStartedUtc
-     if not older and (new or not lastStatusSequence or body.statusSequence>lastStatusSequence) then
-      if new then
-       if urgent or pending then notice='Core restarted; prior order result unknown' end
-       urgent,pending=nil,nil;session=body.coreSession;sessionStartedUtc=body.sessionStartedUtc;serial=body.commandSequence
-      end
-      lastStatusSequence=body.statusSequence;status=body;seen=os.clock()
-      if notice=='Awaiting core' then notice='Ansluten till Core' end
-     end
-    elseif not session then
-     status=body;seen=os.clock();notice='Incompatible Core command protocol; update Core'
+    local accepted,result=commands:acceptStatus(p.body)
+    if accepted then
+     status=commands.status
+     if result then notice=result elseif notice=='Awaiting core' then notice='Ansluten till Core' end
     end
    elseif B.valid(p,'ack') or B.valid(p,'receipt') then
-    local q=urgent or pending;local ack=p.body
-    if q and ack.id==q.packet.id and ack.commandVersion==3 and ack.coreSession==session and ack.sequence==q.packet.sequence then
-     if p.kind=='receipt' then notice='Core received order; awaiting result'
-     elseif type(ack.ok)=='boolean' and type(ack.message)=='string' then
-      if urgent==q then urgent=nil else pending=nil end
-      notice=(ack.ok and 'OK: ' or 'REJECTED: ')..ack.message
-     end
-     os.queueEvent('domination_ack')
-    end
+    local result=commands:reply(p.kind,p.body)
+    if result then notice=result;os.queueEvent('domination_ack') end
    end
   end
  end
