@@ -185,6 +185,8 @@ tap('ping');check(#commands==7,'ordinary command sent without UI blocking')
 local abandoned=commands[7];tap('info');tap('hold',{kind='info'});check(#commands==8 and commands[8].command=='hold' and commands[8].sequence>abandoned.sequence,'HOLD from modal supersedes awaiting normal command')
 resume(1,'rednet_message',2,B.packet('ack',{id=abandoned.id,ok=true,message='stale',commandVersion=3,coreSession=abandoned.coreSession,sequence=abandoned.sequence}));ui('domination_ack')
 check(not rowHas('OK: stale'),'abandoned command ACK ignored');ack()
+status.resumePending=true;status.resumeReady=true;status.departurePending=false;status.flightId='saved-flight';status.destination=d;status.armed=true;status.phase='HOLD';tele();ui('timer',timer)
+tap('depart');check(#commands==8,'resume confirmation does not send automatically');tap('confirm',{kind='resume',destination=d,planId='saved-flight'});check(#commands==9 and commands[9].command=='resume' and commands[9].data.planId=='saved-flight','resume requires explicit saved flight confirmation');ack()
 ui('term_resize');check(canvas.visible,'terminal resize redraws')
 tap('quit');check(coroutine.status(threads[2])=='dead','click closes console')
 terminal.isColor=function()return false end

@@ -24,6 +24,8 @@ assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
 local saved,restored,loadError=X.load()
 local mission=restored or M.new()
 local bootResume=restored and restored.dest~=nil or false
+-- A restored route is mission information, never a new movement authorization.
+local awaitingResume=bootResume
 if bootResume then startRecording(mission,true) end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
@@ -48,6 +50,7 @@ local function audioStatus(st)
  return st
 end
 local sample,link,radar,goal,goalTime
+local radarSampleTime,radarGeneration
 local restoreHold=restored and not restored.dest and restored.hold~=nil
 local generation=0
 local faultLatched=loadError~=nil or mission.phase=='FAULT'
@@ -89,7 +92,7 @@ end
 local function fault(reason)
  if not faultLatched then
   Rec.event('safety.fault',{reason=reason,generation=generation});Rec.finish('FAULT')
-  faultLatched=true;faultReason=reason;clearGoal();E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,reason);mission.phase='FAULT';bootResume=false;checkpoint()
+  faultLatched=true;faultReason=reason;clearGoal();E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,reason);mission.phase='FAULT';bootResume=false;awaitingResume=false;checkpoint()
  end
 end
 local function persist()
@@ -131,6 +134,12 @@ end
 local function hardwareReady(now)
  return E.health.time and now-E.health.time<=C.healthTimeout and not E.health.blockDrive and not E.health.gyroFault
   and E.gas.time and now-E.gas.time<=math.max(4,C.gasInterval*4) and not E.gas.fault
+end
+local function resumeConditions()
+ local now=os.clock()
+ return not recovery and not faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
+  and radar and radar.ready and (radar.kind=='terrain' or radar.kind=='NO RETURN')
+  and radarSampleTime and now-radarSampleTime<=1 and radarGeneration==generation
 end
 local function recoveryGood(s)
  local now=os.clock();recoveryTimeout(now)
@@ -207,7 +216,7 @@ local function stabilize()
     report('Level','Gyro health unavailable or failed');if mission.dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
    else
     report('Level',nil)
-    if not bootReady and not faultLatched and not checkpointError and not recovery and not bootResume and hardwareReady(os.clock()) then
+    if not bootReady and not faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
      bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
@@ -229,7 +238,7 @@ local function navigate()
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
    Rec.record('radar',{snapshot=scan,poseTime=s.time,generation=gen,discarded=not not recovery or generation~=gen,error=not ok and tostring(result) or nil})
    if not recovery and generation==gen then
-    radar=scan
+    radar=scan;radarSampleTime=s.time;radarGeneration=gen
     local current=sample
     if current and os.clock()-current.time<C.sensorTimeout then
      if radar and radar.kind=='terrain' then
@@ -239,8 +248,10 @@ local function navigate()
      end
      current.radar=radar
      if bootResume and mission.dest then
-      if not radar or not radar.ready or (radar.kind~='terrain' and radar.kind~='NO RETURN') or not hardwareReady(os.clock()) then
+      if not resumeConditions() then
        goal,goalTime=nil,nil
+      elseif awaitingResume then
+       goal,goalTime=nil,nil;mission.message='Saved route held - new captain clearance required'
       else
        local resumed,why=pcall(M.resume,mission,current)
        if not resumed then fault('Blackbox recovery error: '..tostring(why)) else bootResume=false;persist() end
@@ -320,9 +331,19 @@ local function receive()
        ok,msg=true,announcementsEnabled and 'Passagerarutrop PÅ' or 'Passagerarutrop AV'
       end
      elseif cmd.command=='stop' or cmd.command=='hold' then
-      if checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart' else
-      bootResume=false;clearGoal();if not recovery then faultLatched=false;faultReason=nil end;E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,'Captain hold - braking and holding');if faultLatched then mission.phase='FAULT';mission.message=faultReason end;ok,msg=true,'Flight cancelled; stabilization remains active' end
+      -- HOLD always revokes current authority, even when persistence is broken.
+      bootResume=false;awaitingResume=false;clearGoal();if not recovery and not checkpointError then faultLatched=false;faultReason=nil end
+      E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,'Captain hold - braking and holding')
+      if faultLatched then mission.phase='FAULT';mission.message=faultReason end;ok,msg=true,'Flight cancelled; stabilization remains active'
      elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
+     elseif cmd.command=='resume' then
+      if not awaitingResume or not bootResume or not mission.dest or type(cmd.data)~='table' or cmd.data.planId~=mission.flightId then ok,msg=false,'No matching saved flight awaiting clearance'
+      elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'
+      else
+       local resumed,why=pcall(M.resume,mission,sample)
+       if not resumed then fault('Blackbox recovery error: '..tostring(why));ok,msg=false,'Resume failed'
+       else awaitingResume=false;bootResume=false;clearGoal();E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
+      end
      elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
      elseif recovery or bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
      elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
@@ -336,7 +357,10 @@ local function receive()
       ok,msg=M.clearance(mission,cmd.data.planId,sample)
       if ok then clearGoal();faultLatched=false;faultReason=nil;E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
      end
-     if ok and cmd.command~='ping' and not persist() then ok,msg=false,'Blackbox write failed; flight inhibited' end
+     if ok and cmd.command~='ping' and not persist() then
+      if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
+      else ok,msg=false,'Blackbox write failed; flight inhibited' end
+     end
      if ok and cmd.command=='depart' then startRecording(mission,false) end
      Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
      if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
@@ -394,7 +418,12 @@ local function status()
   st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil;st.radarReady=false
   if not faultLatched then st.phase='SENSOR_RECOVERY';st.message=recovery.reason end
  end
- if bootResume and not recovery and not faultLatched then st.phase='SENSOR_RECOVERY';st.recovering=true;st.message='Restoring saved flight - waiting for radar';st.sensorReason=st.message end
+ st.resumePending=awaitingResume;st.resumeReady=awaitingResume and not not resumeConditions()
+ if bootResume and not recovery and not faultLatched then
+  if awaitingResume then st.phase='HOLD';st.recovering=false;st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil
+   st.message=st.resumeReady and 'Saved route held - new captain clearance required' or 'Saved route held - waiting for fresh sensors and hardware'
+  else st.phase='SENSOR_RECOVERY';st.recovering=true;st.message='Restoring saved flight - waiting for radar';st.sensorReason=st.message end
+ end
  return audioStatus(st)
 end
 
