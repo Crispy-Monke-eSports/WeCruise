@@ -26,7 +26,7 @@ function S.valid(q,m)
  if not finite(q.radius) or q.radius<=0 or q.radius>C.searchRadius or q.spacing~=C.searchSpacing or q.attempts~=C.searchAttempts or q.seconds~=C.searchSeconds or q.candidateSeconds~=C.searchCandidateSeconds or q.speed~=C.searchSpeed then return false end
  if not finite(q.authorizedAt) or not finite(q.deadline) or q.deadline~=q.authorizedAt+q.seconds or not finite(q.index) or q.index%1~=0 or q.index<0 or q.index>q.attempts or #q.results>q.attempts then return false end
  if q.stage~='NEXT' and q.stage~='CLIMB' and q.stage~='MOVE' and q.stage~='ASSESS' and q.stage~='SELECTED' and q.stage~='EXHAUSTED' and q.stage~='COMPLETE' then return false end
- if q.index>0 and (not finite(q.candidateDeadline) or q.candidateDeadline>q.deadline) then return false end
+ if q.index>0 and q.stage~='NEXT' and (not finite(q.candidateDeadline) or q.candidateDeadline>q.deadline or q.candidateDeadline<q.authorizedAt) then return false end
  if q.index>0 and q.stage~='NEXT' and q.stage~='EXHAUSTED' and q.stage~='COMPLETE' then
   local t=S.candidate(q,q.index)
   if not t or A.norm(t.x-q.origin.x,t.z-q.origin.z)>q.radius or t.x~=m.dest.x or t.z~=m.dest.z then return false end
@@ -56,9 +56,16 @@ function S.step(m,s,utc)
  if not q then return nil end
  if q.stage=='COMPLETE' then return nil end
  if q.stage=='EXHAUSTED' then
-  -- No new captain prompt merely for missing data or elapsed budget.
-  -- A fresh confirmed terrain conflict may be presented by normal arrival
-  -- assessment only after a new explicit order; HOLD remains available.
+  -- Only sustained actual terrain penetration permits another decision.
+  local a=L.assess(s,m.dest,q.heading,s.time);m.arrivalAssessment=a
+  if a.requiresCaptain and finite(a.radarTime) then
+   if not m.arrivalConflictRadarTime or a.radarTime-m.arrivalConflictRadarTime>1.01 or a.radarTime<m.arrivalConflictRadarTime then m.arrivalConflictSince=a.radarTime end
+   m.arrivalConflictSince=m.arrivalConflictSince or a.radarTime;m.arrivalConflictRadarTime=a.radarTime
+   if a.radarTime-m.arrivalConflictSince>=C.arrivalConflictDwell and not m.arrivalDecisionId then
+    m.arrivalDecisionSerial=(m.arrivalDecisionSerial or 0)+1;m.arrivalDecisionId=m.flightId..':'..m.arrivalDecisionSerial
+    m.phase='WAIT_CAPTAIN_DECISION';m.message='Search exhausted - confirmed terrain conflict'
+   end
+  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.arrivalDecisionId=nil;m.phase='SEARCH_SITE' end
   return hold(s)
  end
  if not finite(utc) or utc<q.authorizedAt or utc>=q.deadline then return exhausted(m,'SEARCH_TIME_EXHAUSTED',s) end
@@ -74,11 +81,11 @@ function S.step(m,s,utc)
  end
  if q.stage=='NEXT' then
   if q.index>=q.attempts then return exhausted(m,'SEARCH_ATTEMPTS_EXHAUSTED',s) end
-  q.index=q.index+1;local t=S.candidate(q,q.index)
+  q.index=q.index+1;q.candidateDeadline=math.min(q.deadline,utc+q.candidateSeconds);local t=S.candidate(q,q.index)
   if not t or A.norm(t.x-q.origin.x,t.z-q.origin.z)>q.radius or math.abs(t.x)>29999984 or math.abs(t.z)>29999984 then
    result(q,'OUTSIDE_AUTHORIZED_AREA');return hold(s)
   end
-  q.candidateDeadline=math.min(q.deadline,utc+q.candidateSeconds);q.stage='CLIMB';q.y=nil;m.dest=t
+  q.stage='CLIMB';q.y=nil;m.dest=t
   m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
   return hold(s)
  end
@@ -95,7 +102,7 @@ function S.step(m,s,utc)
   if gaps.down>=C.takeoffClearance and math.abs(s.y-q.y)<=.5 and math.abs(s.vyWorld)<=C.arrivalAlignVertical and s.speed<=C.arrivalAlignSpeed and math.abs(A.angle(q.heading,s.heading))<=C.arrivalHeadingTolerance then
    q.stage='MOVE';return hold(s)
   end
-  local g=hold(s);g.y=q.y;g.arrivalRecovery=true;g.climbLimit=.35;g.searchOrigin=q.origin;g.searchRadius=q.radius
+  local g=hold(s);g.y=math.max(q.y,s.y);g.arrivalRecovery=true;g.climbLimit=.35;g.searchOrigin=q.origin;g.searchRadius=q.radius
   return g
  end
  if q.stage=='MOVE' then

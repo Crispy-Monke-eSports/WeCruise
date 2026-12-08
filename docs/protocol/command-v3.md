@@ -11,3 +11,7 @@ Departure requires `data.planRevision` from Core status in addition to `data.pla
 Core now admits commands into a bounded queue (16 ordinary entries plus a dedicated HOLD slot). An accepted HOLD immediately increments the generation and supersedes older queued commands, then executes before remaining ordinary work. RECEIVED means queued; COMMITTED/REJECTED are terminal logical results. Sending ACKs is independent of reception and execution. Both response queues are bounded; repeat the same request to retrieve a cached outcome.
 
 `arrival.change_height` requires `{planId, planRevision, arrivalDecisionId, clearance}` and a current `WAIT_CAPTAIN_DECISION`. The original target is retained; the effective clearance and plan revision change, invalidating stale navigation intent. Safety reassesses the location before descent; command acceptance is not arrival clearance.
+
+### Alternative arrival site authorization
+
+`arrival.authorize_search` carries planId, planRevision and arrivalDecisionId. Core checks current authority and persists the accepted search before any candidate move. Status includes `searchLimits` and `siteSearch` (origin, heading, clearance, radius, deadline, stage, attempt index, candidate outcomes). Each candidate target transition increments planRevision and fences old intents. Same-flight search and arrival use existing authority; no second acceptance is sent. HOLD revokes the search. Expired/unknown search states hold; only renewed confirmed terrain conflict opens another captain decision.

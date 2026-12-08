@@ -488,13 +488,17 @@ function M.step(m,s,gas,diag,now)
  end
  P.update(m,s,gas,diag,V.floorY(s),now)
  local g
- if m.siteSearch and m.siteSearch.stage~='COMPLETE' then g=Search.step(m,s,Search.clock()) end
+ local searchUtc
+ if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=Search.clock();g=Search.step(m,s,searchUtc) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=navigate(m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if C.fixedRadarLayout and m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
   m.message=m.performance or 'Lift reserve unavailable'
+ end
+ if g and m.siteSearch and m.siteSearch.stage~='COMPLETE' and m.siteSearch.stage~='EXHAUSTED' then
+  g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
  g=V.protect(s,g)
  if C.fixedRadarLayout and m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end

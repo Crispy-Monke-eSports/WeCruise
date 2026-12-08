@@ -95,7 +95,7 @@ local function editField(ev,a)
 end
 local function openArrival()
  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or not status.arrivalDecisionId then notice='No current arrival decision';return end
- dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=session}
+ dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=session,searchLimits=status.searchLimits}
 end
 local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='No pending flight with live Core link';return end
@@ -114,9 +114,12 @@ local function confirm()
   local resume=d.kind=='resume'
   if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan changed or link lost; clearance cancelled';dialog=nil;return end
   perform(resume and 'resume' or 'depart',{planId=d.planId,planRevision=d.planRevision})
- elseif d.kind=='height_confirm' then
+ elseif d.kind=='height_confirm' or d.kind=='search_confirm' then
   if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or status.flightId~=d.planId or status.planRevision~=d.planRevision or status.arrivalDecisionId~=d.decisionId or session~=d.session then notice='Arrival decision changed';dialog=nil;return end
-  perform('arrival.change_height',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId,clearance=d.clearance})
+  if d.kind=='search_confirm' then
+   if not status.searchLimits or not d.searchLimits or status.searchLimits.radius~=d.searchLimits.radius or status.searchLimits.attempts~=d.searchLimits.attempts or status.searchLimits.seconds~=d.searchLimits.seconds then notice='Search limits changed';dialog=nil;return end
+   perform('arrival.authorize_search',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId})
+  else perform('arrival.change_height',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId,clearance=d.clearance}) end
  elseif d.kind=='plan' then perform('plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
@@ -167,6 +170,8 @@ local function ui()
    elseif action=='cancel' then dialog=nil;notice='Cancelled'
    elseif action=='hold' then perform('hold')
    elseif action=='confirm' then confirm()
+   elseif action=='search' and dialog and dialog.kind=='arrival' and dialog.searchLimits then
+    dialog.kind='search_confirm';dialog.destination=status.destination
    elseif action=='height' and dialog and dialog.kind=='arrival' then
     dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska'
    elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1

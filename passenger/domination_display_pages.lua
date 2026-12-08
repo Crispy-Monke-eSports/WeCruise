@@ -7,7 +7,7 @@ local phases={
  WAIT_CLEARANCE={'distance','overview','heading'},
  DEPART={'altitude','climb','clearance','balloon'},ASCEND={'altitude','climb','clearance','balloon'},
  REALIGN={'heading','altitude','distance'},CRUISE={'distance','speed','eta','altitude'},ALT_HOLD={'distance','speed','eta','altitude'},
- ALIGN={'distance','heading','clearance'},DESCEND={'clearance','altitude','heading'},
+ SEARCH_SITE={'overview','distance','heading','clearance'},WAIT_CAPTAIN_DECISION={'overview','clearance','heading'},ALIGN={'distance','heading','clearance'},DESCEND={'clearance','altitude','heading'},
  ARRIVED={'arrival','elapsed','clearance','heading'},HOLD={'overview','speed','altitude','clearance'},SENSOR_RECOVERY={'overview','altitude','clearance'},FAULT={'overview','altitude','clearance'},ESTOP={'overview'}
 }
 function P.auto(s)

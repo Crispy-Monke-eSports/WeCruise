@@ -101,9 +101,15 @@ function K.protect(s,g)
   if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
  end
  local searchBlocked=false
+ if g.searchOrigin then
+  local o=g.searchOrigin;local r=g.searchRadius
+  if not A.finite(o.x) or not A.finite(o.z) or not A.finite(r) or r>C.searchRadius or r<=0 or not A.finite(g.searchValidUntil) or s.time>=g.searchValidUntil or A.norm(s.x-o.x,s.z-o.z)>r or A.norm(g.x-o.x,g.z-o.z)>r then
+   searchBlocked=true;safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y)
+  end
+ end
  if g.searchMovement then
   local origin=g.searchOrigin;local dist=A.norm(g.x-s.x,g.z-s.z)
-  searchBlocked=not origin or not A.finite(g.searchRadius) or g.searchRadius>C.searchRadius or A.norm(s.x-origin.x,s.z-origin.z)>g.searchRadius or A.norm(g.x-origin.x,g.z-origin.z)>g.searchRadius
+  searchBlocked=searchBlocked or not origin or not A.finite(g.searchRadius) or g.searchRadius>C.searchRadius or A.norm(s.x-origin.x,s.z-origin.z)>g.searchRadius or A.norm(g.x-origin.x,g.z-origin.z)>g.searchRadius
    or not low or low<C.takeoffClearance or math.abs(A.angle(g.heading,s.heading))>C.arrivalHeadingTolerance or speed>C.searchSpeed+.1
   for _,gap in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[gap]) or gaps[gap]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then searchBlocked=true end end
   if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
@@ -123,7 +129,7 @@ function K.protect(s,g)
    if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
   end
  end
- if g.arrivalAligned and g.arrivalRequestedY then
+ if not searchBlocked and g.arrivalAligned and g.arrivalRequestedY then
   local a=L.assess(s,{x=g.arrivalX,z=g.arrivalZ,clearance=g.arrivalClearance},g.arrivalHeading,s.time)
   if a.assessmentStatus~='SAFE' then
    safe.y=math.max(s.y,safe.y or s.y);safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.descentLimit=0

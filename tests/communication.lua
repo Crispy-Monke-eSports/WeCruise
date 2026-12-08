@@ -20,4 +20,6 @@ for i=5,20 do assert(g:admit(cmd('q'..i,i,'ping'),1000))end
 assert(not g:admit(cmd('overflow',21,'ping'),1000),'bounded queue')
 assert(g:admit(cmd('urgent',22,'hold'),1000))
 assert(g:take(1000).id=='urgent' and not g:take(1000))
+assert(g:admit(cmd('search',23,'arrival.authorize_search',{planId='p',planRevision=4,arrivalDecisionId='p:1',radius=9999}),1000))
+local search=g:take(1000);assert(search.data.planId=='p' and search.data.planRevision==4 and search.data.arrivalDecisionId=='p:1' and search.data.radius==nil)
 print('PASS: communication admission, bounded queues, priority HOLD, duplicates and expiry')

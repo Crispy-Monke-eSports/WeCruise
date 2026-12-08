@@ -1,7 +1,7 @@
 -- Graphical bridge dashboard. The renderer returns the exact active mouse-click regions.
 local G=require('domination_bridge_graphics');local B=require('domination_bus');local C=G.C
 local V={}
-local phases={STANDBY='KLAR FÖR AVGÅNG',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='STIGER',REALIGN='RIKTAR SKEPPET',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='PAUSAD',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
+local phases={STANDBY='KLAR FÖR AVGÅNG',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='STIGER',REALIGN='RIKTAR SKEPPET',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='RIKTAR INFÖR ANKOMST',SEARCH_SITE='SÖKER ANKOMSTPLATS',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='PAUSAD',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
 local function native(s)
  return tostring(s or ''):gsub('Å',string.char(197)):gsub('Ä',string.char(196)):gsub('Ö',string.char(214)):gsub('å',string.char(229)):gsub('ä',string.char(228)):gsub('ö',string.char(246))
 end
@@ -29,6 +29,7 @@ function V.draw(t,m)
  local s=m.fresh and m.status or {};local d=s.destination;local phase=phases[s.phase] or 'INGEN ANSLUTNING'
  if s.departurePending and s.phase~='FAULT' and not s.recovering then phase=phases.WAIT_CLEARANCE elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
  if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION / '..(phases[s.phase] or '') end
+ if s.siteSearch and s.siteSearch.stage=='EXHAUSTED' and s.phase=='SEARCH_SITE' then phase='SÖKNING AVSLUTAD / HÅLLER' end
  if s.phase=='ARRIVED' and s.parkedStatus=='REVALIDATING' then phase='FRAMME / HÅLLNING KONTROLLERAS' end
  if s.resumePending and not s.recovering and s.phase~='FAULT' then phase='INVÄNTAR NYTT KLARTECKEN' end
  local phaseColor=(s.phase=='FAULT' or s.phase=='ESTOP') and C.red or (not m.fresh or s.recovering or s.returning or s.parkedStatus=='REVALIDATING' or s.departurePending or s.phase=='HOLD' or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.green
@@ -112,15 +113,22 @@ function V.draw(t,m)
  elseif m.dialog and m.dialog.kind=='arrival' then
   local a=s.arrivalAssessment or {};local by=noticeY-3;local bw=math.floor((w-3)/2)
   for _,line in ipairs({'ANKOMSTBESLUT',tostring(a.assessmentStatus or 'UNKNOWN')..': '..tostring(a.reason or '--'),'Beställd Y: '..G.number(a.requestedArrivalY,2),'Minsta säker Y: '..G.number(a.minimumSafeY,2),'Begränsar: '..table.concat(a.limitingSensors or {},', ')}) do if y<by then text(t,2,y,w-2,line,C.white);y=y+1 end end
-  button(2,by,bw,2,'TILLBAKA','cancel',C.panel)
-  button(3+bw,by,w-bw-3,2,'ÄNDRA HÖJD','height',C.done,allow and s.phase=='WAIT_CAPTAIN_DECISION' and not s.recovering)
+  local ready=allow and s.phase=='WAIT_CAPTAIN_DECISION' and not s.recovering
+  button(2,by,bw,2,'SÖK ALTERNATIV','search',C.done,ready and s.searchLimits~=nil)
+  button(3+bw,by,w-bw-3,2,'ÄNDRA HÖJD','height',C.done,ready)
+  if by>y then button(2,by-1,w-3,1,'TILLBAKA','cancel',C.panel) end
  elseif m.dialog then
-  local dlg=m.dialog;local title=dlg.kind=='height' and 'NY MARKFRIGÅNG' or dlg.kind=='height_confirm' and 'BEKRÄFTA NY MARKFRIGÅNG' or dlg.kind=='resume' and 'ÅTERUPPTA SPARAD FÄRD' or dlg.kind=='depart' and 'AVGÅNGSKLARTECKEN' or dlg.kind=='hold' and 'AVBRYT / HÅLL' or dlg.kind=='plan' and 'SPARA FLYGPLAN' or dlg.kind=='input' and 'PLANERA FLYGNING' or 'SKICKAR ORDER'
+  local dlg=m.dialog;local title=dlg.kind=='search_confirm' and 'GODKÄNN SÖKNING OCH ANKOMST' or dlg.kind=='height' and 'NY MARKFRIGÅNG' or dlg.kind=='height_confirm' and 'BEKRÄFTA NY MARKFRIGÅNG' or dlg.kind=='resume' and 'ÅTERUPPTA SPARAD FÄRD' or dlg.kind=='depart' and 'AVGÅNGSKLARTECKEN' or dlg.kind=='hold' and 'AVBRYT / HÅLL' or dlg.kind=='plan' and 'SPARA FLYGPLAN' or dlg.kind=='input' and 'PLANERA FLYGNING' or 'SKICKAR ORDER'
   local top=y;local titleH=1
   centered(t,2,top,w-2,title,C.accent,C.navy)
   y=top+titleH
   if dlg.kind=='height_confirm' then text(t,2,y,w-2,'Central markfrigång: '..G.number(dlg.clearance,2));y=y+1 end
-  if dlg.destination then
+  if dlg.kind=='search_confirm' then
+   local q=dlg.searchLimits or {};text(t,2,y,w-2,'Radie '..G.number(q.radius,0)..' b / '..G.number(q.attempts,0)..' försök');y=y+1
+   text(t,2,y,w-2,'Max '..G.number((q.seconds or 0)/60,0)..' min / samma höjd och kurs');y=y+1
+   text(t,2,y,w-2,'Automatisk ankomst, inget nytt beslut.');y=y+1
+  end
+  if dlg.destination and dlg.kind~='search_confirm' then
    local q=dlg.destination
    text(t,2,y,w-2,'Mål: '..tostring(q.label or '?'));y=y+1
    text(t,2,y,w-2,'X '..G.grouped(q.x,1)..'   Z '..G.grouped(q.z,1));y=y+1
@@ -145,13 +153,14 @@ function V.draw(t,m)
    local bh=large and 3 or desktop and 2 or 1;local by=noticeY-bh-1;local bw=math.floor((w-3)/2)
    button(2,by,bw,bh,'AVBRYT','cancel',C.panel)
    local valid=allow and (dlg.kind=='hold' or not s.recovering) and (dlg.kind~='depart' or (s.departurePending and s.flightId==dlg.planId)) and (dlg.kind~='resume' or (s.resumePending and s.resumeReady and s.flightId==dlg.planId))
-   button(3+bw,by,w-bw-3,bh,dlg.kind=='resume' and 'ÅTERUPPTA' or dlg.kind=='depart' and 'AVGÅ' or dlg.kind=='height_confirm' and 'BEKRÄFTA' or dlg.kind=='plan' and 'SPARA' or 'HÅLL','confirm',dlg.kind=='hold' and C.red or C.done,valid)
+   button(3+bw,by,w-bw-3,bh,dlg.kind=='resume' and 'ÅTERUPPTA' or dlg.kind=='depart' and 'AVGÅ' or (dlg.kind=='height_confirm' or dlg.kind=='search_confirm') and 'BEKRÄFTA' or dlg.kind=='plan' and 'SPARA' or 'HÅLL','confirm',dlg.kind=='hold' and C.red or C.done,valid)
    if by-1>y then centered(t,2,by-1,w-2,'Klicka för att bekräfta eller avbryta.',C.muted,C.navy) end
   end
  else
   local controlsH=(large or desktop) and 5 or 3;local cy=noticeY-controlsH
   -- Connection, phase, destination. Four native telemetry tiles on the standard 51x19 screen.
   G.rect(2,y,w-2,1,C.head);text(t,3,y,w-4,phase,phaseColor,C.head);y=y+1
+  if s.siteSearch and s.siteSearch.stage~='COMPLETE' and y<cy then text(t,2,y,w-2,'Sök '..tostring(s.siteSearch.index)..'/'..tostring(s.siteSearch.attempts)..' '..s.siteSearch.stage);y=y+1 end
   if y<cy then text(t,2,y,w-2,d and ((s.departurePending and 'Nästa: ' or 'Mål: ')..tostring(d.label or 'Destination')) or 'Inväntar flygplan');y=y+1 end
   local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
   if (desktop or large) and cy-y>=4 then
