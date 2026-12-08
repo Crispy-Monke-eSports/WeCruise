@@ -8,7 +8,8 @@ function K.arrivalPrecision(s,g,gaps)
  if not g.arrivalPrecision or g.travel or g.alignTurn or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.brakeOnly then return false end
  if not A.finite(g.arrivalX) or not A.finite(g.arrivalZ) or not A.finite(g.arrivalHeading) then return false end
  local r=s.radar
- return r and r.kind=='terrain' and gaps.ready and gaps.down and gaps.down>=C.arrivalPrecisionGap
+ local localDown=gaps.localDown or gaps.down
+ return r and r.kind=='terrain' and gaps.ready and localDown and localDown>=C.arrivalPrecisionGap
   and A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)<=C.arrivalPrecisionDistance
   and math.abs(A.angle(g.arrivalHeading,s.heading))<=C.arrivalPrecisionHeading
   and s.speed<=C.arrivalAlignSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical
@@ -79,7 +80,7 @@ function K.protect(s,g)
  local moving=(g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
-  or f<limit or low<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
+  or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then

@@ -67,7 +67,7 @@ check(contains(screen,'Pose timing discontinuity') and contains(screen,'1,5 / 3 
 for _,id in ipairs({'hold','ping','info','quit'}) do local a=has(b,id);check(a.h==2 and a.y+a.h-1<=17,'button wholly above footer: '..id) end
 for i,a in ipairs(b)do for j=i+1,#b do local q=b[j];check(a.x+a.w<=q.x or q.x+q.w<=a.x or a.y+a.h<=q.y or q.y+q.h<=a.y,'nonoverlapping click regions')end end
 check(contains(screen,'PLANERA') and contains(screen,'DATA') and contains(screen,'ST'..string.char(196)..'NG'),'uniform native labels are readable as text')
-check(contains(screen,'FART') and contains(screen,'H'..string.char(214)..'JD Y') and contains(screen,'MARKFRIG'..string.char(197)..'NG') and contains(screen,'BLOCK KVAR'),'four metric tiles fit screen')
+check(contains(screen,'FART') and contains(screen,'H'..string.char(214)..'JD Y') and contains(screen,'MITTENFRIG'..string.char(197)..'NG') and contains(screen,'BLOCK KVAR'),'four metric tiles fit screen')
 rs.phase='FAULT';rs.faultReason='Sensor recovery timeout: Pose timing discontinuity';rs.issue='Level OK';rs.recovering=false;rs.departurePending=false
 V.draw(screen,model(rs));check(contains(screen,'Sensor recovery timeout') and contains(screen,'Pose timing discontinuity'),'latched fault detail takes precedence over current issue')
 V.draw(screen,model(rs,{kind='info',page=1}));check(contains(screen,'29 999 984,0') and contains(screen,'-29 999 984,0'),'world-border coordinates fit in separate data tiles')

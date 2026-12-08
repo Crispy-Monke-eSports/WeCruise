@@ -111,14 +111,15 @@ check(not V.protect(s,reverse).reverseAuthorized,'off-axis reverse disallowed')
 -- Reproduce the reported false arrival: center four blocks above the ground,
 -- one outlying beam makes the conservative hull estimate one block.
 s.x=0;s.z=0;s.heading=0;updateRadar(100,4)
-contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
-check(near(R.centerClearance(s),4) and near(s.radar.clearance,1),'central clearance differs from limiting beam')
+contacts.down_2.distance=.99;s.radar=R.sample(s)
+check(near(R.centerClearance(s),4) and near(s.radar.clearance,-2),'central clearance differs from global envelope')
+check(near(s.radar.localClearance,1),'actual elevated hull still has one block local clearance')
 local ok,why=R.arrivalEvidence(s,1,.25,false)
 check(not ok and why=='CENTER_TOO_HIGH','four-block central clearance cannot confirm one-block arrival')
 local landing=M.new();check(M.plan(landing,{x=0,z=0,heading=0,clearance=1},s,'central'),'central arrival plan')
 check(M.clearance(landing,'central',s),'central arrival clearance');landing.phase='ALIGN'
 for i=1,12 do
- updateRadar(100,4);contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
+ updateRadar(100,4);contacts.down_2.distance=.99;s.radar=R.sample(s)
  goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
 end
 check(landing.phase=='WAIT_CAPTAIN_DECISION' and not landing.arrivedAt and landing.arrivalAssessment.assessmentStatus=='BLOCKED','no false arrival after dwell')
@@ -127,16 +128,16 @@ check(near(landing.arrivalAssessment.requestedArrivalY,97) and near(landing.arri
 check(not M.changeArrivalHeight(landing,{arrivalDecisionId='stale',clearance=4}),'stale decision rejected')
 check(M.changeArrivalHeight(landing,{arrivalDecisionId=landing.arrivalDecisionId,clearance=4}),'captain may select new clearance')
 for i=1,12 do
- updateRadar(100,4);contacts.down_1.distance=1+R.layout.down_1[2]-.01;s.radar=R.sample(s)
+ updateRadar(100,4);contacts.down_2.distance=.99;s.radar=R.sample(s)
  goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
 end
 check(landing.phase=='ARRIVED' and landing.originalTarget.clearance==1 and landing.dest.clearance==4,'new clearance requires reassessment and preserves original')
 -- The real flight has a one-block terrain step under an outlying beam.
-local localLanding=M.new();updateRadar(100,2);contacts.down_4.distance=1+R.layout.down_4[2]-.01;s.radar=R.sample(s)
+local localLanding=M.new();updateRadar(100,2);contacts.down_2.distance=.99;s.radar=R.sample(s)
 check(M.plan(localLanding,{x=0,z=0,clearance=1,heading=0},s,'one-block'),'one-block plan')
 check(M.clearance(localLanding,'one-block',s),'one-block clearance');localLanding.phase='ALIGN'
 for n=1,12 do
- updateRadar(100,2);contacts.down_4.distance=1+R.layout.down_4[2]-.01;s.radar=R.sample(s)
+ updateRadar(100,2);contacts.down_2.distance=.99;s.radar=R.sample(s)
  goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
 end
 check(localLanding.phase=='ARRIVED' and not localLanding.arrivalDecisionId and near(goal.y,100),'one-block margin correction auto-arrives')

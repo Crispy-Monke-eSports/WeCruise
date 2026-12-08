@@ -14,6 +14,9 @@ function E.project(s,readings)
  local out={ready=false,kind='RADAR GEOMETRY INVALID',groups={},obstacles={},hits={},time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
  local low=G.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true
+ local localLower=math.huge;local localComplete=true
+ local _,_,radius=G.envelope(s);local _,_,heading=A.orientation(s.q)
+ local tiltLoss=G.terrainTiltLoss(s,radius)
  for g in pairs(G.dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
  out.readings={}
  for n,p in pairs(G.layout) do
@@ -38,12 +41,25 @@ function E.project(s,readings)
     gap=d-math.max(0,extent)
    end
    if k~='NO RETURN' then local wx,wy,wz=G.worldPoint(s,x+v[1]*d,y+v[2]*d,z+v[3]*d);out.hits[n]={kind=k,x=wx,y=wy,z=wz} end
+   if g=='down' then
+    local h=out.hits[n]
+    if k=='terrain' and h then
+     local localHull=G.terrainLocal(s,h,s.x,s.z,heading)
+     if localHull then
+      local localGap=s.y+localHull.sweepOffset-tiltLoss-h.y
+      row.localClearance=localGap;row.localHull=localHull
+      out.downReadings[n].localClearance=localGap
+      if localGap<localLower then localLower=localGap;out.localLimitingRadar=n end
+     else localComplete=false end
+    else localComplete=false end
+   end
    out.readings[n].clearance=gap;out.readings[n].hit=out.hits[n]
    a.distance=math.min(a.distance,gap)
   end
  end
  for g,a in pairs(out.groups) do a.ready=a.online==a.count;a.distance=a.distance<math.huge and a.distance or nil;if g~='down' then out.obstacles[g]=a end end
- local down=out.groups.down;out.ready=down.ready and landable;out.range=lower<math.huge and math.max(0,lower) or nil
+ local down=out.groups.down;out.ready=down.ready and landable;
+ if out.ready and localComplete and localLower<math.huge then out.localClearance=localLower;out.hullProfileId=G.profileId end;out.range=lower<math.huge and math.max(0,lower) or nil
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
@@ -64,7 +80,8 @@ function E.clearances(s)
   if a and a.ready and A.finite(a.distance) then return a.distance-uncertainty end
  end
  local down,up=available('down'),available('up')
- return {radius=radius,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
+ local localDown=A.finite(r.localClearance) and r.localClearance-uncertainty+math.min(0,s.y-r.y)-.5*math.max(0,-vy) or nil
+ return {radius=radius,localDown=localDown,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
   down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
   up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
   ready=r.ready}

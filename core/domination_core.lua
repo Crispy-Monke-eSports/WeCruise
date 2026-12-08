@@ -13,7 +13,7 @@ local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
 local function startRecording(m,resume)
- Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
+ Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
 end
 local brakeState={}
 local bootReady=false
@@ -413,7 +413,7 @@ local function status()
  st.linkRx,st.linkRaw,st.linkRednet,st.linkRejected=comm.received,rawCount,netCount,rejected+comm.rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
- st.centerClearance=R.centerClearance(s);st.clearanceModel=C.fixedRadarLayout and 'GLOBAL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
+ st.centerClearance=R.centerClearance(s);st.localHullClearance=C.fixedRadarLayout and R.clearances(s).localDown or nil;st.clearanceModel=C.fixedRadarLayout and 'LOCAL_PROFILE_WITH_GLOBAL_TRAVEL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker

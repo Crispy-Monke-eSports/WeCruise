@@ -75,6 +75,7 @@ function V.draw(t,m)
    {'TIMEOUT / SENASTE',tostring(stats.timeouts or '--')..' / '..G.number(stats.lastSeconds,1)..' s'},
    {'STABIL DATA',s.recovering and (G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s') or (m.fresh and 'OK' or '--')},
    {'MASSA',s.mass and G.grouped(s.mass,0) or '--'},
+   {'LOKAL SKROVFRIGÅNG',G.number(s.localHullClearance,1)},
    {'BOXFRIGÅNG',G.number(s.groundClearance,1)},
    {'RECORDER',s.recorder and (tostring(s.recorder.status)..' / '..G.grouped((s.recorder.bytes or 0)/1024,0)..' KiB') or '--'},
    {'KRYS Y / MÅL',G.number(s.cruiseY,1)..' / '..G.number(s.requestedCruiseY,0)},

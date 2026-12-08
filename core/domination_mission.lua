@@ -381,7 +381,10 @@ local function navigate(m,s,gas)
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local measuredOK=finite(radar.measured) and (seaLimited and radar.measured>=d.clearance-M.clearanceTolerance or not seaLimited and math.abs(radar.measured-d.clearance)<=M.clearanceTolerance)
- if C.fixedRadarLayout then measuredOK=finite(radar and radar.measured) and radar.measured>=C.arrivalHullClearance-M.clearanceTolerance end
+ if C.fixedRadarLayout then
+  local localGap=m.arrivalAssessment and m.arrivalAssessment.observedHullClearance
+  measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance-M.clearanceTolerance
+ end
  local settled=atHeight(M.clearanceTolerance) and measuredOK and centerOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate

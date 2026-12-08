@@ -7,27 +7,27 @@ local s={x=0,y=120,z=0,time=1,observedAt=1,tilt=0,heading=0,yawRate=0,speed=0,vy
 local rows={}
 local function terrain(center,outside)
  for name,p in pairs(G.layout)do
-  local down=name:match('^down');local gap=name=='down_1' and outside or center
+  local down=name:match('^down');local gap=name=='down_2' and outside or center
   rows[name]={kind=down and 'terrain' or 'NO RETURN',raw=down and gap+p[2]-.01 or 256,range=256}
  end
  s.radar=E.project(s,rows)
 end
 local target={x=0,z=0,clearance=1}
-terrain(4,1)
+terrain(4,-2)
 local a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='BLOCKED' and math.abs(a.requestedArrivalY-117)<.001 and math.abs(a.minimumSafeY-120)<.001)
-assert(a.limitingSensors[1]=='down_1' and not a.approvedArrivalY)
+assert(a.limitingSensors[1]=='down_2' and not a.approvedArrivalY)
 assert(a.requiresCaptain)
-terrain(2,1);a=L.assess(s,target,0,1)
+terrain(2,-2);a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='SAFE' and not a.requiresCaptain and math.abs(a.approvedArrivalY-120)<.001 and math.abs(a.effectiveCenterClearance-2)<.001)
-terrain(4,1);target.clearance=4;a=L.assess(s,target,0,1)
+terrain(4,-2);target.clearance=4;a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='SAFE' and math.abs(a.approvedArrivalY-120)<.001)
 rows.down_2=nil;s.radar=E.project(s,rows);a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='UNKNOWN' and not a.requiresCaptain and not a.minimumSafeY and a.knownLowerBoundY)
 terrain(50,50);target.clearance=1;a=L.assess(s,target,0,1)
 assert(a.assessmentStatus=='UNREACHABLE' and a.reason=='SEA_LEVEL_LIMIT' and not a.approvedArrivalY)
 assert(L.assess(s,target,0,3).assessmentStatus=='UNKNOWN')
-terrain(2,1);s.radar.x=2
+terrain(2,-2);s.radar.x=2
 local stale=L.assess(s,target,0,1);assert(stale.assessmentStatus=='UNKNOWN' and stale.reason=='RADAR_SOURCE_POSE_UNSETTLED' and not stale.requiresCaptain)
 s.radar.x=0;s.radar.q={w=math.cos(math.rad(10)/2),x=0,y=math.sin(math.rad(10)/2),z=0}
 stale=L.assess(s,target,0,1);assert(stale.assessmentStatus=='UNKNOWN' and stale.reason=='RADAR_SOURCE_POSE_UNSETTLED')

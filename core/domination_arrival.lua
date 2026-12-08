@@ -24,11 +24,11 @@ end
 function L.assess(s,target,heading,now)
  now=now or s.time
  local result={assessmentStatus='UNKNOWN',reason='RADAR_UNKNOWN',limitingSensors={},unknownSensors={},
-  coverage='OBSERVED_RAYS_ONLY',observedAt=now,radarTime=s.radar and s.radar.time,
+  coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and s.radar.time,
   requestedClearance=target.clearance,minimumHullClearance=C.arrivalHullClearance}
  local wanted,central,offset,ground=L.requestedHeight(s,target.clearance,now)
  result.requestedArrivalY=wanted;result.centerClearance=central;result.centerReferenceOffsetY=offset;result.centerGroundY=ground
- local low=G.lowest(s)
+ local low,_,radius=G.envelope(s)
  if not low or not fresh(s,now) then result.reason='GEOMETRY_OR_RADAR_STALE';return result end
  if A.norm(target.x-s.x,target.z-s.z)>1 or math.abs(A.angle(heading,s.heading))>C.arrivalHeadingTolerance
   or math.abs(s.yawRate)>C.arrivalYawRate or s.speed>C.arrivalAlignSpeed or s.tilt>2 then
@@ -47,6 +47,8 @@ function L.assess(s,target,heading,now)
   result.reason='RADAR_SOURCE_POSE_UNSETTLED';return result
  end
  local minimum=floor(s);local complete=true;local obstruction=false;local terrainConflict=false
+ local tiltLoss=G.terrainTiltLoss(s,radius);local observedGap=math.huge
+ local levelWanted=ground and ground+target.clearance+s.pivot[2]-G.origin[2]
  local limits={}
  local function limit(n)limits[n]=true end
  local function unknown(n)complete=false;result.unknownSensors[#result.unknownSensors+1]=n end
@@ -58,13 +60,21 @@ function L.assess(s,target,heading,now)
    if row.kind=='ship' then obstruction=true;limit(n);complete=false
    elseif row.kind~='terrain' or not hit or not A.finite(hit.y) then unknown(n)
    else
-    local required=hit.y-low+C.arrivalHullClearance
-    minimum=math.max(minimum,required)
-    if wanted and required>wanted+1e-6 then limit(n) end
-    -- Decide collision at the intended level hull, not the transient tilted envelope.
-    -- The observed upper terrain bound still constrains the commanded height.
-    if ground and target.clearance+G.bounds[1][2]+ground-hit.y < -C.arrivalTerrainTolerance then
-     terrainConflict=true;limit(n)
+    local final=G.terrainLocal(s,hit,target.x,target.z,heading)
+    local current=G.terrainLocal(s,hit,s.x,s.z,s.heading)
+    if not final or not current then unknown(n)
+    else
+     local localLow=math.min(final.sweepOffset,current.sweepOffset)-tiltLoss
+     local required=hit.y-localLow+C.arrivalHullClearance
+     minimum=math.max(minimum,required);observedGap=math.min(observedGap,s.y+localLow-hit.y)
+     result.localTerrain[n]={final=final,current=current,requiredY=required,observedClearance=s.y+localLow-hit.y}
+     if final.fallback or current.fallback then result.profileFallbackSensors[#result.profileFallbackSensors+1]=n end
+     if wanted and required>wanted+1e-6 then limit(n) end
+     -- Exact static column only for collision evidence. Uncertainty and
+     -- provisional rotor sweep constrain the approved height independently.
+     if levelWanted and final.exactStaticOffset and levelWanted+final.exactStaticOffset-hit.y < -C.arrivalTerrainTolerance then
+      terrainConflict=true;limit(n)
+     end
     end
    end
   else
@@ -77,6 +87,8 @@ function L.assess(s,target,heading,now)
  if not radar.ready then complete=false end
  if not P.physics(s,math.max(now,s.observedAt or now)) then complete=false;result.physicsUnavailable=true end
  result.knownLowerBoundY=minimum
+ if observedGap<math.huge then result.observedHullClearance=observedGap end
+ table.sort(result.profileFallbackSensors)
  if complete then result.minimumSafeY=minimum end
  if wanted and wanted<floor(s)-1e-6 then limit('SEA_LEVEL');result.assessmentStatus='UNREACHABLE';result.reason='SEA_LEVEL_LIMIT'
  elseif wanted and (wanted>C.guardY or wanted<C.minY) then limit('ALTITUDE_LIMIT');result.assessmentStatus='UNREACHABLE';result.reason='ALTITUDE_LIMIT'
