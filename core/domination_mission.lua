@@ -489,7 +489,7 @@ function M.step(m,s,gas,diag,now)
  P.update(m,s,gas,diag,V.floorY(s),now)
  local g
  local searchUtc
- if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=Search.clock();g=Search.step(m,s,searchUtc) end
+ if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=Search.clock();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=navigate(m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if C.fixedRadarLayout and m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
@@ -540,9 +540,12 @@ function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
  local events={};for i,name in ipairs(m.announcements or {}) do events[i]=name end
  local heading=m.pending and (m.pending.heading or (rem>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading)) or m.arrivalHeading
+ local search=m.siteSearch;local candidate=search and search.index>0 and search.stage~='COMPLETE' and d or nil
+ local effective=d
+ if search and search.stage~='SELECTED' and search.stage~='COMPLETE' then effective={x=search.origin.x,z=search.origin.z,label=search.origin.label,heading=search.heading,clearance=search.clearance} end
  local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
  if m.phase=='ARRIVED' then progress=1 end
- return {phase=m.phase,parkedStatus=m.parkedStatus,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=d,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
+ return {phase=m.phase,parkedStatus=m.parkedStatus,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=effective,candidateTarget=candidate,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=d and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='DEPART') and s.speed>0.5 and rem/s.speed or nil,
  elapsed=m.started and (m.arrivedAt or s.time)-m.started or 0,arrivalHeading=heading,arrivalAligned=m.arrivalAligned,arrivalY=m.arrivalY,seaFloorY=V.floorY(s),seaLimitedArrival=m.arrivalY~=nil and math.abs(m.arrivalY-V.floorY(s))<0.0001,groundClearance=radar and radar.kind=='terrain' and radar.clearance or nil,
  radarKind=radar and radar.kind or 'NO RADAR',radarReady=radar and radar.ready or false,radarName=radar and radar.name or nil}

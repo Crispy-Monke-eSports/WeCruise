@@ -29,6 +29,11 @@ assert(X.save(checkpoint));local _,restored=X.load();assert(restored.siteSearch.
 f=F.new(restored);assert(f:resume(s));assert(f:view().siteSearch.index==1)
 step(false);local g=step(false);assert(g.searchMovement and g.speedLimit<=C.searchSpeed and not g.radarHold)
 local unsafe=V.protect(s,g);assert(not unsafe.radarHold)
+local wrong=Q.candidate(m.siteSearch,1);wrong.x=100
+local bad={};for k,v in pairs(g) do bad[k]=v end;bad.x=wrong.x
+assert(V.protect(s,bad).radarHold,'fast guard rejects out-of-budget target')
+bad.x=g.x;bad.searchValidUntil=s.time;assert(V.protect(s,bad).radarHold,'fast guard rejects expired search intent')
+local hold=f:step(s,{ready=false},{collective=48,saturated=false},s.time);assert(hold.brakeOnly and not hold.searchMovement,'lift reserve gates search translation')
 s.radar.readings.aft_0=nil;s.radar.groups.aft.ready=false;unsafe=V.protect(s,g);assert(unsafe.radarHold and not unsafe.reverseAuthorized)
 s.z=12;step(true);step(true);assert(f:view().siteSearch.stage=='NEXT','blocked candidate rejected')
 step(false);m=f:view();assert(m.siteSearch.index==2 and m.dest.x==12 and m.dest.z==0 and m.originalTarget.z==0)
@@ -40,5 +45,16 @@ s.y=f:view().arrivalY
 for j=1,12 do step(false) end
 assert(f:view().phase=='ARRIVED' and f:view().siteSearch.stage=='COMPLETE','automatic arrival without second confirmation')
 assert(f:view().originalTarget.x==0 and f:view().dest.x==12)
+local final=f:snapshot()
+local held=F.new(final);assert(held:resume(s))
+assert(held:view().siteSearch.stage=='COMPLETE','completed search restores same site')
 f:hold(s,'hold',true);assert(not f:view().siteSearch and not f:contract().movementAuthorized)
+-- Simulate an interrupted selected approach and an expired search. Neither
+-- missing observations nor expiration alone should create a captain dialog.
+m=restored;m.siteSearch.stage='MOVE';m.phase='SEARCH_SITE';m.siteSearch.y=120
+local expired=F.new(m);assert(expired:resume(s));utc=m.siteSearch.deadline+1
+tick(false,'down_3');g=expired:step(s,{ready=true},{collective=48,saturated=false},s.time)
+assert(expired:view().siteSearch.stage=='EXHAUSTED' and g.brakeOnly and g.descentLimit==0 and not expired:view().arrivalDecisionId)
+tick(false,'down_3');g=expired:step(s,{ready=true},{collective=48,saturated=false},s.time)
+assert(not expired:view().arrivalDecisionId and g.brakeOnly,'no captain prompt for unknown expired search')
 print('PASS: bounded site search, checkpoint, stale approval, candidate rejection, sensor loss and autonomous arrival')

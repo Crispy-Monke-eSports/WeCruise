@@ -27,11 +27,13 @@ function S.valid(q,m)
  if not finite(q.authorizedAt) or not finite(q.deadline) or q.deadline~=q.authorizedAt+q.seconds or not finite(q.index) or q.index%1~=0 or q.index<0 or q.index>q.attempts or #q.results>q.attempts then return false end
  if q.stage~='NEXT' and q.stage~='CLIMB' and q.stage~='MOVE' and q.stage~='ASSESS' and q.stage~='SELECTED' and q.stage~='EXHAUSTED' and q.stage~='COMPLETE' then return false end
  if q.index>0 and q.stage~='NEXT' and (not finite(q.candidateDeadline) or q.candidateDeadline>q.deadline or q.candidateDeadline<q.authorizedAt) then return false end
- if q.index>0 and q.stage~='NEXT' and q.stage~='EXHAUSTED' and q.stage~='COMPLETE' then
+ if q.index>0 and q.stage~='NEXT' and q.stage~='EXHAUSTED' then
   local t=S.candidate(q,q.index)
   if not t or A.norm(t.x-q.origin.x,t.z-q.origin.z)>q.radius or t.x~=m.dest.x or t.z~=m.dest.z then return false end
  end
  if q.y~=nil and (not finite(q.y) or q.y<C.minY or q.y>C.guardY) then return false end
+ if (q.stage=='MOVE' or q.stage=='ASSESS' or q.stage=='SELECTED') and not finite(q.y) then return false end
+ if q.stage=='COMPLETE' and m.phase~='ARRIVED' and not m.returning then return false end
  for i,v in ipairs(q.results) do if type(v)~='table' or v.index~=i or type(v.reason)~='string' or #v.reason>100 then return false end end
  return true
 end
@@ -43,7 +45,7 @@ local function result(q,reason,assessment)
  if t then q.results[q.index]={index=q.index,x=t.x,z=t.z,reason=reason,assessment=assessment and assessment.assessmentStatus,requestedArrivalY=assessment and assessment.requestedArrivalY,minimumSafeY=assessment and assessment.minimumSafeY} end
 end
 function S.reject(m,reason,a)
- local q=m.siteSearch;result(q,reason,a);q.stage='NEXT';q.y=nil
+ local q=m.siteSearch;result(q,reason,a);q.stage='NEXT';q.y=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.waitHoldY=nil
  m.phase='SEARCH_SITE';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.arrivalCorrectionY=nil;m.arrivalAssessment=a
 end
 local function exhausted(m,why,s)
@@ -51,7 +53,7 @@ local function exhausted(m,why,s)
  m.phase='SEARCH_SITE';m.arrivalAligned=false;m.arrivalDecisionId=nil;m.message='Alternative search ended - holding safely';m.arrivalBlocker=why
  return hold(s)
 end
-function S.step(m,s,utc)
+function S.step(m,s,utc,gas,diag)
  local q=m.siteSearch
  if not q then return nil end
  if q.stage=='COMPLETE' then return nil end
@@ -98,6 +100,8 @@ function S.step(m,s,utc)
  local y=math.max(s.y,radar.surfaceRefY+C.takeoffClearance+1,V.floorY(s))
  if q.stage=='CLIMB' then
   q.y=q.y or y
+  -- A settled climb overshoot must not deadlock a no-descent search phase.
+  if s.y>q.y+.5 and math.abs(s.vyWorld)<=C.arrivalAlignVertical and gaps.down>=C.takeoffClearance then q.y=s.y end
   if q.y>C.guardY or gaps.up<5+math.max(0,q.y-s.y) then S.reject(m,'NO_CLIMB_CLEARANCE');return hold(s) end
   if gaps.down>=C.takeoffClearance and math.abs(s.y-q.y)<=.5 and math.abs(s.vyWorld)<=C.arrivalAlignVertical and s.speed<=C.arrivalAlignSpeed and math.abs(A.angle(q.heading,s.heading))<=C.arrivalHeadingTolerance then
    q.stage='MOVE';return hold(s)
@@ -106,11 +110,17 @@ function S.step(m,s,utc)
   return g
  end
  if q.stage=='MOVE' then
+  -- Search is not ordinary full cruise, but still requires live gas and
+  -- adequate attitude/collective reserve before translation.
+  local observed=s.observedAt or s.time
+  if not gas or not gas.ready or (gas.time and (observed<gas.time or observed-gas.time>4)) or not diag or not finite(diag.collective) or diag.saturated or diag.collective>=C.liftReserveCollective or math.abs(s.vyWorld)>.25 or s.tilt>=2 or not finite(s.pressure) or s.pressure<C.pressureMin then
+   m.arrivalBlocker='SEARCH_LIFT_RESERVE';return hold(s)
+  end
   if dist<=.35 and s.speed<=.10 then q.stage='ASSESS';return hold(s) end
   if gaps.down<C.takeoffClearance then q.stage='CLIMB';q.y=nil;return hold(s) end
   -- Preserve the final heading; move slowly in the measured corridor.
   if math.abs(A.angle(q.heading,s.heading))>C.arrivalHeadingTolerance then return hold(s) end
-  local g={x=m.dest.x,z=m.dest.z,y=q.y,heading=q.heading,searchMovement=true,searchOrigin=q.origin,searchRadius=q.radius,
+  local g={x=m.dest.x,z=m.dest.z,y=math.max(q.y,s.y),heading=q.heading,searchMovement=true,searchOrigin=q.origin,searchRadius=q.radius,
    speedLimit=q.speed,precisionDriveLimit=C.searchRPM,climbLimit=.35,descentLimit=0,vlimit=.35}
   return g
  end

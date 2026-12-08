@@ -233,7 +233,7 @@ local function stabilize()
   if remaining>0.005 then sleep(remaining) end
  end
 end
-local lastRecordedPhase
+local lastRecordedPhase,lastRecordedSearch
 local function navigate()
  while true do
   local cycleStarted=os.clock()
@@ -269,6 +269,12 @@ local function navigate()
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       Rec.record('navigation',{mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
+      local search=flight:view().siteSearch
+      local searchKey=search and table.concat({flight:view().flightId,flight:view().planRevision,search.stage,search.index,search.reason or ''},':') or nil
+      if searchKey~=lastRecordedSearch then
+       if search then Rec.event('arrival.search_state',{flightId=flight:view().flightId,planRevision=flight:view().planRevision,search=search,target=flight:view().dest}) end
+       lastRecordedSearch=searchKey
+      end
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
      end

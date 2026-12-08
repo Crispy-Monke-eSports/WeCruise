@@ -81,6 +81,10 @@ function V.draw(t,m)
    {'RECORDER',s.recorder and (tostring(s.recorder.status)..' / '..G.grouped((s.recorder.bytes or 0)/1024,0)..' KiB') or '--'},
    {'KRYS Y / MÅL',G.number(s.cruiseY,1)..' / '..G.number(s.requestedCruiseY,0)},
   }
+  if page==1 and s.siteSearch then
+   local q=s.siteSearch;local orig=s.originalTarget or q.origin;local eff=s.effectiveTarget or d
+   if orig and eff then items[#items+1]={'ORIGINAL X/Z',G.grouped(orig.x,1)..' / '..G.grouped(orig.z,1)};items[#items+1]={'EFFEKTIV X/Z',G.grouped(eff.x,1)..' / '..G.grouped(eff.z,1)} end
+  end
   if page==3 then
    -- Keep the actual diagnostic verbatim, not merely a translated phase name.
    local details=diagnostic or (s.safetyStatus and (s.safetyStatus..' | '..tostring(s.message or '')..(s.avoidanceAttempt and (' | Försök '..s.avoidanceAttempt) or ''))) or (s.performance and s.performance~='NORMAL' and s.performance) or s.issue or (m.fresh and 'Inget aktivt systemfel.' or 'Ingen aktuell telemetri.')
@@ -161,6 +165,7 @@ function V.draw(t,m)
   -- Connection, phase, destination. Four native telemetry tiles on the standard 51x19 screen.
   G.rect(2,y,w-2,1,C.head);text(t,3,y,w-4,phase,phaseColor,C.head);y=y+1
   if s.siteSearch and s.siteSearch.stage~='COMPLETE' and y<cy then text(t,2,y,w-2,'Sök '..tostring(s.siteSearch.index)..'/'..tostring(s.siteSearch.attempts)..' '..s.siteSearch.stage);y=y+1 end
+  if s.candidateTarget and y<cy then text(t,2,y,w-2,'Kandidat X/Z '..G.grouped(s.candidateTarget.x,1)..' / '..G.grouped(s.candidateTarget.z,1));y=y+1 end
   if y<cy then text(t,2,y,w-2,d and ((s.departurePending and 'Nästa: ' or 'Mål: ')..tostring(d.label or 'Destination')) or 'Inväntar flygplan');y=y+1 end
   local items={{'FART',G.number(s.speed,2)..' b/s'},{'HÖJD Y',G.grouped(s.y,1)}, {'MITTENFRIGÅNG',G.number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1)..' b'},{'BLOCK KVAR',G.grouped(s.distanceRemaining,0)}}
   if (desktop or large) and cy-y>=4 then

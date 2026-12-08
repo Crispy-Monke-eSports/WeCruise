@@ -103,13 +103,23 @@ function K.protect(s,g)
  local searchBlocked=false
  if g.searchOrigin then
   local o=g.searchOrigin;local r=g.searchRadius
-  if not A.finite(o.x) or not A.finite(o.z) or not A.finite(r) or r>C.searchRadius or r<=0 or not A.finite(g.searchValidUntil) or s.time>=g.searchValidUntil or A.norm(s.x-o.x,s.z-o.z)>r or A.norm(g.x-o.x,g.z-o.z)>r then
-   searchBlocked=true;safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y)
+  if type(o)~='table' or not A.finite(o.x) or not A.finite(o.z) or not A.finite(r) or r>C.searchRadius or r<=0 or not A.finite(g.searchValidUntil) or s.time>=g.searchValidUntil or A.norm(s.x-o.x,s.z-o.z)>r or A.norm(g.x-o.x,g.z-o.z)>r then
+   searchBlocked=true
+  else
+   local dist=A.norm(s.x-o.x,s.z-o.z)
+   local outward=dist>.01 and ((s.x-o.x)*vx+(s.z-o.z)*vz)/dist or speed
+   -- Do not permit a commanded search to coast past its authorized disk.
+   if outward>0 and dist+brake(speed,P.brake(s),C.brakeDelay)>=r then searchBlocked=true end
+   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed)
+   safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.searchRPM,C.searchRPM)
+  end
+  if searchBlocked then
+   safe.descentLimit=0;safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y)
   end
  end
  if g.searchMovement then
   local origin=g.searchOrigin;local dist=A.norm(g.x-s.x,g.z-s.z)
-  searchBlocked=searchBlocked or not origin or not A.finite(g.searchRadius) or g.searchRadius>C.searchRadius or A.norm(s.x-origin.x,s.z-origin.z)>g.searchRadius or A.norm(g.x-origin.x,g.z-origin.z)>g.searchRadius
+  searchBlocked=searchBlocked or type(origin)~='table' or not A.finite(g.searchRadius) or g.searchRadius>C.searchRadius or A.norm(s.x-origin.x,s.z-origin.z)>g.searchRadius or A.norm(g.x-origin.x,g.z-origin.z)>g.searchRadius
    or not low or low<C.takeoffClearance or math.abs(A.angle(g.heading,s.heading))>C.arrivalHeadingTolerance or speed>C.searchSpeed+.1
   for _,gap in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[gap]) or gaps[gap]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then searchBlocked=true end end
   if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
