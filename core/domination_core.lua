@@ -8,7 +8,7 @@ local Runtime=require('domination_runtime');local runtime=Runtime.new(os.clock,s
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
-local X=require('domination_blackbox')
+local X=require('domination_blackbox');local Telemetry=require('domination_telemetry')
 local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
@@ -56,7 +56,7 @@ local function audioStatus(st)
  st.audioSkipEvents=audioSkipEvents
  st.audioSilent=recovery~=nil or flight.bootResume or flight:view().returning==true
  st.returning=flight:view().returning==true and not flight.awaitingResume
- return st
+ return Telemetry.attach(st)
 end
 local sample,link,radar
 local restoreHold=restored and not restored.dest and restored.hold~=nil

@@ -1,6 +1,7 @@
 -- Consume Core's ordered per-flight event ledger; repeated status packets are harmless.
 local A={}
 local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
+local audioFor={['flight.planned']='before_departure',['flight.departed']='departure',['flight.approaching']='before_arrival',['flight.descending']='descent',['flight.arrived']='arrival'}
 function A.new() return {initialized=false,id=nil,seen={},queue={},enabled=true,revision=nil,generation=0} end
 function A.sync(a,st)
  if type(st)~='table' then return end
@@ -19,7 +20,14 @@ function A.sync(a,st)
  if st.audioSkipFlightId==id and type(st.audioSkipEvents)=='table' then
   for _,name in ipairs(st.audioSkipEvents) do if allowed[name] then a.seen[name]=true end end
  end
- for _,name in ipairs(type(st.announcements)=='table' and st.announcements or {}) do
+ local ledger=type(st.announcements)=='table' and st.announcements or {}
+ if type(st.domainEvents)=='table' then
+  ledger={}
+  for _,event in ipairs(st.domainEvents) do
+   if type(event)=='table' and event.flightId==id and audioFor[event.type] and event.id==id..':'..event.type then ledger[#ledger+1]=audioFor[event.type] end
+  end
+ end
+ for _,name in ipairs(ledger) do
   if allowed[name] and not a.seen[name] then
    a.seen[name]=true
    -- If the audio computer boots during an active flight, don't replay historical calls.

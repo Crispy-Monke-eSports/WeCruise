@@ -105,7 +105,7 @@ local compact={
 local narrow={[' ']='0000000',['.']='0000002',[',']='0000224',[':']='0020200'}
 local accented={a={'04','0A','04','00'},b={'00','0A','00','00'},c={'00','0A','00','00'}}
 local base={a='A',b='A',c='O'}
-local W,H,screen,seen,status
+local W,H,screen,seen,status;local statusTracker=B.statusTracker()
 local function clamp(n,a,b)return math.max(a,math.min(b,n))end
 local function finite(n)return type(n)=='number' and n==n and math.abs(n)<math.huge end
 local function rect(x,y,w,h,bg)
@@ -620,7 +620,15 @@ local function draw()
  screen.setVisible(true)
 end
 mon.setTextScale(0.5)
-local function receive()while true do local id,p=rednet.receive(B.protocol);if id==core and B.valid(p,'status') then status=p.body;seen=os.clock()end end end
+local function receive()
+ while true do
+  local id,p=rednet.receive(B.protocol)
+  if id==core and B.valid(p,'status') then
+   local view=B.clientView(p.body,'passenger')
+   if view and statusTracker:accept(p.body) then status=view;seen=os.clock() end
+  end
+ end
+end
 local dirty=true
 local function touch()
  while true do

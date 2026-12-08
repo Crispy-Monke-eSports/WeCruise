@@ -22,14 +22,16 @@ for _,name in ipairs(names) do if not exists(announcement(name)) then print('WAR
 local function getSpeaker() if args[2] then return peripheral.wrap(args[2]) end;return peripheral.find('speaker') end
 assert(getSpeaker(),'No speaker attached')
 B.open()
-local state=A.new()
+local state=A.new();local statusTracker=B.statusTracker()
 print('WeCruise Audio | LZ 01 Domination')
 print('Listening to Core #'..core)
 local function receive()
  while true do
   local id,p=rednet.receive(B.protocol)
   if id==core and B.valid(p,'status') then
-   local changed=A.sync(state,p.body)
+   local view=B.clientView(p.body,'audio')
+   if view and statusTracker:accept(p.body) then
+   local changed=A.sync(state,view)
    -- Stop already buffered sound too, even if the player just finished submitting it.
    if changed then
     local speaker=getSpeaker()
@@ -37,6 +39,7 @@ local function receive()
    end
    -- A cleared plan can wake the playback coroutine without sending orders to Core.
    os.queueEvent('wecruise_audio_update')
+   end
   end
  end
 end

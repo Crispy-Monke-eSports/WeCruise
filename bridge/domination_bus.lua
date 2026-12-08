@@ -44,6 +44,38 @@ local function create(role)
   return type(body)=='table' and body.commandVersion==B.commandVersion and type(body.coreSession)=='string' and #body.coreSession>0 and #body.coreSession<=100 and sequence(body.statusSequence,1) and sequence(body.commandSequence,0)
    and (body.sessionStartedUtc==nil or finite(body.sessionStartedUtc))
  end
+ -- Status is observational. Legacy packets may be displayed before the
+ -- first modern session, but cannot overwrite it afterwards. A bounded
+ -- retired-session ledger handles reordering even when UTC is unavailable.
+ function B.statusTracker()
+  local s={retired={},order={}}
+  function s:accept(body)
+   if not B.validStatus(body) then
+    if type(body)~='table' or self.session or body.coreSession~=nil or body.statusSequence~=nil or body.commandVersion~=nil then return false end
+    return true,'legacy'
+   end
+   local id,utc=body.coreSession,body.sessionStartedUtc
+   if id==self.session then
+    if body.statusSequence<=self.sequence or (self.utc~=nil and utc~=self.utc) then return false end
+   else
+    if self.retired[id] or (self.utc and (not utc or utc<=self.utc)) then return false end
+    if self.session then
+     self.retired[self.session]=true;self.order[#self.order+1]=self.session
+     if #self.order>16 then self.retired[table.remove(self.order,1)]=nil end
+    end
+    self.session=id;self.utc=utc
+   end
+   self.sequence=body.statusSequence;return true,'modern'
+  end
+  return s
+ end
+ function B.clientView(body,which)
+  if type(body)~='table' then return nil end
+  if body.clientStatusVersion==nil then return body end
+  if body.clientStatusVersion~=1 then return nil end
+  local view=which=='passenger' and body.passengerView or which=='audio' and body.audioView
+  return type(view)=='table' and view or nil
+ end
  -- Addressed broadcast fallback: same request ID on every transport.
  function B.send(id,k,b)
   local packet=B.packet(k,b,id)

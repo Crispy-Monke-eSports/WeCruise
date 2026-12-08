@@ -43,4 +43,21 @@ local played=starts;send(true,4,{'before_departure','departure','before_arrival'
 send(true,4,{'before_departure','departure','before_arrival','descent','arrival'},nil,'flight',nil,false);resume(2);check(starts==played,'silent calls not replayed on recovery exit')
 send(true,4,{'before_departure'},nil,'new-flight');check(resume(2)=='playing','new captain flight still makes announcements')
 resume(2)
+-- Modern role-specific snapshots consume domain events, not legacy
+-- presentation fields. A duplicate/retired packet cannot mute or replay.
+local function modern(session,utc,sequence,enabled,id,kinds)
+ local events={};for i,k in ipairs(kinds) do events[i]={type=k,flightId=id,id=id..':'..k,ordinal=i} end
+ resume(1,2,B.packet('status',{commandVersion=3,coreSession=session,sessionStartedUtc=utc,statusSequence=sequence,commandSequence=0,
+  clientStatusVersion=1,audioView={phase='CRUISE',flightId=id,announcementsEnabled=enabled,audioBoot=session,audioRevision=0,domainEvents=events}}))
+end
+modern('modern',1000,1,true,'modern-flight',{'flight.departed'})
+check(resume(2)=='playing','semantic milestone starts mapped sound')
+local prior=stops;modern('modern',1000,1,false,'modern-flight',{})
+check(stops==prior,'duplicate sequence cannot mute')
+modern('new-boot',2000,1,false,'modern-flight',{})
+check(stops==prior+1,'newer Core session stops playback');resume(2)
+prior=stops;modern('modern',1000,99,true,'modern-flight',{'flight.arrived'})
+check(stops==prior,'retired Core session ignored')
+send(true,8,{'arrival'},nil,'old-legacy')
+check(stops==prior,'legacy status cannot replace modern session')
 print('PASS: '..count..' audio listener/speaker switch assertions.')

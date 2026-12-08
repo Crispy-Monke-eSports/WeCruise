@@ -15,12 +15,7 @@ function M.validate(d)
  return {x=d.x,z=d.z,clearance=d.clearance,label=tostring(d.label or 'Destination'):sub(1,48),heading=h and h%360 or nil}
 end
 -- Planning and authorization are separate. A pending destination never becomes a navigation target.
-local function announce(m,event)
- if not m.flightId then return end
- m.announcements=m.announcements or {}
- for _,name in ipairs(m.announcements) do if name==event then return end end
- m.announcements[#m.announcements+1]=event
-end
+local Events=require('domination_flight_events')
 function M.plan(m,d,s,id)
  if type(id)~='string' or id=='' then return false,'Missing flight plan ID' end
  if m.dest and m.phase~='ARRIVED' then return false,'Flight active; use Hold before planning a new flight' end
@@ -30,7 +25,7 @@ function M.plan(m,d,s,id)
  m.pending=dest;m.originalTarget=M.validate(dest);m.flightId=id;m.announcements={}
  m.phase=fault and 'FAULT' or 'WAIT_CLEARANCE'
  m.message='Next destination saved - awaiting captain clearance'
- announce(m,'before_departure')
+ Events.emit(m,'flight.planned')
  return true,'Flight planned; departure clearance required'
 end
 function M.clearance(m,id,s)
@@ -183,20 +178,13 @@ function M.step(m,s,gas,diag,now)
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour exhausted - holding safely'
  elseif m.avoid then m.safetyStatus='DETOUR_'..m.avoid.stage;m.message='Obstacle avoidance - '..m.avoid.stage
  elseif C.fixedRadarLayout and g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
- if m.dest and m.flightId and not m.returning and not m.savedArrived then
-  -- Announce departure only once the authorized departure procedure can run.
-  if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then announce(m,'departure') end
-  local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
-  if not m.avoid and not m.avoidBlocked and m.distanceTotal>2000 and remaining<=1000 and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN') then announce(m,'before_arrival') end
-  if m.phase=='DESCEND' then announce(m,'descent') end
-  if m.phase=='ARRIVED' then announce(m,'arrival') end
- end
+ Events.advance(m,s)
  if m.returning and m.phase=='ARRIVED' then m.returning=nil end
  return g
 end
 function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil
- local events={};for i,name in ipairs(m.announcements or {}) do events[i]=name end
+ local events=Events.audioLedger(m)
  local heading=m.pending and (m.pending.heading or (rem>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading)) or m.arrivalHeading
  local search=m.siteSearch;local candidate=search and search.index>0 and search.stage~='COMPLETE' and d or nil
  local effective=d
