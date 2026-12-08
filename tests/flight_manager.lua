@@ -13,9 +13,9 @@ local gen=f.generation;local goal={x=1,y=2,z=3}
 assert(f:publishIntent(goal,gen,1,7));goal.x=999
 local intent=f:intent(1.1);assert(intent.goal.x==1 and intent.sensorRevision==7);intent.goal.x=100
 assert(f:intent(1.1).goal.x==1 and not f:intent(9))
-local restored=F.new((f:snapshot()));assert(restored.awaitingResume and not restored:contract().movementAuthorized)
-assert(not restored:resume(p,{planId='flight-1',planRevision=2}))
-assert(restored:resume(p,{planId='flight-1',planRevision=1}))
+local restored=F.new((f:snapshot()));assert(restored.bootResume and not restored.awaitingResume and not restored:contract().movementAuthorized)
+assert(restored:resume(p) and restored:contract().movementAuthorized)
+local held=F.new({phase='HOLD'});assert(not held.bootResume and not held:contract().movementAuthorized)
 f:hold(p,'hold',true);assert(not f:contract().movementAuthorized and not f:intent(1.1))
 assert(not f:publishIntent(goal,gen,1,7))
 assert(f:fault(p,'fault') and f.faultLatched);f:hold(p,'hold',false);assert(f.faultLatched)

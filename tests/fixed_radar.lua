@@ -122,4 +122,18 @@ for i=1,12 do
  goal=M.step(landing,s,{ready=true},{collective=48,saturated=false})
 end
 check(landing.phase=='ARRIVED' and landing.originalTarget.clearance==1 and landing.dest.clearance==4,'new clearance requires reassessment and preserves original')
+-- The real flight has a one-block terrain step under an outlying beam.
+local localLanding=M.new();updateRadar(100,2);contacts.down_4.distance=1+R.layout.down_4[2]-.01;s.radar=R.sample(s)
+check(M.plan(localLanding,{x=0,z=0,clearance=1,heading=0},s,'one-block'),'one-block plan')
+check(M.clearance(localLanding,'one-block',s),'one-block clearance');localLanding.phase='ALIGN'
+for n=1,12 do
+ updateRadar(100,2);contacts.down_4.distance=1+R.layout.down_4[2]-.01;s.radar=R.sample(s)
+ goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
+end
+check(localLanding.phase=='ARRIVED' and not localLanding.arrivalDecisionId and near(goal.y,100),'one-block margin correction auto-arrives')
+localLanding.phase='ALIGN';localLanding.arrivedAt=nil;localLanding.arrivalAligned=false
+missing.ship_radar_down_2=true;updateRadar(100,2)
+goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
+check(localLanding.phase=='ALIGN' and not localLanding.arrivalDecisionId and goal.descentLimit==0,'missing beam holds without captain dialog')
+missing.ship_radar_down_2=nil
 print('PASS: '..count..' fixed-build radar assertions.')

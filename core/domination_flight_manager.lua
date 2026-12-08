@@ -15,7 +15,8 @@ function F.new(restored,loadError,savedFault)
   bootResume=restored and restored.dest~=nil or false,
   faultLatched=loadError~=nil or m.phase=='FAULT',
   faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
- f.awaitingResume=f.bootResume
+ -- A durable accepted route remains authorized; boot recovery still fences all motion.
+ f.awaitingResume=false
  if m.flightId then m.planRevision=m.planRevision or 1 end
  if loadError then m.phase='FAULT';m.message=f.faultReason end
  f.store:publish(m)
@@ -28,7 +29,7 @@ function F:contract()
  local m,revision=self.store:view()
  return {missionPhase=phases[m.phase] or 'HOLD',subphase=m.phase,flightId=m.flightId,
   planRevision=m.planRevision,revision=revision,generation=self.generation,
-  movementAuthorized=m.dest~=nil and not self.awaitingResume and not self.holdPending and not self.faultLatched,
+  movementAuthorized=m.dest~=nil and not self.bootResume and not self.awaitingResume and not self.holdPending and not self.faultLatched,
   resumePending=self.awaitingResume,bootResume=self.bootResume,faultLatched=self.faultLatched}
 end
 function F:clearIntent()
@@ -116,7 +117,7 @@ function F:restoreHold(pose)
 end
 function F:resume(pose,data)
  if self.awaitingResume and not self:matches(data) then return false,'No matching saved flight revision' end
- if not self.bootResume or not self:view().dest or self.faultLatched then return false,'No saved flight to resume' end
+ if not self.bootResume or not self:view().dest or self.faultLatched or self.holdPending then return false,'No saved flight to resume' end
  local m=self.store:snapshot();M.resume(m,pose)
  self.awaitingResume=false;self.bootResume=false;self:clearIntent();self.store:publish(m)
  return true,'Saved flight cleared to resume'

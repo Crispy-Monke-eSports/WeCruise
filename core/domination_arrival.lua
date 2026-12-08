@@ -35,7 +35,7 @@ function L.assess(s,target,heading,now)
   result.reason='POSITION_OR_HEADING_UNSETTLED';return result
  end
  local radar=s.radar;local gaps=E.clearances(s)
- local minimum=floor(s);local complete=true;local obstruction=false
+ local minimum=floor(s);local complete=true;local obstruction=false;local terrainConflict=false
  local limits={}
  local function limit(n)limits[n]=true end
  local function unknown(n)complete=false;result.unknownSensors[#result.unknownSensors+1]=n end
@@ -49,7 +49,12 @@ function L.assess(s,target,heading,now)
    else
     local required=hit.y-low+C.arrivalHullClearance
     minimum=math.max(minimum,required)
-    if wanted and required>wanted+1e-6 then obstruction=true;limit(n) end
+    if wanted and required>wanted+1e-6 then limit(n) end
+    -- Decide collision at the intended level hull, not the transient tilted envelope.
+    -- The observed upper terrain bound still constrains the commanded height.
+    if ground and target.clearance+G.bounds[1][2]+ground-hit.y < -C.arrivalTerrainTolerance then
+     terrainConflict=true;limit(n)
+    end
    end
   else
    if not A.finite(gaps[dir]) then unknown(n)
@@ -59,15 +64,23 @@ function L.assess(s,target,heading,now)
   end
  end
  if not radar.ready then complete=false end
- if not P.physics(s,now) then complete=false;result.physicsUnavailable=true end
+ if not P.physics(s,math.max(now,s.observedAt or now)) then complete=false;result.physicsUnavailable=true end
  result.knownLowerBoundY=minimum
  if complete then result.minimumSafeY=minimum end
  if wanted and wanted<floor(s)-1e-6 then limit('SEA_LEVEL');result.assessmentStatus='UNREACHABLE';result.reason='SEA_LEVEL_LIMIT'
  elseif wanted and (wanted>C.guardY or wanted<C.minY) then limit('ALTITUDE_LIMIT');result.assessmentStatus='UNREACHABLE';result.reason='ALTITUDE_LIMIT'
- elseif obstruction then result.assessmentStatus='BLOCKED';result.reason='HULL_OR_OBSTACLE_CLEARANCE'
  elseif not wanted then result.reason='CENTER_RADAR_UNKNOWN'
+ elseif obstruction then result.reason='OBSTACLE_CLEARANCE'
  elseif not complete then result.reason=result.physicsUnavailable and 'PHYSICS_UNAVAILABLE' or 'RADAR_INCOMPLETE'
- else result.assessmentStatus='SAFE';result.reason='OBSERVED_CLEARANCE_OK';result.approvedArrivalY=wanted end
+ elseif terrainConflict and s.tilt>C.arrivalTilt then result.reason='TERRAIN_ASSESSMENT_UNSETTLED'
+ elseif terrainConflict then result.assessmentStatus='BLOCKED';result.reason='HULL_OR_OBSTACLE_CLEARANCE';result.requiresCaptain=true
+ elseif minimum>C.guardY then result.assessmentStatus='UNREACHABLE';result.reason='ALTITUDE_LIMIT'
+ else
+  result.assessmentStatus='SAFE';result.approvedArrivalY=math.max(wanted,minimum)
+  result.marginAdjustment=result.approvedArrivalY-wanted
+  result.effectiveCenterClearance=target.clearance+result.marginAdjustment
+  result.reason=result.marginAdjustment>1e-6 and 'HULL_MARGIN_ADJUSTED' or 'OBSERVED_CLEARANCE_OK'
+ end
  for n in pairs(limits)do result.limitingSensors[#result.limitingSensors+1]=n end
  table.sort(result.limitingSensors);table.sort(result.unknownSensors)
  return result

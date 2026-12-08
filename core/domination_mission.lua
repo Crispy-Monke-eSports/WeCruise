@@ -58,7 +58,7 @@ function M.hold(m,s,reason)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.effectiveCruiseY=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
- m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil
+ m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
@@ -68,15 +68,21 @@ function M.changeArrivalHeight(m,data)
  local d=M.validate({x=m.dest.x,z=m.dest.z,heading=m.dest.heading,label=m.dest.label,clearance=data.clearance})
  if not d then return false,'Clearance must be 1..255 blocks' end
  m.originalTarget=m.originalTarget or M.validate(m.dest);m.dest=d
- m.phase='ALIGN';m.message='Captain selected arrival clearance - reassessing';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil;m.waitHoldY=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalY=nil
+ m.phase='ALIGN';m.arrivalConflictSince=nil;m.message='Captain selected arrival clearance - reassessing';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil;m.waitHoldY=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalY=nil
  return true,'Arrival clearance updated; safety reassessment required'
 end
 local function waitDecision(m,s,a)
- if not m.arrivalDecisionId then
+ if a.requiresCaptain then
+  m.arrivalConflictSince=m.arrivalConflictSince or s.time
+ else m.arrivalConflictSince=nil end
+ local confirmed=a.requiresCaptain and s.time-m.arrivalConflictSince>=C.arrivalConflictDwell
+ if confirmed and not m.arrivalDecisionId then
   m.arrivalDecisionSerial=(m.arrivalDecisionSerial or 0)+1
   m.arrivalDecisionId=(m.flightId or 'flight')..':'..m.arrivalDecisionSerial
  end
- m.phase='WAIT_CAPTAIN_DECISION';m.arrivalAssessment=a;m.arrivalBlocker=a.reason;m.message='Arrival needs captain decision: '..a.reason
+ if not confirmed then m.arrivalDecisionId=nil end
+ m.phase=confirmed and 'WAIT_CAPTAIN_DECISION' or 'ALIGN';m.arrivalAssessment=a;m.arrivalBlocker=a.reason
+ m.message=(confirmed and 'Arrival needs captain decision: ' or 'Holding for automatic arrival reassessment: ')..a.reason
  m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalY=nil
  m.waitHoldY=m.waitHoldY or math.min(C.guardY,s.y+math.max(0,-s.vyWorld)*2)
  return {x=s.x,z=s.z,y=math.max(s.y,m.waitHoldY),heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,vlimit=.35}
@@ -105,7 +111,11 @@ local function navigate(m,s,gas)
  -- Keep the normal radar, XY/Z, heading, rate and stability gates.
  local gap=ground and (seaLimited and s.y-floor or radar.clearance-d.clearance) or nil
  if C.fixedRadarLayout then gap=target and s.y-target or nil end
- if m.phase=='WAIT_CAPTAIN_DECISION' then return waitDecision(m,s,L.assess(s,d,m.arrivalHeading,s.time)) end
+ if m.phase=='WAIT_CAPTAIN_DECISION' then
+  local a=L.assess(s,d,m.arrivalHeading,s.time)
+  if a.assessmentStatus~='SAFE' then return waitDecision(m,s,a) end
+  m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
+ end
  local parked=C.fixedRadarLayout and (m.arrivedAt~=nil or m.savedArrived==true)
  local centerOK,centerReason=true,nil
  if C.fixedRadarLayout then centerOK,centerReason=R.arrivalEvidence(s,d.clearance,M.clearanceTolerance,seaLimited) end
@@ -121,7 +131,7 @@ local function navigate(m,s,gas)
   if not ground or not R.clearances(s).ready or dist>1 or behind or math.abs(A.angle(m.arrivalHeading,s.heading))>C.arrivalPrecisionHeading then
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
    m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil
-   m.arrivalBlocker='PARKED_HOLD';m.message='Arrival disturbed - holding; captain clearance required for reapproach'
+   m.arrivalBlocker='PARKED_HOLD';m.message='Arrival disturbed - holding parked ship safely'
    return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor,ground and target or s.y),brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,vlimit=.35}
   end
   -- No reverse/cruise/realignment state can re-enter flight after arrival.
@@ -258,6 +268,9 @@ local function navigate(m,s,gas)
  if C.fixedRadarLayout and headingOK and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2 then
   local a=L.assess(s,d,m.arrivalHeading,s.time);m.arrivalAssessment=a
   if a.assessmentStatus~='SAFE' then return waitDecision(m,s,a) end
+  m.arrivalConflictSince=nil;m.waitHoldY=nil;m.arrivalDecisionId=nil
+  target=a.approvedArrivalY;gap=s.y-target;validTarget=target<=M.guard and target>=floor
+  centerOK,centerReason=R.arrivalEvidence(s,a.effectiveCenterClearance,M.clearanceTolerance,false)
  end
  if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then
@@ -315,7 +328,7 @@ function M.resume(m,s)
  end
  m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil
- if prior=='WAIT_CAPTAIN_DECISION' then m.phase=prior;m.message='Awaiting captain arrival decision';m.waitHoldY=nil;return end
+ if prior=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.message='Revalidating previous terrain assessment';m.waitHoldY=nil;m.arrivalDecisionId=nil;m.arrivalConflictSince=nil;return end
  local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
  local landing=prior=='ARRIVED' or prior=='DESCEND' or prior=='ALIGN'
  if prior=='ARRIVED' or m.savedArrived then m.savedArrived=true;m.returning=true end

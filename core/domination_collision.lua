@@ -85,8 +85,13 @@ function K.protect(s,g)
  end
  if g.arrivalAligned and g.arrivalRequestedY then
   local a=L.assess(s,{x=g.arrivalX,z=g.arrivalZ,clearance=g.arrivalClearance},g.arrivalHeading,s.time)
-  if a.assessmentStatus~='SAFE' or math.abs(a.requestedArrivalY-g.arrivalRequestedY)>.25 then
+  if a.assessmentStatus~='SAFE' then
    safe.y=math.max(s.y,safe.y or s.y);safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.descentLimit=0
+  else
+   -- A newer safe measurement may raise the conservative target, but never
+   -- lower an already-issued goal or restart alignment for harmless noise.
+   safe.y=math.max(safe.y,a.approvedArrivalY)
+   safe.arrivalApprovedY=a.approvedArrivalY
   end
  elseif g.arrivalAligned and low and r and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
  if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then

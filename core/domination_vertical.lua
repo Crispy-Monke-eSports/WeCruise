@@ -71,6 +71,7 @@ function V.goal(s,g)
  if s.y<V.floorY(s) then return A.clamp(C.altitudeKp*(V.floorY(s)-s.y)+math.max(0,-(s.vyWorld or 0)),0,C.climbSpeed) end
  if not V.arrivalSafe(s,g) then return A.clamp(C.altitudeKp*math.max(0,-s.vyWorld)*2,0,0.35) end
  local up,down=g.climbLimit or g.vlimit or C.climbSpeed,g.descentLimit or g.vlimit or C.descentNear
+ if g.arrivalAligned then local _,liveDown=V.limits(s,g.y,true);down=math.min(down,liveDown) end
  down=math.min(down,V.seaSinkLimit(s))
  return A.clamp(C.altitudeKp*(math.max(g.y,V.floorY(s))-s.y),-down,up)
 end
