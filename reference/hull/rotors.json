@@ -11,13 +11,18 @@
     "date": "2026-12-08",
     "undersideUnchanged": true,
     "propellersUnchanged": true,
-    "driveChanged": "Speed controllers controlled by WeCruise"
+    "driveChanged": "Speed controllers controlled by WeCruise",
+    "interiorUnchanged": false,
+    "weightDistributionUnchanged": false
   },
   "extraction": {
     "method": "For each bearing, start at its outward adjacent oak log. Traverse face-connected oak logs and simulated:white_symmetric_sail in the plane normal to the bearing axis, one block outward. Bound each full unit voxel by its farthest radial corner from bearing axis.",
     "sailBlocksInSource": 504,
     "sailBlocksAssignedExactlyOnce": 504,
-    "qualification": "Static schematic geometry; full-block sweep bounds, not a live measurement of assembled collision shapes or bearing animation. No changes to runtime safety limits."
+    "qualification": "Full-block sweep bounds from source schematic, confirmed unchanged by operator; active geometric model, not measured live collision shapes. Interior and mass distribution are not assumed unchanged.",
+    "uniqueRemovedBlocks": 542,
+    "uniqueRemovedLogBlocks": 38,
+    "overlappingLogPositions": 2
   },
   "rotors": {
     "aft_starboard_0": {

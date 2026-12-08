@@ -24,7 +24,7 @@ end
 function L.assess(s,target,heading,now)
  now=now or s.time
  local result={assessmentStatus='UNKNOWN',reason='RADAR_UNKNOWN',limitingSensors={},unknownSensors={},
-  coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and s.radar.time,
+  coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,rotorProfileId=G.rotorProfileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and s.radar.time,
   requestedClearance=target.clearance,minimumHullClearance=C.arrivalHullClearance}
  local wanted,central,offset,ground=L.requestedHeight(s,target.clearance,now)
  result.requestedArrivalY=wanted;result.centerClearance=central;result.centerReferenceOffsetY=offset;result.centerGroundY=ground
@@ -71,7 +71,7 @@ function L.assess(s,target,heading,now)
      if final.fallback or current.fallback then result.profileFallbackSensors[#result.profileFallbackSensors+1]=n end
      if wanted and required>wanted+1e-6 then limit(n) end
      -- Exact static column only for collision evidence. Uncertainty and
-     -- provisional rotor sweep constrain the approved height independently.
+     -- measured rotor sweep constrain the approved height independently.
      if levelWanted and final.exactStaticOffset and levelWanted+final.exactStaticOffset-hit.y < -C.arrivalTerrainTolerance then
       terrainConflict=true;limit(n)
      end

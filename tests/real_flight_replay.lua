@@ -64,12 +64,13 @@ local latest=decode({
  raw={256,4.872556778877415,37.8336098035125,25.86549627688738,15.900360178269036,13.911053933175317,38.84467501379331,168.48214613033144,186.48299207834017,256,256,256,237.60913706810075,256,256,83.3712809331527,256,256,256},
  kinds='NTTTTTTTTNNNTNNTNNN',physics={437.85,13527.625,7451125.961406537}
 })
-assert(math.abs(latest.radar.clearance-2.793120154)<.001,'old box clearance reproduced')
+assert(math.abs(latest.radar.clearance-2.793120154)<.04,'old box clearance reproduced with updated global envelope')
 assert(latest.radar.localClearance>4.5,'local model no longer invents flat hull below down_4')
 local a=L.assess(latest,dest,0,latest.time)
 assert(a.assessmentStatus=='SAFE' and not a.requiresCaptain,'same terrain permits one-block order under local profile: '..a.reason)
 assert(a.effectiveCenterClearance>=1 and a.effectiveCenterClearance<1.3,'one-block order only needs limited conservative tilt/sweep margin')
-assert(a.localTerrain.down_4.final.exactStaticOffset> -8 and a.localTerrain.down_4.final.rotorOffset,'separate static and provisional rotor geometry')
+assert(a.localTerrain.down_4.final.exactStaticOffset> -8,'separate static geometry')
+assert(a.localTerrain.down_4.final.exactRotorOffset==nil,'measured rotor does not extend to exact down_4 terrain point')
 local five=L.assess(latest,{x=0,z=0,clearance=5},0,latest.time)
 assert(five.assessmentStatus=='SAFE' and math.abs(five.effectiveCenterClearance-5)<.001,'five-block order remains feasible')
 local high=decode(cases.terrain_high);local low=decode(cases.terrain_low);local e=E.new()

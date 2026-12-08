@@ -29,3 +29,37 @@ class HullProfileTest(unittest.TestCase):
             self.assertEqual(lo == ".", hi == ".")
             if lo != ".":
                 self.assertLess(alphabet.index(lo), alphabet.index(hi))
+
+    def test_static_lower_after_rotor_removal(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "core/domination_hull_profile.lua").read_text()
+        static = (root / "core/domination_static_hull.lua").read_text()
+        def half_rows(src):
+            body = src.split("local lower=[[", 1)[1].split("]]", 1)[0]
+            return dict((int(z), row) for z, row in re.findall(r"(-?\d+) ([.\w]+)", body))
+        starts, patches = half_rows(source), half_rows(static)
+        rows = []
+        for z in range(-49, 53):
+            if z in starts:
+                half = starts[z]
+            row = patches.get(z, half)
+            self.assertEqual(len(row), 34)
+            rows.append(row + row[:-1][::-1])
+        self.assertEqual(hashlib.sha256(("\n".join(rows) + "\n").encode()).hexdigest(),
+                         "40146c17dab0f94030fddbd0ba6b9f54674a3429590d05b6c58ce8fe0defcf09")
+        self.assertEqual(sum(c != "." for row in rows for c in row), 3706)
+
+    def test_rotor_runtime_matches_source(self):
+        import json
+        root = Path(__file__).resolve().parents[1]
+        source = json.loads((root / "reference/hull/rotors.json").read_text())
+        lua = (root / "core/domination_rotor_profile.lua").read_text()
+        pattern = r" (\w+)=\{mount=\{([^}]+)\},axis=(\d),radiusSquared=([\d.]+),axialMin=(-?[\d.]+),axialMax=(-?[\d.]+)\},"
+        actual = {}
+        for name, pos, axis, radius, lo, hi in re.findall(pattern, lua):
+            actual[name] = (list(map(int, pos.split(","))), int(axis), float(radius), [float(lo), float(hi)])
+        self.assertEqual(len(actual), 12)
+        for name, rotor in source["rotors"].items():
+            self.assertEqual(actual[name], (rotor["mount"], "xyz".index(rotor["axis"]) + 1,
+                                             rotor["radiusSquared"], rotor["axialInterval"]))
+        self.assertEqual(sum(r["sailBlocks"] for r in source["rotors"].values()), 504)

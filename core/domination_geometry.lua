@@ -1,26 +1,38 @@
--- LZ 01 static block coordinates and provisional propeller swept envelope.
+-- LZ 01 confirmed underside and independently measured rotor swept envelopes.
 -- Rotation point and world pose are not the radar's physical mounting point.
-local A=require('domination_math');local C=require('domination_config');local H=require('domination_hull_profile');local G={}
-G.profileId=H.profileId;G.profileSourceSha256=H.sourceSha256
+local A=require('domination_math');local C=require('domination_config');local H=require('domination_static_hull');local B=require('domination_rotor_profile');local G={}
+G.profileId=H.profileId;G.profileSourceSha256=H.sourceSha256;G.rotorProfileId=B.profileId;G.rotorProfile=B.rotors
 G.origin=C.radarOrigin
 G.hullBounds=C.hullBounds
 G.layout=C.radarLayout
 G.bearings=C.bearingLayout
--- Mounted blade entities are not in the supplied block NBT. These deliberately broad
--- configurable rotor cylinders are provisional, not measured blade dimensions.
+-- Retain surveyed global hull bounds. Add the confirmed static underside
+-- footprint and measured full-block cylinders; never infer interior or mass.
 G.bounds={{table.unpack(G.hullBounds[1])},{table.unpack(G.hullBounds[2])}}
-local rotors={}
-for name,p in pairs(G.bearings) do
- local side=name=='aft_port_0' or name=='aft_starboard_3'
- local main=name=='aft_port_1' or name=='aft_starboard_2'
- local radius=side and C.rotorSideRadius or main and C.rotorMainRadius or C.rotorLiftRadius
- local axis=side and 1 or main and 3 or 2
- rotors[#rotors+1]={x=p[1]+.5,y=p[2]+.5,z=p[3]+.5,axis=axis,radius=radius}
- for i=1,3 do local extent=i==axis and C.rotorAxialMargin or radius
-  G.bounds[1][i]=math.min(G.bounds[1][i],p[i]+.5-extent)
-  G.bounds[2][i]=math.max(G.bounds[2][i],p[i]+.5+extent)
+for z,row in pairs(H.lowerRows) do
+ for i=1,#row do
+  if row:sub(i,i)~='.' then
+   local x=i-34
+   G.bounds[1][1]=math.min(G.bounds[1][1],x);G.bounds[2][1]=math.max(G.bounds[2][1],x+1)
+   G.bounds[1][3]=math.min(G.bounds[1][3],z);G.bounds[2][3]=math.max(G.bounds[2][3],z+1)
+  end
  end
 end
+local rotors={}
+assert(B.sourceSha256==H.sourceSha256,'Rotor/hull source mismatch')
+for name,p in pairs(G.bearings) do
+ local b=assert(B.rotors[name],'Missing measured rotor '..name)
+ for i=1,3 do assert(b.mount[i]==p[i],'Rotor mount mismatch '..name) end
+ local radius=math.sqrt(b.radiusSquared)
+ rotors[#rotors+1]={name=name,x=p[1]+.5,y=p[2]+.5,z=p[3]+.5,axis=b.axis,radius=radius,axialMin=b.axialMin,axialMax=b.axialMax}
+ for i=1,3 do
+  local lo=i==b.axis and b.axialMin or -radius
+  local hi=i==b.axis and b.axialMax or radius
+  G.bounds[1][i]=math.min(G.bounds[1][i],p[i]+.5+lo)
+  G.bounds[2][i]=math.max(G.bounds[2][i],p[i]+.5+hi)
+ end
+end
+for name in pairs(B.rotors) do assert(G.bearings[name],'Unmapped measured rotor '..name) end
 G.dirs={down={0,-1,0},fore={0,0,1},aft={0,0,-1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
 function G.group(n)return n:match('^(%a+)_') end
 function G.validPose(s)
@@ -53,7 +65,7 @@ function G.centerReference(s)
  return G.worldPoint(s,.5,0,.5)
 end
 -- Transform the observed terrain point into the intended level hull.
--- Separate exact-column evidence from uncertainty and provisional rotors.
+-- Separate static column evidence from measured moving rotor envelopes.
 local mounts={}
 for _,p in pairs(G.layout) do
  local key=p[1]..':'..p[3];mounts[key]=math.min(mounts[key] or math.huge,p[2])
@@ -63,6 +75,22 @@ local function column(x,z)
  return mount and math.min(low or math.huge,mount) or low
 end
 local function axisDistance(a,b,r) return math.max(0,math.abs(a-b)-r) end
+local function overlaps(a,center,b,r)
+ return a+r>=center+b.axialMin and a-r<=center+b.axialMax
+end
+-- Lowest point of a signed full-block swept cylinder intersecting a
+-- horizontal patch. At radius=0 this is exact for the cylinder model.
+local function rotorLow(b,lx,lz,radius)
+ local ax,az=axisDistance(lx,b.x,radius),axisDistance(lz,b.z,radius)
+ local r2=b.radius*b.radius
+ if b.axis==2 then
+  if ax*ax+az*az<=r2 then return b.y+b.axialMin end
+ elseif b.axis==1 then
+  if overlaps(lx,b.x,b,radius) and az<=b.radius then return b.y-math.sqrt(math.max(0,r2-az*az)) end
+ elseif overlaps(lz,b.z,b,radius) and ax<=b.radius then
+  return b.y-math.sqrt(math.max(0,r2-ax*ax))
+ end
+end
 function G.terrainLocal(s,hit,x,z,heading)
  if not G.validPose(s) or not hit or not A.finite(hit.x) or not A.finite(hit.y) or not A.finite(hit.z)
   or not A.finite(x) or not A.finite(z) or not A.finite(heading) then return nil end
@@ -78,22 +106,22 @@ function G.terrainLocal(s,hit,x,z,heading)
    local y=column(ix,iz);if y then static=math.min(static or math.huge,y) end
   end
  end
- local rotor
+ local rotor,exactRotor
  for _,b in ipairs(rotors) do
-  local ax,az=axisDistance(lx,b.x,radius),axisDistance(lz,b.z,radius)
-  local y
-  if b.axis==2 then
-   if ax*ax+az*az<=b.radius*b.radius then y=b.y-C.rotorAxialMargin end
-  elseif b.axis==1 then
-   if ax<=C.rotorAxialMargin and az<=b.radius then y=b.y-math.sqrt(b.radius*b.radius-az*az) end
-  elseif az<=C.rotorAxialMargin and ax<=b.radius then y=b.y-math.sqrt(b.radius*b.radius-ax*ax) end
-  if y then rotor=math.min(rotor or math.huge,y) end
+  local v=rotorLow(b,lx,lz,radius)
+  if v then rotor=math.min(rotor or math.huge,v) end
+  local exact=rotorLow(b,lx,lz,0)
+  if exact then exactRotor=math.min(exactRotor or math.huge,exact) end
  end
  local offset=G.origin[2]-s.pivot[2]
- local fallback=not static
- local sweep=math.min(static or G.bounds[1][2],rotor or math.huge)
+ -- An empty static column is not unknown if the rotor alone occupies it.
+ -- A point outside both modeled surfaces still uses conservative fallback.
+ local fallback=not static and not rotor
+ local sweep=math.min(static or math.huge,rotor or math.huge)
+ if fallback then sweep=G.bounds[1][2] end
  return {localX=lx,localZ=lz,staticOffset=static and static+offset,
   exactStaticOffset=direct and direct+offset,rotorOffset=rotor and rotor+offset,
+  exactRotorOffset=exactRotor and exactRotor+offset,
   sweepOffset=sweep+offset,fallback=fallback}
 end
 function G.terrainTiltLoss(s,radius)
