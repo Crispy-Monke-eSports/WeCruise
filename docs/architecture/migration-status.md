@@ -49,3 +49,7 @@ Flight Manager now owns the mission, plan revision, fault latch, restart authori
 ## State Estimator (stage 3)
 
 The estimator owns pose/radar/performance publication, separate source revisions and acquisition timestamps. It rejects a completed radar scan from an obsolete generation, projects retained terrain observations into the current pose without mutating raw scan fields, and explicitly invalidates failed pose snapshots. The same pose/radar revision is visible to telemetry, NavigationIntent and Recorder. Native pose position is borrowed read-only by the existing pressure driver. Legacy radar/pose tests and the Flight Manager regression suite are run on main.
+
+## Safety Supervisor (stage 4)
+
+Fast control now receives a separate SafetyDecision with revision, sensor/intent references, generation, expiry, movement permissions, applied limits and reasons. The supervisor uses the existing calibrated vertical/radar protection and preserves controller-local guards. Lost arrival permission revokes the generation via Flight Manager; actuator leases recheck expiry, pose, health, and a newer conflicting radar observation. Gas uses an independent validity check on original/latest intents. No physical regulator values were changed. The decision contract distinguishes route translation from braking/stabilization/position holding; exact mixer output limits still reside in the existing controller. Physical timing/throughput and all reserve strategies need in-game verification.

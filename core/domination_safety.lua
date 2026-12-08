@@ -1,0 +1,128 @@
+-- Safety Supervisor: evaluates current observations and expiring navigation
+-- proposals. It never writes mission state or hardware.
+local C=require('domination_config')
+local A=require('domination_math')
+local V=require('domination_vertical')
+local State=require('domination_state')
+local Estimator=require('domination_estimator')
+local S={};S.__index=S
+function S.new() return setmetatable({revision=0},S) end
+local function stopGoal(p)
+ return {x=p.x,y=p.y,z=p.z,heading=p.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
+end
+local function recoveryGoal(p,y,limit)
+ return {x=p.x,y=y,z=p.z,heading=p.heading,vlimit=limit,climbLimit=limit,descentLimit=0,noTranslate=true,recovery=true}
+end
+function S:evaluate(pose,intent,ctx,now)
+ self.revision=self.revision+1
+ local reasons={}
+ local function reason(name) reasons[#reasons+1]=name end
+ local d={revision=self.revision,generation=ctx.generation,producedAt=now,validUntil=now,
+  sensorRevision=pose and pose.sensorRevision,poseRevision=pose and pose.poseRevision,
+  radarRevision=pose and pose.radarRevision,intentRevision=intent and intent.revision,
+  permissions={stabilize=false,brake=false,translate=false,rotate=false,climb=false,descend=false},
+  limits={maxHorizontalSpeed=0,maxClimbSpeed=0,maxDescentSpeed=0},
+  reasons=reasons,mode='RESTRICTED'}
+ if not Estimator.fresh(pose,now) then
+  reason('POSE_INVALID_OR_STALE');d.mode=ctx.faultLatched and 'FAULT_LATCHED' or 'RECOVERY'
+  d.stopDrive=true;self.last=d;return nil,d
+ end
+ local h=ctx.health or {}
+ local g=intent and State.copy(intent.goal)
+ local usingIntent=g~=nil
+ if ctx.recovery then
+  reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx.recovery.y or pose.y,.35);usingIntent=false
+ elseif ctx.bootResume then
+  reason('RESTART_OR_REVALIDATION_HOLD');g=recoveryGoal(pose,pose.y,0);usingIntent=false
+ elseif ctx.activeRoute and not g then
+  reason('NAVIGATION_INTENT_UNAVAILABLE')
+  if C.fixedRadarLayout then g=stopGoal(pose)
+  elseif ctx.hasIntent then d.staleIntentFault=true end
+ end
+ if ctx.faultLatched then
+  reason('FAULT_LATCHED')
+  if g then g.noTranslate=true end
+ end
+ if not ctx.movementAuthorized then reason('NO_ROUTE_AUTHORITY') end
+ if h.gyroFault then reason('GYRO_UNAVAILABLE') end
+ if h.blockDrive then reason('PROPULSION_UNAVAILABLE') end
+ if h.degraded then reason('HARDWARE_DEGRADED') end
+ d.requestedGoal=State.copy(g)
+ local lost=g and g.arrivalAligned and not V.arrivalSafe(pose,g)
+ local safe=V.protect(pose,g)
+ if g and g.arrivalAligned and safe and not safe.arrivalAligned then lost=true end
+ if lost then
+  d.arrivalLost=true;reason('ARRIVAL_PERMISSION_LOST')
+  safe=State.copy(safe or g);safe.arrivalAligned=false
+  safe.y=math.min(C.guardY,math.max(pose.y,pose.y+math.max(0,-pose.vyWorld)*2))
+  safe.climbLimit=.35;safe.descentLimit=0;safe.vlimit=.35
+  safe=V.protect(pose,safe)
+ end
+ if C.fixedRadarLayout then
+  local radar=pose.radar
+  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 then reason('RADAR_STALE') end
+ end
+ if safe and safe.radarHold then reason('RADAR_HOLD') end
+ if safe and safe.radarClimbBlocked then reason('CLIMB_BLOCKED') end
+ if safe and safe.radarDescentBlocked then reason('DESCENT_BLOCKED') end
+ if safe and safe.seaRecovery then reason('SEA_FLOOR_RECOVERY') end
+ if pose.brakeUnavailable then reason('BRAKE_UNAVAILABLE') end
+ local p=d.permissions
+ p.stabilize=not h.gyroFault
+ local drive=p.stabilize and not h.blockDrive and not (safe and (safe.recovery or safe.seaRecovery))
+ p.brake=not not drive
+ p.positionHold=not not (drive and safe and not safe.noTranslate and not safe.brakeOnly and not ctx.movementAuthorized)
+ p.translate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.brakeOnly and not safe.radarHold)
+ p.rotate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.rotationBlocked)
+ if p.translate then d.limits.maxHorizontalSpeed=safe.speedLimit end
+ if p.stabilize and safe and safe.y then
+  d.limits.maxClimbSpeed=safe.climbLimit or safe.vlimit or C.climbSpeed
+  d.limits.maxDescentSpeed=math.min(safe.descentLimit or safe.vlimit or C.descentNear,V.seaSinkLimit(pose))
+  p.climb=d.limits.maxClimbSpeed>0 and not safe.radarClimbBlocked
+  p.descend=d.limits.maxDescentSpeed>0 and not safe.radarDescentBlocked and not safe.recovery and not safe.seaRecovery
+ end
+ d.mode=ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
+ d.validUntil=math.min(pose.time+C.sensorTimeout,now+C.goalTimeout,usingIntent and intent.validUntil or math.huge)
+ d.goal=State.copy(safe);d.healthDriveAllowed=not h.blockDrive;d.healthGyroAllowed=not h.gyroFault
+ self.last=d
+ return safe,d
+end
+function S:view() return self.last end
+-- Recheck the lease at each actuator write. A newer radar scan can invalidate
+-- a previously feasible command, without requiring identical scan IDs.
+function S.valid(d,pose,generation,now,health)
+ if not d or d.generation~=generation or not Estimator.fresh(pose,now)
+  or now<d.producedAt or now>d.validUntil or pose.poseRevision~=d.poseRevision then return false end
+ if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false end
+ if pose.radarRevision~=d.radarRevision and d.goal then
+  local safe=V.protect(pose,d.goal)
+  if not safe or (not d.goal.radarHold and safe.radarHold)
+   or (not d.goal.rotationBlocked and safe.rotationBlocked)
+   or (not d.goal.radarClimbBlocked and safe.radarClimbBlocked)
+   or (not d.goal.radarDescentBlocked and safe.radarDescentBlocked)
+   or (d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)))
+   or (not d.goal.seaRecovery and safe.seaRecovery) then return false end
+ end
+ return true
+end
+function S.gasGoal(pose,intent,ctx,now)
+ if not intent or intent.generation~=ctx.generation or now>intent.validUntil
+  or not Estimator.fresh(pose,now) or ctx.recovery or ctx.bootResume
+  or ctx.health.gyroFault or ctx.health.blockDrive then return nil end
+ local g=State.copy(intent.goal)
+ if g.arrivalAligned and not V.arrivalSafe(pose,g) then return nil end
+ local safe=V.protect(pose,g)
+ if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
+ return safe
+end
+function S.gasValid(pose,original,latest,g,ctx,now)
+ if not original or not latest or original.generation~=ctx.generation
+  or now>original.validUntil then return false end
+ local safe=S.gasGoal(pose,latest,ctx,now)
+ if not safe or not g then return false end
+ if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
+ -- Do not keep descending toward a superseded lower target.
+ if g.y and g.y<pose.y and (not safe.y or safe.y>g.y+.01 or safe.descentLimit==0) then return false end
+ return true
+end
+return S

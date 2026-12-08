@@ -3,6 +3,7 @@ local B=require('domination_bus')
 local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
 local Estimator=require('domination_estimator');local estimator=Estimator.new()
+local Safety=require('domination_safety');local safety=Safety.new()
 local R=require('domination_radar')
 local S=require('domination_sensors')
 local C=require('domination_config')
@@ -37,7 +38,7 @@ local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=commandSequence
- st.recorder=Rec.status()
+ st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
  st.audioBoot=audioBoot
@@ -140,6 +141,11 @@ local function recoveryGood(s)
  E.controller.holdHeading=s.heading;E.controller.limit=0;E.controller.stable=0;E.controller.desiredV=0;E.controller.precisionLimit=0
  persist()
 end
+local function safetyContext(s,g)
+ local contract=flight:contract()
+ return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
+  bootResume=flight.bootResume,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
+end
 local function stabilize()
   while true do
   local start=os.clock()
@@ -149,6 +155,7 @@ local function stabilize()
    local reason=not ok and ('Pose lost: '..tostring(s)) or s.discontinuity and string.format('Pose timing discontinuity (%.3fs)',s.rawDt) or 'Stale pose after sensor read'
    S.resetPose();sample=estimator:invalidatePose(reason,os.clock());sensorBad(reason,math.min(start,sample and sample.time or start));recoveryTimeout(os.clock());report('Level',reason)
    E.lastMotorOK=false
+   local _,decision=safety:evaluate(sample,nil,safetyContext(sample,nil),os.clock());Rec.record('safety',decision,true)
    local ran,good,why=pcall(E.stopDrive)
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
@@ -160,26 +167,20 @@ local function stabilize()
     flight:restoreHold(s);restoreHold=false;persist()
    end
    if recovery then recoveryGood(s) end
-   local intent=flight:intent(os.clock());local g=intent and intent.goal
-   if recovery then
-    -- With valid pose, stabilize roll/pitch and hold recovered height with lift props only.
-    -- No M1/M2/T1, yaw, navigation, descent, or burner target changes during recovery.
-    g={x=s.x,z=s.z,heading=s.heading,y=recovery.y or s.y,vlimit=0.35,climbLimit=0.35,descentLimit=0,noTranslate=true,recovery=true}
-   elseif flight.bootResume then g={x=s.x,z=s.z,heading=s.heading,y=s.y,vlimit=0,noTranslate=true,recovery=true}
-   elseif flight:view().dest and not g and C.fixedRadarLayout then
-    g={x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
-   elseif flight:view().dest and not g and flight:hasIntent() then fault('Flight goal stale') end
-   if flight.faultLatched and g then g.noTranslate=true end
-   -- Latch loss of arrival permission in the fast loop, not just at radar cadence.
-   if g and g.arrivalAligned and not V.arrivalSafe(s,g) then
-    flight:arrivalLost()
-    if not persist() then g.noTranslate=true;g.recovery=true end
-    g.arrivalAligned=false;g.y=math.min(C.guardY,math.max(s.y,s.y+math.max(0,-s.vyWorld)*2));g.climbLimit=0.35;g.descentLimit=0;g.vlimit=0.35
+   local intent=flight:intentView(os.clock())
+   local g,decision=safety:evaluate(s,intent,safetyContext(s,intent and intent.goal),os.clock())
+   if decision.staleIntentFault then
+    fault('Flight goal stale');g,decision=safety:evaluate(s,nil,safetyContext(s,nil),os.clock())
+   elseif decision.arrivalLost then
+    flight:arrivalLost();persist()
+    -- Re-evaluate the braking/holding proposal in the new generation.
+    local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
+    g,decision=safety:evaluate(s,fallback,safetyContext(s,g),os.clock())
    end
    local motorStart=os.clock();local motorGen=flight.generation
-   local ran,good,why,h,stale=pcall(E.update,s,g,function()return motorGen==flight.generation and poseFresh(sample)end)
+   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end)
    E.motorWork=os.clock()-motorStart
-   Rec.record('safety',{generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
+   Rec.record('safety',{decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -258,10 +259,12 @@ local function gasLoop()
  while true do
   local s=sample;local gen=flight.generation
   if s or recovery then
-   local intent=flight:intent(os.clock())
-   local g=not recovery and not flight.bootResume and poseFresh(s) and not E.health.gyroFault and not E.health.blockDrive and intent and intent.goal or nil
-   local descentAuthorized=g and g.arrivalAligned
-   local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not flight.bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==flight.generation and sample and os.clock()-sample.time<C.sensorTimeout and flight:intentView(os.clock()) and (not descentAuthorized or (flight:intentView(os.clock()).goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
+   local intent=flight:intentView(os.clock())
+   local g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),os.clock())
+   local ok,gas=pcall(E.setGas,g,s,function()
+    local now=os.clock();local latest=flight:intentView(now)
+    return Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now)
+   end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
    else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
