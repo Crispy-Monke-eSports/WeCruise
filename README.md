@@ -75,6 +75,10 @@ Uppdatera samtliga fyra datorer enligt installationsavsnittet. Inga ändringar p
 - Bridge körs enbart på den avancerade datorns inbyggda skärm (51x19 teckenceller). Ingen extern monitor behövs eller används. Gränssnittet har WE-logotyp, samma färgpalett och klickbara knappar. Alla menyval, bekräftelser och avbrott sker med vänster musklick. Tangentbordet används enbart för att skriva flygdata, redigera formulärfält och slutföra dem med Enter. Formuläret visas i samma grafiska gränssnitt. Klicka SPARA eller AVBRYT efter inmatning. Avgångsklartecken ges separat (AVGÅ eller AVBRYT). HÅLL är fortfarande omedelbart. DATA visar kompletterande flygtelemetri. Bekräftelseytor spärras vid länkförlust och avgångsorder binds till exakt plan-ID.
 
 
+## Automatisk uppdatering vid start
+
+Se [boot/README.md](boot/README.md) för commitbaserad installation, reservversion, datamigrering och startkommandon. Efter första bekräftade GitHub-starten ligger programmen enbart i versionskataloger och permanent data i `/data/` samt `/audio/` på ljuddatorn. Nedanstående manuella instruktioner beskriver den tidigare rootinstallationen och engångsövergången.
+
 ## Installation
 
 Säkerhetskopiera världen, program och loggar. Säkra skeppet och avsluta gamla Core före filbytet. Kopiera alla programfiler från respektive mapp till respektive dators rot. Varje dator behöver ett direkt anslutet modem; ljuddatorn behöver också en högtalare. Kör `domination_preflight` på Core före flygning och följ [kalibreringsguiden](CALIBRATION.md).

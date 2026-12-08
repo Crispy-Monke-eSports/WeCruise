@@ -1,0 +1,54 @@
+# WeCruise – uppdatering vid start
+
+Säkra skeppet innan installation/omstart. Efter merge, på varje dator:
+
+```sh
+wget https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/main/boot/wecruise_boot.lua /wecruise_boot.lua
+```
+
+Säkerhetskopiera startup.lua och ersätt det gamla WeCruise-startkommandot med rätt rad. Behåll lokal förkonfiguration; starta inte två instanser.
+
+| Dator | Startkommando |
+|---|---|
+| Core #2 | shell.execute("/wecruise_boot.lua", "core", "0") |
+| Bridge #0 | shell.execute("/wecruise_boot.lua", "bridge", "2") |
+| Passenger #1 | shell.execute("/wecruise_boot.lua", "passenger", "2") |
+| Audio | shell.execute("/wecruise_boot.lua", "audio", "2") |
+
+Anpassa ID:n; Audio och Passenger accepterar ett extra perifernamn. Exempel i startup-examples/. Första gången fungerar den befintliga rootinstallationen som övergångsreserv. Den tas bort (endast kända rollprogram) när första GitHub-versionen bekräftas. Bootloadern, startup och lokal data bevaras. En ny tom dator behöver nätåtkomst första gången.
+
+## Livscykel
+
+- GitHub main kontrolleras via API; hämta bara den egna rollens Lua-filer från exakt samma commit-SHA. Samma bekräftade SHA startar direkt. Vid nätfel, timeout (12 s i CraftOS), saknad eller ogiltig fil, diskuppdateringsfel eller fel före exekvering: behåll/starta senast bekräftad fungerande SHA.
+- Alla filer kontrolleras för storlek och Lua-syntax, återläses från disk och installeras i /.wecruise/versions/ROLE/<full SHA>. Tillfällig .partial-SHA är inte en startbar version. Versionskataloger isoleras med cc.require; ingen fallback till andra rollmoduler.
+- Föregående commit och originalet tas inte bort förrän applikationen signalerat lyckad initiering och en verifierad .ready-markör skrivits. Core kräver fungerande motorreglering, hårdvaruhälsa och giltig checkpoint utan återhämtning/fault; Bridge och Passenger kräver lyckad första ritning; Audio kräver initialisering. Detta ersätter inte flygprov.
+- Om en kandidat kraschar eller avslutas efter att den börjat exekvera men före bekräftelse gör bootloadern en automatisk omstart om en fungerande tidigare version finns. Operatörens avbrott (Terminated) startar inte om datorn automatiskt. Kandidatens .trying-markör hindrar ny provstart av samma SHA; tidigare bekräftade version används. En applikation som fortsätter köra men inte blir klar avslutas inte automatiskt (särskilt viktigt för Core). Inga två Core-instanser i samma process. Efter utredning kan .trying tas bort manuellt, eller en ny commit publiceras. Ingen automatisk rollback efter bekräftelse, då föregående version redan kan vara borttagen.
+- set wecruise.autoupdate false stänger av nätkontrollen och startar aktuell bekräftad version. true aktiverar igen. Bootloadern uppdateras manuellt.
+- Vid framtida schemaändringar måste blackbox och nätprotokoll förbli kompatibla mellan på varandra följande commits. Datorerna kan tillfälligt ligga på olika commits; samordna omstarter.
+
+## Permanent data
+
+```text
+/startup.lua
+/wecruise_boot.lua
+/.wecruise/versions/ROLE/<commit-SHA>/
+/data/
+  blackbox.txt
+  blackbox.txt.pending / .tmp / .bak / .invalid (om de finns)
+  domination_logs/
+  domination_preflight.txt
+/audio/                       (ljuddator)
+  music.dfpwm
+  announcements/
+    before_departure.dfpwm
+    departure.dfpwm
+    before_arrival.dfpwm
+    descent.dfpwm
+    arrival.dfpwm
+```
+
+Bootstrap flyttar kända äldre datafiler och hela domination_logs/ till /data/ före start. Även domination_*.log och domination_*.csv omfattas. Alla blackbox-transaktionsfiler följer med; en konflikt mellan källan och målet stoppar start tills den utretts. Andra datakonflikter bevarar båda filerna och varnar. Okända lokala filer lämnas orörda. Flytten av root-DFPWM och äldre utropsmappar sker bara på Audio-datorn. Root-utrop identifieras på de fem kända namnen; övrig root-DFPWM hamnar i /audio/. Utrop från äldre mappar hamnar i /audio/announcements/. Inga ljud skrivs över. Endast versionskataloger och kända root-program rensas. För äldre program översätts kända sökvägar i dess fs-miljö, inte globalt. Kör program genom bootloadern; vid manuell diagnostik spara rapporten i /data/.
+
+## Krav och test
+
+CC:Tweaked med cc.require, JSON och HTTPS till api.github.com + raw.githubusercontent.com. Publikt GitHub-repo, inga tokens. GitHub API har IP-baserad rate limit; reservversionen startar vid begränsning. HTTPS och GitHub är förtroendegräns; storlek, manifest och syntax verifieras men ingen kryptografisk Git-blob- eller signaturverifiering görs. Vid diskfel kan operatörsåtgärd krävas. Inga motor-ID:n eller PID-värden ändras. Ingen faktisk Minecraft-uppstart verifierad ännu.

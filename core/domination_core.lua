@@ -8,6 +8,7 @@ local C=require('domination_config')
 local X=require('domination_blackbox')
 local V=require('domination_vertical');local P=require('domination_performance')
 local brakeState={}
+local bootReady=false
 assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.seaHullOffset>=0 and C.seaClearance>=1 and C.seaBrakeDelay>=0 and C.descentBrake>0 and V.floorY()<=C.cruiseY and V.floorY()<=C.guardY,'Invalid sea-level safety configuration')
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local args={...}
@@ -187,7 +188,12 @@ local function stabilize()
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
    elseif h.gyroFault then
     report('Level','Gyro health unavailable or failed');if mission.dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
-   else report('Level',nil) end
+   else
+    report('Level',nil)
+    if not bootReady and not faultLatched and not checkpointError and not recovery and not bootResume and hardwareReady(os.clock()) then
+     bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
+    end
+   end
    if ran and good and h.blockDrive and mission.dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
   if recovery and mission.dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end

@@ -1,0 +1,155 @@
+-- Run from repository root with texlua tests/boot_update.lua.
+-- Mock CC:Tweaked filesystem, HTTP, require and cooperative scheduling.
+local sourceFile=assert(io.open("boot/wecruise_boot.lua","r"))
+local source=sourceFile:read("*a");sourceFile:close()
+local count=0
+local function check(x,msg)assert(x,msg);count=count+1 end
+local A,B,C=string.rep("a",40),string.rep("b",40),string.rep("c",40)
+local roleFiles={
+ bridge={"domination_bridge","domination_bridge_graphics","domination_bridge_view","domination_bus"},
+ audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement"}
+}
+local function machine(role)
+ local files,dirs={}, {["/"]=true}
+ local m={files=files,dirs=dirs,requests={},launches={},role=role,head=A,mode="ok"}
+ local function norm(p)
+  p="/"..p:gsub("^/+",""):gsub("/+","/")
+  if #p>1 then p=p:gsub("/$","") end
+  return p
+ end
+ local fs={}
+ function fs.combine(a,b)return norm(a.."/"..b):sub(2) end
+ function fs.exists(p)p=norm(p);return files[p]~=nil or dirs[p]~=nil end
+ function fs.isDir(p)return not not dirs[norm(p)] end
+ function fs.makeDir(p)p=norm(p);assert(not files[p]);dirs[p]=true;local par=p:match("^(.*)/[^/]+$");if par and par~="" then fs.makeDir(par) end end
+ function fs.list(p)
+  p=norm(p);assert(dirs[p],"not dir "..p);local prefix=p=="/" and "/" or p.."/"
+  local result={}
+  for k in pairs(files) do local n=k:sub(#prefix+1);if k:sub(1,#prefix)==prefix and n~="" and not n:find("/") then result[#result+1]=n end end
+  for k in pairs(dirs) do local n=k:sub(#prefix+1);if k:sub(1,#prefix)==prefix and n~="" and not n:find("/") then result[#result+1]=n end end
+  table.sort(result);return result
+ end
+ function fs.getSize(p)return #assert(files[norm(p)]) end
+ function fs.delete(p)
+  p=norm(p);for k in pairs(files) do if k==p or k:sub(1,#p+1)==p.."/" then files[k]=nil end end
+  for k in pairs(dirs) do if k==p or k:sub(1,#p+1)==p.."/" then dirs[k]=nil end end
+ end
+ function fs.move(a,b)
+  a,b=norm(a),norm(b);assert(fs.exists(a) and not fs.exists(b),"move collision")
+  if files[a] then files[b]=files[a];files[a]=nil;return end
+  local ff,dd={},{}
+  for k,v in pairs(files) do if k:sub(1,#a+1)==a.."/" then ff[b..k:sub(#a+1)]=v end end
+  for k,v in pairs(dirs) do if k==a or k:sub(1,#a+1)==a.."/" then dd[b..k:sub(#a+1)]=v end end
+  fs.delete(a);for k,v in pairs(ff) do files[k]=v end;for k,v in pairs(dd) do dirs[k]=v end
+ end
+ function fs.open(p,mode)
+  p=norm(p)
+  if mode=="rb" then if not files[p] then return nil end;return {readAll=function()return files[p]end,close=function()end} end
+  if mode=="wb" then
+   if m.mode=="disk" and p:find(".partial-",1,true) then return nil end
+   return {write=function(s)files[p]=s end,close=function()end}
+  end
+  error("unexpected mode "..mode)
+ end
+ m.fs=fs
+ local roleRoot="/.wecruise/versions/"..role
+ m.root=roleRoot
+ local function program(label)
+  return 'onLaunch("'..label..'", ...); if not crash then wecruise_boot_ready(); sleep(1) else error("startup crash") end\n'
+ end
+ for i,n in ipairs(roleFiles[role]) do files["/"..n..".lua"]=i==1 and program("root") or "return {}\n" end
+ files["/blackbox.txt"]="saved flight";files["/domination_preflight.txt"]="report"
+ fs.makeDir("/domination_logs");files["/domination_logs/log.csv"]="history";files["/unrelated.lua"]="user code"
+ if role=="audio" then
+  files["/music.dfpwm"]="music";fs.makeDir("/announcments");files["/announcments/arrival.dfpwm"]="voice"
+ end
+ local function runAny(...)
+  local tasks={...};for i,f in ipairs(tasks) do tasks[i]=coroutine.create(f) end
+  for turn=1,30 do
+   for _,co in ipairs(tasks) do
+    local ok,e=coroutine.resume(co);if not ok then error(e,0) end
+    if coroutine.status(co)=="dead" then return end
+   end
+  end
+  error("test scheduler hung")
+ end
+ function m.boot(mode,head)
+  m.mode=mode or "ok";m.head=head or m.head;m.requests={};m.launches={};m.rebooted=false
+  local contents,list={},{}
+  for i,n in ipairs(roleFiles[role]) do
+   local name=n..".lua";local body=i==1 and program(m.head) or "return {}\n"
+   if m.mode=="syntax" and i==1 then body="!!" end
+   contents[name]=body
+   list[#list+1]={name=name,path=role.."/"..name,type="file",size=#body,sha=A}
+  end
+  if m.mode=="missing" then table.remove(list) end
+  if m.mode=="unsafe" then list[1].path="../startup.lua" end
+  local env=setmetatable({}, {__index=_G})
+  env.fs=fs;env.os={getComputerID=function()return 99 end,reboot=function()m.rebooted=true;error("mock reboot",0)end}
+  env.settings={get=function()return m.mode~="disabled" end}
+  env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
+  env.shell={dir=function()return ""end,setDir=function()end}
+  env.parallel={waitForAny=runAny,waitForAll=function(...)for _,f in ipairs({...}) do f() end end}
+  env.require=function(n)assert(n=="cc.require");return {make=function()return function()return {}end,{}end}end
+  env.loadfile=function(p,mode,e)return load(assert(files[norm(p)]),p,mode,e)end
+  env.crash=m.mode=="crash"
+  env.onLaunch=function(label,...)
+   m.launches[#m.launches+1]={label,...}
+   if label==B and not fs.exists(roleRoot.."/"..B.."/.ready") then check(fs.exists(roleRoot.."/"..A.."/.ready"),"previous remains when new starts") end
+   if role=="audio" then check(fs.exists("/audio/music.dfpwm") and fs.exists("/audio/announcements/arrival.dfpwm"),"audio migrated before launch") end
+  end
+  env.textutils={unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.head}} elseif s=="list" then return list end end}
+  env.http={get=function(opts)
+   m.requests[#m.requests+1]=opts.url
+   if m.mode=="offline" then return nil,"offline" end
+   if m.mode=="timeout" then while true do coroutine.yield()end end
+   local s
+   if opts.url:match("/git/ref/heads/main$") then s="ref"
+   elseif opts.url:find("/contents/",1,true) then assert(opts.url:sub(-40)==m.head);s="list"
+   else
+    assert(opts.url:find("/"..m.head.."/"..role.."/",1,true),"not pinned")
+    if m.mode=="partial" then return nil,"404" end
+    s=assert(contents[opts.url:match("/([^/]+)$")])
+   end
+   local offset=1
+   return {getResponseCode=function()return 200 end,read=function(n)if offset>#s then return nil end;local part=s:sub(offset,offset+n-1);offset=offset+#part;return part end,close=function()end}
+  end}
+  local chunk=assert(load(source,"@boot","t",env))
+  if role=="audio" then return pcall(chunk,role,"2","speaker name") end
+  return pcall(chunk,role,"2")
+ end
+
+ return m
+end
+local m=machine("audio")
+local function boot(mode,head,expected)
+ local ok,err=m.boot(mode,head);check(ok,tostring(err))
+ check(#m.launches==1 and m.launches[1][1]==expected,"selected version "..mode)
+ check(m.launches[1][2]=="2" and m.launches[1][3]=="speaker name","arguments preserved")
+end
+boot("offline",A,"root")
+check(m.files["/data/blackbox.txt"]=="saved flight" and not m.files["/blackbox.txt"],"blackbox migrated")
+check(m.files["/data/domination_logs/log.csv"]=="history" and m.files["/data/domination_preflight.txt"]=="report","diagnostics migrated")
+check(m.files["/domination_audio.lua"]~=nil,"root not removed before confirmation")
+boot("ok",A,A)
+check(m.fs.exists(m.root.."/"..A.."/.ready") and not m.files["/domination_audio.lua"],"first confirmed SHA removes root program")
+check(m.files["/unrelated.lua"]=="user code","unrelated code retained")
+boot("offline",B,A)
+boot("missing",B,A)
+boot("unsafe",B,A)
+boot("partial",B,A)
+boot("syntax",B,A)
+boot("disk",B,A)
+boot("timeout",B,A)
+check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
+boot("ok",B,B)
+check(not m.fs.exists(m.root.."/"..A) and m.fs.exists(m.root.."/"..B.."/.ready"),"A removed only after B confirmed")
+boot("offline",C,B)
+local ok=m.boot("crash",C);check(not ok and m.rebooted,"candidate crash requests a reboot into previous version")
+check(m.fs.exists(m.root.."/"..B.."/.ready") and m.fs.exists(m.root.."/"..C.."/.trying"),"crash preserves previous")
+boot("ok",C,B)
+boot("ok",C,B)
+check(m.fs.exists(m.root.."/"..C.."/.trying"),"fallback preserves rejection latch")
+check(m.files["/audio/music.dfpwm"]=="music" and m.files["/audio/announcements/arrival.dfpwm"]=="voice","audio retained across versions")
+check(m.files["/data/blackbox.txt"]=="saved flight","checkpoint retained across versions")
+print("PASS: "..count.." boot updater assertions")

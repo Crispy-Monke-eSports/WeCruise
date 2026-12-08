@@ -5,12 +5,20 @@ local A=require('domination_audio_events')
 local P=require('domination_audio_player')
 local args={...};local core=tonumber(args[1])
 assert(core and core>=0 and core==math.floor(core),'Usage: domination_audio CORE_ID [speaker_name]')
-local music='/music.dfpwm'
-local dir='/announcments/' -- directory spelling deliberately matches the installation
+local music='/audio/music.dfpwm'
+local dir='/audio/announcements/'
 local names={'before_departure','departure','before_arrival','descent','arrival'}
 local function exists(p)return fs.exists(p) and not fs.isDir(p) and fs.getSize(p)>0 end
+if not exists(music) then music='/music.dfpwm' end
+local function announcement(name)
+ local path=dir..name..'.dfpwm';if exists(path) then return path end
+ for _,legacy in ipairs({'/announcments/','/announcements/','/anouncment/'}) do
+  local p=legacy..name..'.dfpwm';if exists(p) then return p end
+ end
+ return path
+end
 assert(exists(music),'Missing or empty: '..music)
-for _,name in ipairs(names) do if not exists(dir..name..'.dfpwm') then print('WARNING: missing '..dir..name..'.dfpwm') end end
+for _,name in ipairs(names) do if not exists(announcement(name)) then print('WARNING: missing '..announcement(name)) end end
 local function getSpeaker() if args[2] then return peripheral.wrap(args[2]) end;return peripheral.find('speaker') end
 assert(getSpeaker(),'No speaker attached')
 B.open()
@@ -39,10 +47,10 @@ local function playback()
   elseif A.current(state,job) then
    local speaker=getSpeaker()
    if not speaker then print('No speaker; skipped '..job.name)
-   elseif not exists(dir..job.name..'.dfpwm') then print('Missing audio; skipped '..job.name)
+   elseif not exists(announcement(job.name)) then print('Missing audio; skipped '..job.name)
    else
     print('Playing '..job.name)
-    local ok,completed=pcall(P.play,speaker,music,dir..job.name..'.dfpwm',function()return not A.current(state,job) end)
+    local ok,completed=pcall(P.play,speaker,music,announcement(job.name),function()return not A.current(state,job) end)
     if not ok or not completed then
      if speaker.stop then pcall(speaker.stop) end
      if not ok then if completed=='Terminated' then error(completed,0) end;print('Audio error: '..tostring(completed)) end
@@ -51,4 +59,5 @@ local function playback()
   end
  end
 end
+if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
 parallel.waitForAny(receive,playback)

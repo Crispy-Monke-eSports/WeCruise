@@ -639,11 +639,12 @@ local function touch()
  end
 end
 local function ui()
- local lastFull=-math.huge
+ local lastFull=-math.huge;local bootReady=false
  while true do
   local now=os.clock();local w,h=mon.getSize()
   if dirty or now-lastFull>=0.5-1e-6 or w~=W or h~=H then
    dirty=false;draw();lastFull=now
+   if not bootReady then bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end end
   elseif brandView then
    -- Update just the heading, at 10 fps; journey metrics retain 2 Hz.
    drawBrand(now)
