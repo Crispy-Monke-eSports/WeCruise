@@ -314,8 +314,12 @@ function M.step(m,s,gas,diag,now)
  if C.fixedRadarLayout and m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
  -- Only commit completion after the final actuator safety guard has accepted
  -- the goal; otherwise the blackbox could record arrived without its event.
- if m.phase=='ARRIVED' and C.fixedRadarLayout and g and g.radarHold and not m.arrivedAt and not m.savedArrived then
-  m.phase='DESCEND';m.dwell=nil;m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
+ -- A lateral hold is not itself a failed stationary landing: a dockside
+ -- obstacle may prohibit motion without invalidating the vertical clearance.
+ -- Require a valid descent/arrival goal, not permission for translation.
+ if m.phase=='ARRIVED' and C.fixedRadarLayout and (not g or g.radarDescentBlocked or g.seaRecovery) then
+  m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
+  m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
  end
  if m.phase=='ARRIVED' then m.arrivedAt=m.arrivedAt or s.time end
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour blocked - captain action required'

@@ -379,7 +379,7 @@ local function display()
   print(B.ship..' | CORE v1.6.1')
   print('Captain #'..captain..' | '..(link or 'No modem'))
   print((st and st.phase or mission.phase)..' | '..(st and (st.faultReason or st.message) or mission.message))
-  if mission.returning then print('Returning to saved arrival - audio silent') end
+  if mission.returning then print(C.fixedRadarLayout and 'Revalidating parked arrival - audio silent' or 'Returning to saved arrival - audio silent') end
   if recovery then print(string.format('Sensor: %.1fs / stable %.1fs',os.clock()-recovery.started,recovery.stableSince and os.clock()-recovery.stableSince or 0)) end
   if st then
    if link then
