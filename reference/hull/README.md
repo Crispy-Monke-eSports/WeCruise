@@ -10,4 +10,16 @@ Coordinates are local block coordinates with down_0 as origin, bow +Z. This sour
 
 ## Runtime use
 
-The arrival assessment projects fresh terrain hits into the intended final level hull and present pose. Exact occupied columns supply static collision evidence. A one-block neighborhood and separate provisional cylindrical rotor sweep constrain minimum safe altitude; tilt displacement and unmapped-column fallback remain conservative. The global box remains the travel/rotation and sea-floor envelope. A provisional rotor or uncertainty bound can raise the approved altitude but cannot by itself prove a collision requiring a captain decision. Six downward rays do not certify every intervening terrain point. Original geometry can differ from today's ship, and rotor dimensions remain unverified. Recorder hardware metadata identifies the profile source, and arrival rows log local terrain calculations. Core and Bridge expose local clearance separately from center and box clearance.
+The arrival assessment projects fresh terrain hits into the intended final level hull and present pose. Exact occupied columns supply static collision evidence. A one-block neighborhood and separate provisional cylindrical rotor sweep constrain minimum safe altitude; tilt displacement and unmapped-column fallback remain conservative. The global box remains the travel/rotation and sea-floor envelope. A provisional rotor or uncertainty bound can raise the approved altitude but cannot by itself prove a collision requiring a captain decision. Six downward rays do not certify every intervening terrain point. The operator confirmed on 2026-12-08 that the underside and the propellers are unchanged; only the drive arrangement changed to WeCruise-controlled speed controllers. Other areas of the original schematic need not match today's build. The runtime still uses the previous conservative rotor bounds; the measured source geometry below is not yet a replacement for them. Recorder hardware metadata identifies the profile source, and arrival rows log local terrain calculations. Core and Bridge expose local clearance separately from center and box clearance.
+
+## Propeller geometry — original schematic, confirmed unchanged by operator
+
+[rotors.json](rotors.json) records each of the 12 bearings and the measured original rotor block envelope. The outward-adjacent oak-log hub and the face-connected logs/sails in its plane were extracted from the original NBT. All 504 sail blocks are assigned exactly once, with no overlapping sail components. The radius is computed from the outermost full-block corner, not merely the distance to the block center.
+
+| Rotor type | Count | Sails per rotor | Measured bounding sweep radius (blocks) | Existing conservative runtime radius |
+|---|---:|---:|---:|---:|
+| Lift (Y axis) | 8 | 52 | 8.63134 | 16 |
+| Main (Z axis) | 2 | 36 | 6.51920 | 12 |
+| Side (X axis) | 2 | 8 | 6.96419 | 8 |
+
+Each extracted rotor occupies a one-block axial slab one block out from its bearing center (signed interval -1.5 to -0.5 or +0.5 to +1.5). These are full-block geometric sweep bounds, not a live collision-shape measurement. The original column profile also includes stationary rotor positions. Before substituting these dimensions for the existing runtime estimates, distinguish the nonrotating hull from the moving rotor voxels so a blade's original orientation cannot become false static collision evidence. Existing flight controls, safety margins, and rotor limits are unchanged by this reference update.
