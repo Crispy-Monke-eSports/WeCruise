@@ -1,18 +1,14 @@
 -- Geometry-specific zone map from the 42-burner survey. MID_A forward, MID_B aft.
 -- Both middle chambers have independent targets when gasIndependentZones is enabled.
 local A=require('domination_math');local C=require('domination_config');local V=require('domination_vertical')
-local Z={order={'FORE','MID_A','MID_B','AFT'},zones={},lookup={}}
+local Z={order=C.burnerZoneOrder,zones={},lookup={}}
 local function group(key,cap,suffixes)
  local g={capacity=cap,names={}};Z.zones[key]=g
  for _,suffix in ipairs(suffixes) do local n='ship_hot_air_burner_'..suffix;g.names[#g.names+1]=n;Z.lookup[n]=key end
 end
-group('FORE',5147,{'6','7','fore_0','fore_1','fore_port_0','fore_port_1','fore_starboard_0','fore_starboard_1','port_6','port_7','starboard_6','starboard_7'})
-group('AFT',5147,{'aft_0','aft_1','aft_2','aft_3','aft_port_0','aft_port_1','aft_port_2','aft_port_3','aft_starboard_0','aft_starboard_1','aft_starboard_2','aft_starboard_3'})
-for j=0,1 do
- local suffixes={};for i=j*3,j*3+2 do for _,prefix in ipairs({'','port_','starboard_'}) do suffixes[#suffixes+1]=prefix..i end end
- group(j==0 and 'MID_B' or 'MID_A',1603,suffixes)
-end
-Z.capacity=13500
+for _,key in ipairs(Z.order) do local spec=assert(C.burnerZones[key],'Missing burner zone '..key);group(key,spec.capacity,spec.suffixes) end
+Z.capacity=C.burnerCapacity
+
 -- Legacy equal fractional fill baseline; transfer volume from one end to the other.
 -- At high fill the available trim shrinks naturally; attitude always owns the fast mixer.
 function Z.allocate(total,trim,reserve)

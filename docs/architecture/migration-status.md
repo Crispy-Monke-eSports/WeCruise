@@ -26,3 +26,7 @@ Shared source now lives at src/shared/domination_bus.lua; generated flat role mo
 ## Stage 4 early safety dependency (partial)
 
 Full Core restart now restores the route and recorder segment without restoring movement permission. After stable pose, current-generation radar and healthy actuators, Bridge exposes an explicit RESUME confirmation bound to saved flightId and Core session. Temporary sensor recovery in the same session retains the existing policy. HOLD always revokes authority in RAM even when checkpoint persistence is unavailable; the fault remains latched and the ACK explicitly warns when persistence failed. This policy deliberately applies to restored arrivals as well, so they cannot autonomously return to a displaced position. Existing safety and flight phases remain otherwise intact; Flight Manager, Safety Supervisor and actuator gateway extraction are pending.
+
+## Stage 3 configuration extraction (partial)
+
+Canonical hardware, geometry, calibration, tuning, limits and operations files now exist under config/. The effective flat config is generated to preserve the installed bootloader contract. Radar mount and hull layout and all 42 burner mappings now come from the canonical config; recorder policy is explicit. CI verifies the generated output and checks every baseline configuration value against 062fb1d. HAL/actuator gateway, owned state objects and complete safety generations remain pending.

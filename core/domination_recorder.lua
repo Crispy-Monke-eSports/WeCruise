@@ -1,13 +1,13 @@
 -- WeCruise 2.0 migration, stage 1: non-authoritative recorder.
 -- Producers never access the filesystem. Only run() may write files.
-local R={}
+local R={};local C=require('domination_config')
 local root='/data/flight_recorder'
 local latest=root..'/latest'
 local staging=root..'/staging'
 local previous=root..'/previous'
-local reserve=262144
-local maxNormal,maxCritical=512,64
-local batchSize=256
+local reserve=C.recorderStorageReserve
+local maxNormal,maxCritical=C.recorderNormalQueue,C.recorderCriticalQueue
+local batchSize=C.recorderBatchSize
 local session
 local active,lastStatus
 local streams={'pose','control','motors','motor_health','balloons','burners','radar','physics','navigation','arrival','safety','timing','events','bearings'}
@@ -75,7 +75,7 @@ end
 function R.begin(...) local ok,err=pcall(begin,...);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
 function R.finish(reason)
  local a=active;if not a or a.closed or a.finishAt then return end
- a.finishAt=os.clock()+10;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
+ a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
 end
 function R.cancelFinish()
  if active and not active.closed and not active.finishing and active.finishReason=='ARRIVED' then active.finishAt=nil;active.finishReason=nil;R.event('flight.arrival_reopened',{}) end
@@ -155,7 +155,7 @@ local function setup(a)
  else
   -- Never destroy an unrelated latest recording simply because a checkpoint
   -- cannot be matched. A genuine new clearance is the only replacement trigger.
-  assert(not a.resume or not m,'Restored flight does not match latest recording')
+  assert(not a.resume or not fs.exists(latest),'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
   fs.makeDir(staging)
   a.segments={{sessionId=session,startedUtc=utc(),resumed=a.resume or false}}
@@ -236,5 +236,5 @@ local function tick()
  end
 end
 function R.tick() local ok,err=pcall(tick);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
-function R.run() while true do R.tick();sleep(1) end end
+function R.run() while true do R.tick();sleep(C.recorderFlushInterval) end end
 return R

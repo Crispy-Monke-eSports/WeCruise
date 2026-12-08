@@ -1,19 +1,13 @@
 -- Fixed LZ01 layout from updated 2026-12-08 sublevels(1).zip (names AND block facing).
 -- Coordinates are block offsets from down_0 (20481039,101,20485128), bow +Z.
 local A=require('domination_math');local C=require('domination_config');local R={};local P=require('domination_performance')
-R.origin={20481039,101,20485128}
-R.hullBounds={{-28,0,-49},{29,41,53}} -- permanent static box, block faces
-R.layout={
- down_0={0,0,0},down_1={16,11,30},down_2={0,3,41},down_3={-16,11,30},
- down_4={-16,11,-30},down_5={16,11,-30},aft_0={0,7,-33}, -- same block formerly facing down
- fore_0={0,7,45},fore_1={-10,13,33},fore_2={10,13,33},fore_3={0,30,45},
- port_0={10,8,0},port_1={28,13,39},port_2={28,13,-39},
- starboard_0={-28,13,-39},starboard_1={-28,13,39},starboard_2={-10,8,0},
- up_0={0,40,-11},up_1={0,40,11}}
-R.bearings={aft_port_0={3,13,-36},aft_port_1={10,13,-32},aft_port_2={25,12,-30},aft_port_3={25,14,-30},aft_starboard_0={-25,12,-30},aft_starboard_1={-25,14,-30},aft_starboard_2={-10,13,-32},aft_starboard_3={-3,13,-36},fore_port_0={25,12,30},fore_port_1={25,14,30},fore_starboard_0={-25,12,30},fore_starboard_1={-25,14,30}}
+R.origin=C.radarOrigin
+R.hullBounds=C.hullBounds
+R.layout=C.radarLayout
+R.bearings=C.bearingLayout
 -- Mounted blade entities are not in the supplied block NBT. These deliberately broad
 -- configurable rotor cylinders are provisional, not measured blade dimensions.
-R.bounds={{-28,0,-49},{29,41,53}}
+R.bounds={{table.unpack(R.hullBounds[1])},{table.unpack(R.hullBounds[2])}}
 for name,p in pairs(R.bearings) do
  local side=name=='aft_port_0' or name=='aft_starboard_3'
  local main=name=='aft_port_1' or name=='aft_starboard_2'
