@@ -96,7 +96,7 @@ local function receive()
  end end
 end
 local function ui()
- draw();local timer=os.startTimer(.5)
+ draw();if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end;local timer=os.startTimer(.5)
  while running do
   local ev,a,b,c=os.pullEvent();local action
   if ev=='timer' and a==timer then draw();timer=os.startTimer(.5)
