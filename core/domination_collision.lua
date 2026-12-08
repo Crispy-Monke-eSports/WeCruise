@@ -52,7 +52,16 @@ function K.protect(s,g)
  local limit=10+brake(speed,P.brake(s),C.brakeDelay)
  local hullLow=G.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
- if f then local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.referenceSpeed*math.sqrt(P.factor(s)),math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)) end
+ if f then
+  local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10
+  local radarLimit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)
+  -- Full cruise seeks the available motor RPM, not a nominal reference
+  -- airspeed. The observed corridor and measured braking model still bound
+  -- speed even on a NO RETURN scan. Keep explicit maneuver caps intact.
+  local fullCruise=g.travel and g.fullCruise and not g.avoidance and not g.brakeOnly and not g.recovery and not g.seaRecovery
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,radarLimit,fullCruise and math.huge or C.referenceSpeed*math.sqrt(P.factor(s)))
+  safe.radarSpeedLimit=radarLimit
+ end
  local turnMargin=radius+5
  local turnAngle=math.abs(A.angle(heading,s.heading))
  if g.localManeuver and not g.travel and not g.avoidance and speed<=C.localManeuverSpeed and turnAngle<=C.localManeuverHeading and yaw<=C.alignRate+1 then
