@@ -118,6 +118,8 @@ local sections={
  arrivalTargetLowerRate=.35,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
  -- Cruise drag compensation stays below the live stopping envelope.
  cruiseSpeedMargin=.3,cruiseSpeedIntegral=8,cruiseSpeedBiasMax=220,cruiseBiasRelease=80,
+ arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
+ emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,
  radarRepeatVertical=.10,radarRepeatHorizontal=.20, -- detect reused terrain ranges during near-vertical movement
  arrivalVerifiedDwell=5, -- continuous central and hull evidence, not a transient reading
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.

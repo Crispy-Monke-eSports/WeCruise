@@ -64,7 +64,7 @@ function M.start(m,d,s)
  local dx,dz=dest.x-s.x,dest.z-s.z
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
- m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil
+ m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -77,7 +77,7 @@ end
 function M.hold(m,s,reason)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
- m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil
+ m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
  m.effectiveCruiseY=nil;m.localManeuver=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
  m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.recordingStarted=nil;m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
@@ -157,9 +157,7 @@ local function navigate(m,s,gas)
  -- Major displacement may initiate a guarded return in M.step, using
  -- the original clearance and flight identity; no new departure approval.
  if parked then
-  local h=math.rad(s.heading)
-  local behind=(d.x-s.x)*math.sin(h)+(d.z-s.z)*math.cos(h)<-.35
-  if not ground or not R.clearances(s).ready or dist>1 or behind or math.abs(A.angle(m.arrivalHeading,s.heading))>C.arrivalPrecisionHeading then
+  if not ground or not R.clearances(s).ready or dist>1 or math.abs(A.angle(m.arrivalHeading,s.heading))>C.arrivalPrecisionHeading then
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
    m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil
    m.arrivalBlocker='PARKED_HOLD';m.message='Arrival disturbed - holding parked ship safely'
@@ -298,9 +296,10 @@ local function navigate(m,s,gas)
  -- Small final corrections can be made near the ground; substantial movement
  -- or a target behind the ship needs a vertical-only climb and reapproach.
  if C.fixedRadarLayout and not parked then
-  local gaps=R.clearances(s);local h=math.rad(s.heading)
-  local behind=(d.x-s.x)*math.sin(h)+(d.z-s.z)*math.cos(h)<-.35
-  local reposition=dist>1 or behind
+  local gaps=R.clearances(s)
+  -- Sub-block error behind the bow is a precision correction, not a
+  -- reason to climb and turn the entire ship through 180 degrees.
+  local reposition=dist>C.arrivalPrecisionDistance
   local large=reposition or headingError>C.arrivalPrecisionHeading
   if m.arrivalRecoveryY or (ground and gaps.ready and gaps.down and gaps.down<C.takeoffClearance and large) then
    if not m.arrivalRecoveryY then m.arrivalRecoveryY=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance+1)) end
@@ -350,6 +349,20 @@ local function navigate(m,s,gas)
   centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  if C.fixedRadarLayout then g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading end
+ -- Pause the sink at a fixed height while correcting the sub-block error.
+ -- Hysteresis prevents a correction/descent cycle at the dwell boundary.
+ if C.fixedRadarLayout and not parked and g.arrivalPrecision and headingOK and poseOK and m.arrivalAssessment and m.arrivalAssessment.assessmentStatus=='SAFE' then
+  if dist>C.arrivalCorrectionEnter and (m.arrivalAligned or m.phase=='DESCEND' or m.phase=='ALIGN') then
+   m.arrivalCorrectionY=m.arrivalCorrectionY or math.max(target,s.y+math.max(0,-s.vyWorld)*2)
+  end
+  if m.arrivalCorrectionY and dist<=C.arrivalCorrectionExit and s.speed<=C.arrivalCorrectionSettleSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical then m.arrivalCorrectionY=nil end
+  if m.arrivalCorrectionY then
+   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil
+   g.y=math.max(floor,target,m.arrivalCorrectionY);g.climbLimit=.35;g.descentLimit=0;g.vlimit=.35
+   g.alignmentHold=true;g.arrivalCorrection=true;g.arrivalAligned=false
+   m.arrivalBlocker='POSITION_CORRECTION';m.message='Precision correction at arrival height';return g
+  end
+ else m.arrivalCorrectionY=nil end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance;if C.fixedRadarLayout then g.arrivalRequestedY=target end
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g

@@ -70,6 +70,24 @@ check(goal.arrivalPrecision and not goal.radarHold and goal.descentLimit==0,'ALI
 s.x=.2;s.z=.25
 for i=1,8 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
 check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches ARRIVED at one-block clearance')
+-- Actual flight drifted just beyond .35 blocks behind the final heading.
+-- A safe local reverse correction must not cause another climb and turn.
+local approach=M.new();check(M.start(approach,{x=0,z=0,clearance=1,heading=0},s),'short arrival fixture')
+approach.phase='DESCEND';approach.arrivalAligned=true;s.x=0;s.z=.36;updateRadar(99.95,1)
+local correction=M.step(approach,s,{ready=true},{collective=48,saturated=false})
+check(approach.phase=='ALIGN' and correction.arrivalCorrection and not correction.arrivalRecovery and not approach.arrivalReposition and near(correction.y,s.y),'sub-block behind error keeps local altitude')
+safe=V.protect(s,correction)
+check(safe.reverseAuthorized and safe.precisionDriveLimit==12 and not safe.radarHold and safe.descentLimit==0,'rear-clear precision reverse authorized')
+local fine=F.new();local command
+for j=1,100 do command=F.step(fine,s,correction) end
+check((command.M1+command.M2)*C.forwardSign<0,'bounded reverse actually corrects behind error')
+missing.ship_radar_aft_0=true;s.radar=R.sample(s)
+safe=V.protect(s,correction);check(safe.radarHold and not safe.reverseAuthorized,'missing aft reading blocks correction')
+missing.ship_radar_aft_0=nil;s.x=0;s.z=.1
+for j=1,12 do updateRadar(99.95,1);correction=M.step(approach,s,{ready=true},{collective=48,saturated=false}) end
+check(approach.phase=='ARRIVED' and not approach.arrivalCorrectionY,'precision correction completes original arrival')
+-- Restore the preceding parked fixture.
+s.x=.2;s.z=.25;updateRadar(99.95,1)
 -- Unknown terrain blocks a major parked correction; small deviations
 -- remain parked and never become a new departure.
 s.x=2;s.z=0;mission.phase='ALIGN';mission.arrivalAligned=false;missing.ship_radar_down_3=true;updateRadar(99.95,1)
@@ -241,7 +259,7 @@ local cruise={x=0,z=4000,y=185,heading=0,travel=true,fullCruise=true,cruiseAltit
 local ff=F.new();ff.limit=256;ff.stable=100
 local initial,after,out
 local checked=V.protect(s,cruise)
-check(checked.speedLimit==checked.radarSpeedLimit,'normal cruise uses actual radar braking envelope')
+check(checked.speedLimit==checked.radarSpeedLimit and checked.forwardStoppingMargin==10,'clear cruise uses actual radar braking envelope without detour padding')
 s.speed=1;s.vzWorld=1
 updateRadar(185,110)
 for j=1,150 do out,after=F.step(ff,s,cruise) end
@@ -266,8 +284,19 @@ check(after.cruiseBias==0 and not after.cruiseBiasActive and after.appliedMain*C
 cruise.z=4000
 s.speed=1;s.vzWorld=1;updateRadar(185,110)
 contacts.fore_1={kind='terrain',distance=20};s.radar=R.sample(s)
+ff.main=C.mainMax*C.forwardSign;ff.appliedMain=ff.main
+out,after=F.step(ff,s,cruise)
+check(after.radarHold and after.cruisePowerFraction==0 and after.emergencyBrake and after.emergencyBrakeFraction==1,'new obstacle interrupts maximum thrust')
+check(after.appliedMain*C.forwardSign<=-250 and out.M1*C.forwardSign<0 and out.M2*C.forwardSign<0,'hazard applies near full counter-thrust immediately')
+s.vzWorld=.3;s.speed=.3
 _,after=F.step(ff,s,cruise)
-check(after.radarHold and after.cruisePowerFraction==0 and after.appliedMain*C.forwardSign<=0,'new obstacle interrupts maximum thrust')
+check(after.emergencyBrakeFraction>0 and after.emergencyBrakeFraction<1,'counter-thrust tapers near stop')
+s.vzWorld=.1;s.speed=.1
+_,after=F.step(ff,s,cruise)
+check(after.emergencyBrakeFraction==0 and after.appliedMain==0,'brake does not initiate backwards travel')
+s.vzWorld=1;s.speed=1
+_,after=F.step(ff,s,cruise,{blockDrive=true})
+check(after.appliedMain==0,'motor failure blocks counter-thrust')
 contacts.fore_1=nil
 updateRadar(185,110)
 _,after=F.step(ff,s,cruise,{blockDrive=true})

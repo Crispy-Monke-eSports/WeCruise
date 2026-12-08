@@ -53,7 +53,15 @@ function K.protect(s,g)
  local hullLow=G.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then
-  local a=P.brake(s);local margin=C.avoidEnabled and g.travel and radius+25 or 10
+  local a=P.brake(s)
+  -- Detour preparation room is relevant to observed terrain, not the
+  -- finite range of a clear scan. Keep the original stopping margin.
+  local allForeClear=r and r.readings~=nil
+  if allForeClear then for n in pairs(G.layout) do if G.group(n)=='fore' then
+   local row=r.readings[n];if not row or row.kind~='NO RETURN' then allForeClear=false;break end
+  end end end
+  local margin=C.avoidEnabled and g.travel and not allForeClear and radius+25 or 10
+  safe.forwardStoppingMargin=margin
   local radarLimit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)
   -- Full cruise seeks the available motor RPM, not a nominal reference
   -- airspeed. The observed corridor and measured braking model still bound
@@ -85,6 +93,12 @@ function K.protect(s,g)
  if precision then
   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.arrivalPrecisionSpeed)
   safe.precisionDriveLimit=C.arrivalPrecisionRPM
+  -- Permit a sub-block reverse correction only toward the actual arrival
+  -- target, with full directional readiness and additional rear clearance.
+  local along=(g.arrivalX-s.x)*math.sin(h)+(g.arrivalZ-s.z)*math.cos(h)
+  local dist=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
+  local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
+  if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
  end
  local moving=(g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
@@ -95,7 +109,7 @@ function K.protect(s,g)
  if moving then
   -- A failed precision gate must not cap emergency braking authority.
   safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false
-  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
+  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
    if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
