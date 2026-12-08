@@ -152,4 +152,6 @@ boot("ok",C,B)
 check(m.fs.exists(m.root.."/"..C.."/.trying"),"fallback preserves rejection latch")
 check(m.files["/audio/music.dfpwm"]=="music" and m.files["/audio/announcements/arrival.dfpwm"]=="voice","audio retained across versions")
 check(m.files["/data/blackbox.txt"]=="saved flight","checkpoint retained across versions")
+-- Existing lifecycle harness has no Rednet; the runtime coordination
+-- protocol is exercised in tests/boot_sync.lua.
 print("PASS: "..count.." boot updater assertions")

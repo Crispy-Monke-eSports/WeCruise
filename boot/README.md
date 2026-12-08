@@ -23,8 +23,18 @@ Anpassa ID:n; Audio och Passenger accepterar ett extra perifernamn. Exempel i st
 - Alla filer kontrolleras för storlek och Lua-syntax, återläses från disk och installeras i /.wecruise/versions/ROLE/<full SHA>. Tillfällig .partial-SHA är inte en startbar version. Versionskataloger isoleras med cc.require; ingen fallback till andra rollmoduler.
 - Föregående commit och originalet tas inte bort förrän applikationen signalerat lyckad initiering och en verifierad .ready-markör skrivits. Core kräver fungerande motorreglering, hårdvaruhälsa och giltig checkpoint utan återhämtning/fault; Bridge och Passenger kräver lyckad första ritning; Audio kräver initialisering. Detta ersätter inte flygprov.
 - Om en kandidat kraschar eller avslutas efter att den börjat exekvera men före bekräftelse gör bootloadern en automatisk omstart om en fungerande tidigare version finns. Operatörens avbrott (Terminated) startar inte om datorn automatiskt. Kandidatens .trying-markör hindrar ny provstart av samma SHA; tidigare bekräftade version används. En applikation som fortsätter köra men inte blir klar avslutas inte automatiskt (särskilt viktigt för Core). Inga två Core-instanser i samma process. Efter utredning kan .trying tas bort manuellt, eller en ny commit publiceras. Ingen automatisk rollback efter bekräftelse, då föregående version redan kan vara borttagen.
-- set wecruise.autoupdate false stänger av nätkontrollen och startar aktuell bekräftad version. true aktiverar igen. Bootloadern uppdateras manuellt.
-- Vid framtida schemaändringar måste blackbox och nätprotokoll förbli kompatibla mellan på varandra följande commits. Datorerna kan tillfälligt ligga på olika commits; samordna omstarter.
+- set wecruise.autoupdate false stänger av både nätkontroll vid start och synkroniserad klientuppdatering. true aktiverar igen. Bootloadern uppdateras manuellt (se nedan).
+- Vid framtida schemaändringar måste blackbox och nätprotokoll förbli kompatibla mellan på varandra följande commits. Datorerna kan tillfälligt ligga på olika commits under synkronisering.
+
+## Synkronisering från Core
+
+När Core har bekräftat sin egen programversion annonserar bootloadern den fullständiga commit-hashen var femte sekund på ett separat Rednet-protokoll. Bridge, Passenger och Audio accepterar bara begäran från konfigurerat Core-ID. Klienten hämtar och validerar sin roll från exakt samma commit medan den befintliga versionen fortsätter köras. Först efter lyckad hämtning sparas en engångsbegäran och klienten startar om till den validerade versionen utan att fråga main igen. Vid fel fortsätter den befintliga versionen; nytt försök tidigast efter 60 sekunder. En kandidat som misslyckats med start provas inte automatiskt igen. Core startas aldrig om av en annan dator.
+
+Normal manuell uppstart kontrollerar fortfarande main; en klient kan därför tillfälligt ligga före Core och därefter synkroniseras tillbaka till Cores bekräftade commit. Uppdateringsprotokollet är inte kryptografiskt autentiserat; det förlitar sig på konfigurerade Rednet-ID:n i skeppets nätverk.
+
+Alla steg visas i terminalen: vald commit, manifest, filhämtning, syntaxkontroll, datamigrering, aktivering, rensning och fel/återgång. Core visar dessutom ändrade synkroniseringsstatusar från klienterna. Inga loggfiler skapas. Under körning kan programmets normala terminalritning snabbt ersätta en statusrad.
+
+**Engångsuppdatering av bootloadern:** redan installerade datorer måste få den nya /wecruise_boot.lua manuellt. Hämta till en temporär fil, kontrollera syntax och ersätt den gamla bootloadern först därefter. Därefter räcker det att starta om Core för att begära synkronisering. Säkra skeppet innan uppdatering; klienterna kan vara kortvarigt otillgängliga och ett pågående ljudutrop kan avbrytas.
 
 ## Permanent data
 

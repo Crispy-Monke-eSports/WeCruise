@@ -13,6 +13,9 @@ assert(peer and peer>=0 and peer==math.floor(peer) and peer~=os.getComputerID(),
 assert(#args<=((role=="audio" or role=="passenger") and 2 or 1),"Too many arguments")
 local root="/.wecruise/versions/"..role
 local entry=required[1]..".lua"
+local syncProtocol="wecruise.lz01.update.1"
+local function log(message) print("[BOOT "..role.."] "..tostring(message)) end
+local function autoEnabled() return not settings or settings.get("wecruise.autoupdate",true)~=false end
 local function join(a,b)return a.."/"..b end
 local function hash(s)return type(s)=="string" and #s==40 and s:match("^[0-9a-f]+$")~=nil end
 local function close(h)if h then pcall(h.close) end end
@@ -81,14 +84,25 @@ local function json(url)
  local t=textutils.unserializeJSON(get(url,262144));assert(type(t)=="table","Invalid GitHub JSON");return t
 end
 local previous,gen=confirmed()
-local function prepare()
+local requestPath=join(root,".requested")
+local function rejected(commit)
+ local dest=join(root,commit)
+ return fs.exists(join(dest,".trying")) and not fs.exists(join(dest,".ready"))
+end
+local function prepare(commit,active)
  assert(http and type(http.get)=="function","HTTP disabled")
- local ref=json(API.."/git/ref/heads/main");local commit=ref.object and ref.object.sha
- assert(ref.object and ref.object.type=="commit" and hash(commit),"Invalid main reference")
- if commit==previous then return commit end
+ if not commit then
+  log("Checking GitHub main...")
+  local ref=json(API.."/git/ref/heads/main");commit=ref.object and ref.object.sha
+  assert(ref.object and ref.object.type=="commit" and hash(commit),"Invalid main reference")
+ end
+ assert(hash(commit),"Invalid requested commit")
+ log("Target commit: "..commit)
+ if commit==active then log("Already current; no download");return commit end
  local dest=join(root,commit);local stage=join(root,".partial-"..commit)
  assert(not fs.exists(join(dest,".trying")) or fs.exists(join(dest,".ready")),
   "Candidate did not confirm startup; retaining previous version")
+ log("Fetching file manifest for "..role)
  local list=json(API.."/contents/"..role.."?ref="..commit)
  local names,total,files={},0,{}
  assert(#list>0 and #list<=48,"Invalid role listing")
@@ -105,14 +119,17 @@ local function prepare()
  local signature,bodies={},{}
  for _,f in ipairs(files) do signature[#signature+1]=f.name.." "..f.sha.." "..f.size end
  table.sort(signature);signature=table.concat(signature,"\n").."\n"
+ log("Manifest: "..#files.." Lua files / "..total.." bytes")
+ if manifest(dest,signature) then log("Verified existing staged version");return commit end
  for start=1,#files,4 do
   local jobs={}
   for i=start,math.min(start+3,#files) do
    local f=files[i]
    jobs[#jobs+1]=function()
+    log("GET "..f.name.." ("..f.size.." B)")
     local s=get(RAW..commit.."/"..role.."/"..f.name,f.size)
     assert(#s==f.size,"Incomplete file "..f.name)
-    local chunk,e=load(s,"@"..f.name,"t",{});assert(chunk,"Invalid Lua "..tostring(e));bodies[f.name]=s
+    local chunk,e=load(s,"@"..f.name,"t",{});assert(chunk,"Invalid Lua "..tostring(e));bodies[f.name]=s;log("OK "..f.name)
    end
   end
   parallel.waitForAll(table.unpack(jobs))
@@ -120,14 +137,16 @@ local function prepare()
  fs.makeDir(root)
  if fs.exists(stage) then assert(fs.isDir(stage),"Partial path is not a directory");fs.delete(stage) end
  fs.makeDir(stage)
+ log("Writing and verifying staging directory")
  for n,s in pairs(bodies) do write(join(stage,n),s) end
  write(join(stage,".manifest"),signature);assert(manifest(stage,signature),"Invalid staged installation")
  if fs.exists(dest) then
-  assert(commit~=previous and fs.isDir(dest),"Cannot overwrite active installation")
+  assert(commit~=active and fs.isDir(dest),"Cannot overwrite active installation")
   local bad=join(root,".invalid-"..commit);assert(not fs.exists(bad),"Invalid installation needs manual cleanup")
   fs.move(dest,bad)
  end
  fs.move(stage,dest);assert(manifest(dest,signature),"Invalid promoted installation")
+ log("Validated installation: "..dest)
  return commit
 end
 -- Data is never placed inside a version. Known legacy data is moved before
@@ -156,6 +175,7 @@ local function move(from,to,strict)
   if strict then error("Persistent data conflict; reconcile "..from.." and "..to,0) end
   print("WeCruise: keeping conflicting "..from);return
  end
+ log("Migrating "..from.." -> "..to)
  fs.move(from,to);assert(fs.exists(to),"Migration failed "..from)
 end
 local function migrate()
@@ -204,7 +224,7 @@ local function cleanup(commit,promoted)
   local p=join(root,n)
   -- A fallback boot must not erase the failed candidate's retry latch.
   local rejected=hash(n) and fs.exists(join(p,".trying")) and not fs.exists(join(p,".ready"))
-  if managed and n~=commit and fs.isDir(p) and (promoted or not rejected) then fs.delete(p) end
+  if managed and n~=commit and fs.isDir(p) and (promoted or not rejected) then log("Removing old installation "..n);fs.delete(p) end
  end
  -- Delete only known legacy program files for this role, not arbitrary Lua.
  for _,n in ipairs(required) do local p="/"..n..".lua";if fs.exists(p) and not fs.isDir(p) then fs.delete(p) end end
@@ -215,6 +235,7 @@ local function activate(commit)
  local tmp=join(dir,".ready.tmp");write(tmp,marker)
  local p=join(dir,".ready");assert(not fs.exists(p),"Ready marker already exists")
  fs.move(tmp,p);assert(read(p)==marker,"Ready marker not durable")
+ log("Application ready; commit confirmed: "..commit)
  cleanup(commit,true)
 end
 local function build(commit)
@@ -233,16 +254,100 @@ local function build(commit)
  local chunk,e=loadfile(path,"t",env);assert(chunk,e)
  return chunk,function()return ready end
 end
+-- A bounded fetch is shared by cold boot and the live update listener.
+local function boundedPrepare(commit,active)
+ local selected,reason
+ local ok,e=pcall(function()
+  parallel.waitForAny(function()selected=prepare(commit,active)end,function()sleep(12);reason="update deadline exceeded"end)
+ end)
+ if not ok then if e=="Terminated" then error(e,0) end;return nil,tostring(e) end
+ return selected,reason
+end
+local function requested()
+ if not fs.exists(requestPath) then return nil end
+ local ok,commit=pcall(read,requestPath)
+ -- Request is one-shot. On failed candidate boot, the durable .trying
+ -- marker blocks repeating the same failed application version.
+ fs.delete(requestPath)
+ if ok and hash(commit) and not rejected(commit) and manifest(join(root,commit)) then return commit end
+ log("Ignoring invalid or rejected staged request");return nil
+end
+local function saveRequest(commit)
+ local tmp=requestPath..".tmp"
+ write(tmp,commit)
+ if fs.exists(requestPath) then fs.delete(requestPath) end
+ fs.move(tmp,requestPath);assert(read(requestPath)==commit,"Update request not durable")
+end
+local function sendSync(id,kind,commit,state)
+ if not rednet then return end
+ local p={system="LZ01_DOMINATION",kind=kind,commit=commit,role=role,state=state}
+ if id then pcall(rednet.send,id,p,syncProtocol) else pcall(rednet.broadcast,p,syncProtocol) end
+end
+local function validSync(p,kind)
+ return type(p)=="table" and p.system=="LZ01_DOMINATION" and p.kind==kind and hash(p.commit)
+end
+-- Run independently of flight control; only the configured Core ID can
+-- request a client update. This protocol has the same trust boundary as Rednet.
+local function coordinate(chosen,ready,isCandidate)
+ local nextAttempt,lastTarget=0,nil
+ local peers={}
+ while true do
+  if not rednet or not ready() or (isCandidate and not fs.exists(join(join(root,chosen),".ready"))) then sleep(.5)
+  elseif role=="core" then
+   if chosen then
+    sendSync(nil,"target",chosen,"confirmed")
+    local finish=os.clock()+5
+    repeat
+     local id,p=rednet.receive(syncProtocol,math.max(0,finish-os.clock()))
+     if not id then break end
+     if validSync(p,"status") and (p.role=="bridge" or p.role=="passenger" or p.role=="audio") and type(p.state)=="string" then
+      local key=p.role..":"..tostring(id);local value=p.commit..":"..p.state
+      if peers[key]~=value then peers[key]=value;log(key.." "..p.state.." "..p.commit:sub(1,12)) end
+     end
+    until os.clock()>=finish
+   else sleep(5) end
+  else
+   local id,p=rednet.receive(syncProtocol,5)
+   if id==peer and validSync(p,"target") and p.role=="core" and p.state=="confirmed" then
+    local target=p.commit
+    if target~=lastTarget then lastTarget=target;nextAttempt=0;log("Core #"..id.." requests "..target) end
+    if target==chosen then sendSync(peer,"status",target,"current")
+    elseif not autoEnabled() then sendSync(peer,"status",target,"disabled")
+    elseif rejected(target) then sendSync(peer,"status",target,"rejected")
+    elseif os.clock()>=nextAttempt then
+     nextAttempt=os.clock()+60
+     sendSync(peer,"status",target,"downloading")
+     log("Running version retained while downloading")
+     local prepared,why=boundedPrepare(target,chosen)
+     if prepared then
+      local ok,e=pcall(saveRequest,prepared)
+      if ok then
+       sendSync(peer,"status",target,"restarting")
+       log("Validated Core target; restarting into "..target)
+       os.reboot()
+      else why=tostring(e) end
+     end
+     log("Sync deferred: "..tostring(why).."; retry in 60s")
+     sendSync(peer,"status",target,"deferred")
+    end
+   end
+  end
+ end
+end
 -- Fail closed on an incomplete or conflicting permanent-data migration.
+log("Starting on computer #"..os.getComputerID().." | peer #"..peer)
+log("Confirmed local version: "..(previous or "none (initial installation)"))
+log("Checking permanent data")
 migrate()
 local selected,reason
-if settings and settings.get("wecruise.autoupdate",true)==false then reason="disabled locally"
+if not autoEnabled() then reason="disabled locally"
 else
- local ok,e=pcall(function()
-  parallel.waitForAny(function()selected=prepare()end,function()sleep(12);reason="update deadline exceeded"end)
- end)
- if not ok then if e=="Terminated" then error(e,0) end;reason=tostring(e);selected=nil end
+ local ok,target=pcall(requested)
+ if ok and target then selected=target;log("Using prevalidated Core request "..target)
+ elseif not ok then reason=tostring(target);log("Staged request failed: "..reason)
+ else selected,reason=boundedPrepare(nil,previous) end
 end
+if not selected then log("Update unavailable: "..tostring(reason).."; retaining "..(previous or "initial local installation")) end
 local chosen=selected or previous;local candidate=chosen and chosen~=previous
 local ok,chunk,ready=pcall(build,chosen)
 if ok and candidate then
@@ -251,20 +356,23 @@ if ok and candidate then
 end
 if not ok and candidate then reason=tostring(chunk);chosen=previous;candidate=false;chunk,ready=build(chosen)
 elseif not ok then error(chunk,0) end
-print("WeCruise "..role.." | "..(chosen and chosen:sub(1,12) or "initial local installation")..(reason and " | retained: "..reason or ""))
+log("Launching "..entry.." from "..(chosen or "initial local installation")..(reason and " | retained: "..reason or ""))
+if candidate then log("Waiting for application readiness before deleting previous version") end
 local cwd=shell.dir();shell.setDir("")
 local ran,result=pcall(function()
  if not candidate then
   -- Finish interrupted cleanup only for an already confirmed version.
-  if chosen then local good,e=pcall(cleanup,chosen,false);if not good then print("Cleanup deferred: "..tostring(e)) end end
-  return chunk(table.unpack(args))
+  if chosen then local good,e=pcall(cleanup,chosen,false);if not good then log("Cleanup deferred: "..tostring(e)) end end
+  if not rednet then return chunk(table.unpack(args)) end
  end
  local value
  parallel.waitForAny(function()value=chunk(table.unpack(args))end,function()
-  while not ready() do sleep(.1) end
-  local good,e=pcall(activate,chosen)
-  if not good then print("Activation/cleanup deferred: "..tostring(e)) end
-  while true do sleep(60) end
+  if candidate then
+   while not ready() do sleep(.1) end
+   local good,e=pcall(activate,chosen)
+   if not good then log("Activation/cleanup deferred: "..tostring(e)) end
+  end
+  if rednet then coordinate(chosen,ready,candidate) else while true do sleep(60) end end
  end)
  return value
 end)
