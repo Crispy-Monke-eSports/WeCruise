@@ -50,6 +50,8 @@ return {
  climbMax=1.4,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
  descentMax=1.5,descentBrake=0.10,descentCushion=5,descentNear=0.18,descentFinal=0.08,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
+ -- Local low-altitude corrections only: no reverse search or wide-angle turn.
+ arrivalPrecisionDistance=1,arrivalPrecisionHeading=3,arrivalPrecisionSpeed=.15,arrivalPrecisionRPM=12,arrivalPrecisionGap=.75,
  -- Updated automatic names and offsets in domination_radar.lua; six down beams and one aft beam.
  fixedRadarLayout=true,
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.

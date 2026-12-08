@@ -39,4 +39,21 @@ check(s.radar.ready and not s.radar.groups.aft.ready,'aft outage independent of 
 safe=V.protect(s,g);check(safe.radarHold and safe.rotationBlocked and not safe.travel,'aft outage inhibits horizontal motion')
 missing.ship_radar_aft_0=nil;s.radar=R.sample(s);s.time=3;safe=V.protect(s,g);check(safe.radarHold and safe.climbLimit==0 and safe.descentLimit==0,'stale snapshot blocks motion')
 s.pivot[2]=121;check(near(V.floorY(s),84),'moving COM');s.q={w=math.cos(math.rad(3)),x=math.sin(math.rad(3)),y=0,z=0};check(V.floorY(s)>84,'tilt hull envelope');s.unitScale=false;check(not R.sample(s).ready,'unverified geometry')
+-- Low-level fine corrections must not bypass directional radar protection.
+s.pivot={20481039.5,119,20485128.5};s.q={w=1,x=0,y=0,z=0};s.unitScale=true;s.tilt=0;s.time=4;s.physics.time=4;s.speed=0;s.vyWorld=0;s.yawRate=0
+for n,p in pairs(R.layout) do if n:match('^down') then contacts[n]={kind='terrain',distance=1.05+p[2]-.01} end end
+s.radar=R.sample(s)
+local final={x=.2,z=.25,y=s.y-.05,heading=0,arrivalX=.2,arrivalZ=.25,arrivalHeading=0,arrivalPrecision=true,arrivalAligned=true,arrivalClearance=1}
+safe=V.protect(s,final);check(not safe.radarHold and safe.precisionDriveLimit==12 and safe.speedLimit<=.15,'small correction at one block clearance')
+local F=require('domination_control')
+s.dt=.05;s.pitch=0;s.roll=0;s.pitchRate=0;s.rollRate=0;s.rate=0;s.vxWorld=0;s.vzWorld=0
+local f=F.new();local out
+for i=1,100 do out=F.step(f,s,final) end
+check(math.abs(out.M1)<=12 and math.abs(out.M2)<=12 and math.abs(out.T1)<=12,'fine correction motor commands bounded')
+check(out.M1~=0 or out.M2~=0 or out.T1~=0,'small correction actually possible')
+missing.ship_radar_aft_0=true;s.radar=R.sample(s);safe=V.protect(s,final);check(safe.radarHold,'aft outage still blocks fine correction')
+missing.ship_radar_aft_0=nil;s.radar=R.sample(s);final.arrivalX=2;final.x=2;safe=V.protect(s,final);check(safe.radarHold and not V.arrivalSafe(s,safe),'rewritten target cannot authorize false descent')
+final.arrivalX=.2;final.x=.2;final.arrivalHeading=20;final.heading=20;safe=V.protect(s,final);check(safe.radarHold and safe.rotationBlocked,'large yaw blocked near ground')
+final.arrivalHeading=0;final.heading=0;contacts.fore_0={kind='terrain',distance=3};s.radar=R.sample(s);safe=V.protect(s,final);check(safe.radarHold,'forward obstacle blocks fine correction')
+contacts.fore_0=nil
 print('PASS: '..count..' fixed-build radar assertions.')

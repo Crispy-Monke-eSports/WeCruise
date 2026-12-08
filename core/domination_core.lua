@@ -397,6 +397,11 @@ local function display()
    print('F/MA/MB/A: '..B.num(fore.volume,'%.0f')..'/'..B.num(ma.volume,'%.0f')..'/'..B.num(mb.volume,'%.0f')..'/'..B.num(aft.volume,'%.0f'))
    print('Drive cap '..B.num(st.driveLimit,'%.0f')..' | Gyro '..B.num(st.gyroUse and st.gyroUse*100,'%.0f')..'%')
    print('Pressure '..B.num(st.pressure,'%.3f')..' | Loop '..B.num(st.regHz,'%.1f')..' Hz')
+   if st.phase=='ALIGN' or st.phase=='DESCEND' then
+    print('Arrival gate: '..tostring(mission.arrivalBlocker or '--'))
+    print('Dist '..B.num(st.distanceRemaining,'%.2f')..' | HE '..B.num(mission.arrivalHeading and math.abs(A.angle(mission.arrivalHeading,st.heading)),'%.2f')..' | VY '..B.num(st.vy,'%.2f'))
+    print('Down0 '..B.num(radar and radar.down0Distance,'%.2f')..' | Limit '..tostring(radar and radar.limitingRadar or '--'))
+   end
    if st.phase=='DEPART' then
     print('Target Y '..B.num(st.departureY,'%.1f')..' | VY '..B.num(st.vy,'%.2f')..' | S '..B.num(st.collective,'%.1f'))
     print('Reserve '..tostring(st.reserveReason or '--')..' '..B.num(st.reserveSeconds,'%.1f')..'/'..C.liftReserveDwell..'s')

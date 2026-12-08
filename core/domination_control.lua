@@ -138,6 +138,7 @@ function F.step(f,s,g,health)
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end
  local driveCap=cruise and f.limit or (g and g.brakeOnly and math.min(max,64) or math.min(max,f.precisionLimit))
+ if g and g.precisionDriveLimit then driveCap=math.min(driveCap,g.precisionDriveLimit) end
  if hardFault or severe then driveCap=0 end
  local m,t=0,0
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
@@ -171,8 +172,10 @@ function F.step(f,s,g,health)
  -- Heading hold is active even in standby, independent of translation.
  local turn=g and g.alignTurn
  local yawBudget=turn and C.alignYawMax or C.yawMax
+ if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
  local rateCap=(turn and C.alignRate or 1)*P.turn(s)/(1+0.10*s.speed)
+ if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
  -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
  local rateGoal=clamp(C.yawKp*err,-math.min(rateCap,stopRate),math.min(rateCap,stopRate))
@@ -189,6 +192,7 @@ function F.step(f,s,g,health)
  end
  local yaw=round(f.yaw)
  local individualCap=math.min(C.mainMax,math.max(driveCap,math.abs(yaw)))
+ if g and g.precisionDriveLimit then individualCap=math.min(individualCap,g.precisionDriveLimit) end
  local room=math.max(0,individualCap-math.abs(yaw))
  local main=round(clamp(f.main,-room,room))
  -- Apply feedforward for the new, actually allocated propulsion command in the same tick.

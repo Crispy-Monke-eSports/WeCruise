@@ -79,7 +79,9 @@ function R.sample(s)
    local _,oy=offset(s,x,y,z);local _,dy=A.rot(s.q,v[1],v[2],v[3])
    local gap
    if g=='down' then
-    gap=low-oy-dy*d;lower=math.min(lower,gap)
+    gap=low-oy-dy*d
+    if n=='down_0' then out.down0Distance=d+.01 end
+    if gap<lower then lower=gap;out.limitingRadar=n end
     if k=='terrain' then surface=math.max(surface or -math.huge,s.y-gap) elseif k=='ship' then landable=false end
    else
     local extent=g=='fore' and R.bounds[2][3]-z or g=='aft' and z-R.bounds[1][3] or g=='port' and R.bounds[2][1]-x or g=='starboard' and x-R.bounds[1][1] or R.bounds[2][2]-y
@@ -116,6 +118,18 @@ function R.clearances(s)
   up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
   ready=r.ready}
 end
+-- A low-clearance exception only for bounded final-position corrections.
+-- The full directional radar and braking checks below remain mandatory.
+function R.arrivalPrecision(s,g,gaps)
+ if not g.arrivalPrecision or g.travel or g.alignTurn or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.brakeOnly then return false end
+ if not A.finite(g.arrivalX) or not A.finite(g.arrivalZ) or not A.finite(g.arrivalHeading) then return false end
+ local r=s.radar
+ return r and r.kind=='terrain' and gaps.ready and gaps.down and gaps.down>=C.arrivalPrecisionGap
+  and A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)<=C.arrivalPrecisionDistance
+  and math.abs(A.angle(g.arrivalHeading,s.heading))<=C.arrivalPrecisionHeading
+  and s.speed<=C.arrivalAlignSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical
+  and s.tilt<=C.arrivalTilt and math.abs(s.yawRate)<=C.arrivalYawRate
+end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function R.protect(s,g)
  if not C.fixedRadarLayout or not g then return g end
@@ -136,15 +150,23 @@ function R.protect(s,g)
  local h=math.rad(s.heading);local vx,vz=s.vxWorld or 0,s.vzWorld or 0
  local lateral=math.cos(h)*vx-math.sin(h)*vz
  local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))
+ local precision=R.arrivalPrecision(s,g,gaps)
+ if precision then
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.arrivalPrecisionSpeed)
+  safe.precisionDriveLimit=C.arrivalPrecisionRPM
+ end
  local moving=s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
-  or f<limit or low<(g.avoidance and C.takeoffClearance or C.minTravelClearance) or rotating
+  or f<limit or low<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
-  if g.travel or g.alignTurn then safe.y=s.y;safe.descentLimit=0 end
+  if g.travel or g.alignTurn then
+   -- Keep a certified vertical-only reapproach independent of horizontal holds.
+   if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
+  end
  end
  if g.arrivalAligned and low and r.surfaceWorldY and hullLow and g.arrivalClearance then safe.y=math.max(safe.y,r.surfaceWorldY-hullLow+g.arrivalClearance) end
  if not P.physics(s) or not low or not r.ready or (g.arrivalAligned and (not r.ready or r.kind~='terrain')) or (not g.arrivalAligned and low< C.minTravelClearance+brake(math.max(0,-vy),C.descentBrake*P.factor(s),1)) then

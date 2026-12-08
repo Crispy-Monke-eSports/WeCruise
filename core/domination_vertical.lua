@@ -59,8 +59,10 @@ end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
  if C.fixedRadarLayout then local r=s.radar;if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end end
- return math.abs(A.angle(g.heading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
-  and A.norm(g.x-s.x,g.z-s.z)<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+ -- A radar hold may rewrite the actuator target to the present position.
+ -- Descent authorization must still refer to the real destination.
+ return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
+  and A.norm((g.arrivalX or g.x)-s.x,(g.arrivalZ or g.z)-s.z)<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
 end
 function V.goal(s,g)
  g=V.protect(s,g)
