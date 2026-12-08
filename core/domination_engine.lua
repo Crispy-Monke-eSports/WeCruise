@@ -1,7 +1,7 @@
 -- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
 local A=require('domination_math');local C=require('domination_config')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
-local Rec=require('domination_recorder')
+local Rec=require('domination_recorder');local Gateway=require('domination_actuators')
 local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function name(n)return C.motorPrefix..C.motors[n] end
@@ -25,30 +25,34 @@ end
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 local zeroSince,discrepancies,stallSince={},{},{}
-local function apply(out,refresh)
- local jobs,errors={},{}
+local function apply(out,refresh,lease)
+ local jobs,errors={},{};local stale=false
  for _,n in ipairs(names) do
   local motor=n;local target=out[motor]
   if target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
    jobs[#jobs+1]=function()
-    local prior=E.cmd[motor];local started=os.clock()
+    local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
-    local ok,err=pcall(function()
-     peripheral.call(name(motor),'setTargetSpeed',target)
-     E.cmd[motor]=target
-    end)
-    writing[motor]=nil;changedAt[motor]=os.clock();rewrite[motor]=nil
+    local result=Gateway.motor(motor,target,lease)
+    local ok,err=result.ok,result.error;writing[motor]=nil
+    if result.stale then stale=true end
+    if result.stale and not result.attempted then
+     Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],stale=true,attempted=false,error=err},true)
+     return
+    end
+    if ok then E.cmd[motor]=target end
+    changedAt[motor]=result.finished or os.clock();rewrite[motor]=nil
     if not ok or math.abs(target)<=5 then driveSince[motor]=nil;zeroSince[motor]=nil
     elseif not prior or math.abs(prior)<=5 or prior*target<0 then driveSince[motor]=changedAt[motor];zeroSince[motor]=nil end
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
-    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=started,finished=changedAt[motor],ok=ok,error=not ok and tostring(err) or nil})
+    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil},result.stale or not ok)
    end
   end
  end
  parallelJobs(jobs)
- return #errors==0,table.concat(errors,'; ')
+ return #errors==0,table.concat(errors,'; '),stale
 end
 function E.stopDrive()
  E.controller.main,E.controller.side,E.controller.yaw,E.controller.limit,E.controller.stable=0,0,0,0,0
@@ -66,7 +70,7 @@ function E.pollHealth()
   jobs[#jobs+1]=function()
    local m={};snapshot.motors[motor]=m
    local expected,revision=E.cmd[motor],revisions[motor]
-   local started=os.clock();local inFlight=writing[motor]
+   local started=os.clock();m.started=started;local inFlight=writing[motor]
    local ok,err=pcall(function()
     local dev=assert(peripheral.wrap(name(motor)),'not connected')
     m.expected=expected
@@ -102,6 +106,7 @@ function E.pollHealth()
      m.rotation=optional(b,'getRotationSpeed');m.thrust=optional(b,'getThrust')
     end
    end)
+   m.finished=os.clock()
    if not ok then
     m.error=tostring(err);snapshot.issues[#snapshot.issues+1]=motor..': '..m.error
     snapshot.blockDrive=true;if motor:sub(1,1)=='S' then snapshot.gyroFault=true end
@@ -122,16 +127,25 @@ function E.healthForFlight(now,g)
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
   gyroFault=h.gyroFault or stale}
 end
-function E.update(s,g)
+function E.update(s,g,lease)
  local h=E.healthForFlight(s.time,g)
  if not s.pressure then h.degraded=true end
  local out,diag=F.step(E.controller,s,g,h)
  -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
- local ok,err=apply(out,false)
+ local ok,err,stale=apply(out,false,lease)
+ Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale})
+ if stale then
+  -- A yielding write cannot be cancelled. Correct the propulsion motors at
+  -- the first opportunity; leave lift motors for the next fresh control cycle.
+  local stopped,stopError=E.stopDrive();E.lastMotorOK=false
+  Rec.event('actuator.generation_correction',{ok=stopped,error=stopError})
+  if not stopped then return false,stopError,h,true end
+  return ok,err,h,true
+ end
  E.diag=diag;E.collective=diag.collective;E.goal=g;E.lastMotorOK=ok and not h.gyroFault
  if not ok then E.stopDrive() end
- return ok,err,h
+ return ok,err,h,false
 end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}
@@ -172,7 +186,7 @@ function E.setGas(g,s,stillValid)
  for _,key in ipairs(Z.order) do state.zones[key]={commanded=0,count=0,capacity=Z.zones[key].capacity} end
  for _,n in ipairs(list) do
   local bn=n;jobs[#jobs+1]=function()
-   local row={name=bn};state.rows[bn]=row
+   local row={name=bn,started=os.clock()};state.rows[bn]=row
    local ok,err=pcall(function()
     local key=assert(Z.lookup[bn],'unexpected burner name');row.zone=key
     local b=assert(peripheral.wrap(bn),'missing');row.target=b.getTargetAmount();assert(A.finite(row.target) and row.target>=0 and row.target<=C.gasMax,'invalid target')
@@ -193,7 +207,7 @@ function E.setGas(g,s,stillValid)
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
     if row.signal~=15 or type(row.attached)~='boolean' or type(row.active)~='boolean' or not A.finite(row.volume) or not A.finite(row.volumeTarget) then state.degraded=true end
    end)
-   if not ok then row.error=tostring(err);issue(bn,row.error) end
+   row.finished=os.clock();if not ok then row.error=tostring(err);issue(bn,row.error) end
   end
  end
  parallelJobs(jobs)
@@ -230,11 +244,16 @@ function E.setGas(g,s,stillValid)
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
      if stillValid and not stillValid() then return end
-     local b=assert(peripheral.wrap(r.name),'missing')
      local target=A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
      if target~=r.target and not pendingGas[r.name] then
-      r.requested=targets[r.name];r.attempted=target;r.writeStarted=os.clock()
-      b.setTargetAmount(target);r.writeFinished=os.clock();pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
+      r.requested=targets[r.name];r.attempted=target
+      local result=Gateway.burner(r.name,target,stillValid)
+      r.writeStarted=result.started;r.writeFinished=result.finished;r.writeOK=result.ok;r.writeStale=result.stale;r.writeAttempted=result.attempted
+      if result.stale then Rec.event('actuator.burner_superseded',{burner=r.name,attempted=result.attempted,ok=result.ok,target=target,previous=r.target}) end
+      if result.ok then
+       pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
+       -- The next gas cycle re-reads the real target before computing new work.
+      elseif not result.stale or result.attempted then error(result.error or 'burner write failed') end
      end
     end)
     if not ok then r.error=tostring(err);issue(r.name,r.error) end

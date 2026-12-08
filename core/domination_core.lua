@@ -46,7 +46,7 @@ local function audioStatus(st)
  st.audioSkipFlightId=audioSkipFlightId
  st.audioSkipEvents=audioSkipEvents
  st.audioSilent=recovery~=nil or bootResume or mission.returning==true
- st.returning=mission.returning==true
+ st.returning=mission.returning==true and not awaitingResume
  return st
 end
 local sample,link,radar,goal,goalTime
@@ -205,13 +205,15 @@ local function stabilize()
     if not persist() then g.noTranslate=true;g.recovery=true end
     g.arrivalAligned=false;g.y=math.min(C.guardY,math.max(s.y,s.y+math.max(0,-s.vyWorld)*2));g.climbLimit=0.35;g.descentLimit=0;g.vlimit=0.35
    end
-   local motorStart=os.clock()
-   local ran,good,why,h=pcall(E.update,s,g)
+   local motorStart=os.clock();local motorGen=generation
+   local ran,good,why,h,stale=pcall(E.update,s,g,function()return motorGen==generation and poseFresh(sample)end)
    E.motorWork=os.clock()-motorStart
-   Rec.record('safety',{generation=generation,goal=g,fault=faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time})
+   Rec.record('safety',{generation=generation,goal=g,fault=faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
+   elseif stale then
+    report('Level','Motor command superseded - propulsion corrected')
    elseif h.gyroFault then
     report('Level','Gyro health unavailable or failed');if mission.dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
    else
@@ -220,7 +222,7 @@ local function stabilize()
      bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
-   if ran and good and h.blockDrive and mission.dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
+   if ran and good and not stale and h.blockDrive and mission.dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
   if recovery and mission.dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   -- Main-thread peripheral writes may already have yielded for a tick.
@@ -230,6 +232,7 @@ local function stabilize()
   if remaining>0.005 then sleep(remaining) end
  end
 end
+local lastRecordedPhase
 local function navigate()
  while true do
   local s=sample;local gen=generation
@@ -267,6 +270,7 @@ local function navigate()
       if persist() then goal,goalTime=g,os.clock() else goal,goalTime=nil,nil end;report('Drive',nil)
       if faultLatched and goal then goal.noTranslate=true end
       Rec.record('navigation',{mission=mission,goal=goal,generation=generation})
+      if mission.phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=mission.phase,generation=generation,flightId=mission.flightId});lastRecordedPhase=mission.phase end
       if mission.phase=='ALIGN' or mission.phase=='DESCEND' or mission.phase=='ARRIVED' then Rec.record('arrival',{phase=mission.phase,target=mission.dest,arrivalY=mission.arrivalY,blocker=mission.arrivalBlocker,aligned=mission.arrivalAligned,centerClearance=R.centerClearance(current)}) end
       if mission.phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
      end
@@ -418,7 +422,7 @@ local function status()
   st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil;st.radarReady=false
   if not faultLatched then st.phase='SENSOR_RECOVERY';st.message=recovery.reason end
  end
- st.resumePending=awaitingResume;st.resumeReady=awaitingResume and not not resumeConditions()
+ st.resumePending=awaitingResume;st.resumeReady=awaitingResume and not not resumeConditions();st.movementAuthorized=mission.dest~=nil and not awaitingResume and not faultLatched
  if bootResume and not recovery and not faultLatched then
   if awaitingResume then st.phase='HOLD';st.recovering=false;st.resumePhase=mission.phase;st.arrivalAligned=false;st.etaSeconds=nil
    st.message=st.resumeReady and 'Saved route held - new captain clearance required' or 'Saved route held - waiting for fresh sensors and hardware'
