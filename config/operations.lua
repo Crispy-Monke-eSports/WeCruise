@@ -23,5 +23,6 @@ return {
  bearingMaxAge=4,
  -- Initial recorder resource policy; validate actual server capacity and throughput.
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=64,
- recorderStorageReserve=262144,recorderPostFlightSeconds=10,
+ recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
+ buildId='migration-flightfix-20261208',
 }

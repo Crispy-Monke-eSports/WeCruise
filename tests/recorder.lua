@@ -2,11 +2,11 @@
 package.path='core/?.lua;'..package.path
 local now=0;os.clock=function()return now end;os.getComputerID=function()return 2 end
 os.epoch=function()return 100000+math.floor(now*1000)end
-local files,dirs={},{};local space=100000000
+local files,dirs={},{};local space=100000000;local reclaim=false
 local function under(p,d)return p==d or p:sub(1,#d+1)==d..'/' end
 fs={exists=function(p)return files[p]~=nil or dirs[p]~=nil end,
  makeDir=function(p)dirs[p]=true end,getFreeSpace=function()return space end,
- delete=function(p)for k in pairs(files)do if under(k,p)then files[k]=nil end end;for k in pairs(dirs)do if under(k,p)then dirs[k]=nil end end end,
+ delete=function(p)if reclaim and p=='/data/flight_recorder/latest' then space=100000000 end;for k in pairs(files)do if under(k,p)then files[k]=nil end end;for k in pairs(dirs)do if under(k,p)then dirs[k]=nil end end end,
  move=function(a,b)
   assert(fs.exists(a) and not fs.exists(b),'move collision')
   local f,d={},{};for k,v in pairs(files)do if under(k,a)then f[b..k:sub(#a+1)]=v end end
@@ -41,4 +41,13 @@ assert(#manifest().segments==2 and manifest().flightId=='one','same-flight conti
 now=14;R.begin('two',{x=5},{},{},false);R.tick()
 assert(manifest().flightId=='two' and not files[path..'pose.jsonl'],'new flight replaces latest')
 space=0;R.record('pose',{x=5});R.tick();assert(R.status().status=='FAILED','capacity failure isolated')
+-- A full previous recording must not prevent capture on the next accepted flight.
+space=0;reclaim=true;now=15
+R.begin('three',{x=5},{},{radars={down_0={0,0,0}},radarDirections={down={0,-1,0}},radarRayOffset=.51},false)
+local hit={y=70};local row={raw=1,range=256,started=15,finished=15,kind='terrain',mount={0,0,0},direction={0,-1,0},hit=hit,ray={localOrigin={.5,-.01,.5},localDirection={0,-1,0},worldOrigin={1,71,1},worldDirection={0,-1,0}}}
+R.record('radar',{snapshot={hits={down_0=hit},readings={down_0=row}}})
+R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording')
+local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
+assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
+assert(not data.readings.down_0.mount and not data.readings.down_0.hit and not data.readings.down_0.ray.localOrigin and row.mount and row.hit,'compact detached duplicate geometry')
 print('recorder lifecycle/queue/failure tests passed')

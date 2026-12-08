@@ -13,7 +13,7 @@ local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
 local function startRecording(m,resume)
- Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
+ Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
 end
 local brakeState={}
 local bootReady=false
@@ -42,7 +42,7 @@ for i,e in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
- st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
+ st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
@@ -128,6 +128,11 @@ local function hardwareReady(now)
 end
 local function resumeConditions()
  local now=os.clock()
+ if C.fixedRadarLayout then
+  if not sample or not P.physics(sample,now) then return false end
+  local gaps=R.clearances(sample)
+  for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do if not A.finite(gaps[n]) then return false end end
+ end
  return not recovery and not flight.faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
   and radar and radar.ready and (radar.kind=='terrain' or radar.kind=='NO RETURN')
   and radar.time and now>=radar.time and now-radar.time<=1 and radar.generation==flight.generation
@@ -225,8 +230,6 @@ local function navigate()
      if flight.bootResume and flight:view().dest then
       if not resumeConditions() then
        flight:dropIntent()
-      elseif flight.awaitingResume then
-       flight:dropIntent();flight:setMessage('Saved route held - new captain clearance required')
       else
        local called,resumed,why=pcall(flight.resume,flight,current)
        if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;persist() end
@@ -321,13 +324,7 @@ local function executeCommand(cmd)
  elseif cmd.command=='arrival.change_height' then
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:changeArrivalHeight(cmd.data) end
  elseif cmd.command=='resume' then
-  if not flight.awaitingResume or not flight.bootResume or not flight:view().dest or not flight:matches(cmd.data) then ok,msg=false,'No matching saved flight awaiting clearance'
-  elseif not resumeConditions() then ok,msg=false,'Resume blocked: fresh pose, radar and hardware required'
-  else
-   local called,resumed,why=pcall(flight.resume,flight,sample,cmd.data)
-   if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed));ok,msg=false,'Resume failed'
-   else E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;ok,msg=true,'Saved flight cleared to resume' end
-  end
+  ok,msg=false,'Accepted flights revalidate automatically after restart'
  elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
  elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
  elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
@@ -420,9 +417,7 @@ local function status()
  local contract=flight:contract();st.flightState=contract;st.planRevision=contract.planRevision
  st.resumePending=contract.resumePending;st.resumeReady=contract.resumePending and not not resumeConditions();st.movementAuthorized=contract.movementAuthorized
  if flight.bootResume and not recovery and not flight.faultLatched then
-  if flight.awaitingResume then st.phase='HOLD';st.recovering=false;st.resumePhase=flight:view().phase;st.arrivalAligned=false;st.etaSeconds=nil
-   st.message=st.resumeReady and 'Saved route held - new captain clearance required' or 'Saved route held - waiting for fresh sensors and hardware'
-  else st.phase='SENSOR_RECOVERY';st.recovering=true;st.message='Restoring saved flight - waiting for radar';st.sensorReason=st.message end
+  st.phase='SENSOR_RECOVERY';st.recovering=true;st.message='Restoring saved flight - waiting for fresh radar and hardware';st.sensorReason=st.message
  end
  return audioStatus(st)
 end

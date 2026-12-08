@@ -61,6 +61,22 @@ function R.record(name,data,critical)
  if count(q)>=(critical and maxCritical or maxNormal) then drop(a,name);return end
  local ok,row=pcall(snapshot,data)
  if not ok or row==nil then drop(a,name);return end
+ -- Static mount/direction and duplicated hit geometry are reconstructible
+ -- from hardware metadata and snapshot.hits. Preserve every raw observation,
+ -- acquisition timestamp, world ray, hit, clearance and source pose.
+ if name=='radar' and a.hardware and a.hardware.radars and type(row.snapshot)=='table' then
+  local scan=row.snapshot
+  for n,reading in pairs(scan.readings or {}) do
+   if a.hardware.radars[n] then
+    reading.mount=nil
+    if a.hardware.radarDirections then
+     reading.direction=nil
+     if reading.ray and a.hardware.radarRayOffset then reading.ray.localOrigin=nil;reading.ray.localDirection=nil end
+    end
+    if scan.hits and scan.hits[n] then reading.hit=nil end
+   end
+  end
+ end
  push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row})
 end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
@@ -103,7 +119,7 @@ local function manifestAt(dir)
  return type(m)=='table' and m or nil
 end
 local function manifest(a)
- local m={formatVersion=1,format='jsonl',programVersion='1.6.1',gitCommit=wecruise_program_commit,
+ local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=wecruise_program_commit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,bytes=a.bytes,finishReason=a.finishReason,
   endedUtc=a.closed and utc() or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error}
@@ -131,7 +147,16 @@ local function freeSpace()
 end
 local function setup(a)
  fs.makeDir(root)
- a.freeSpace=freeSpace();assert(a.freeSpace>reserve,'Recorder storage reserve reached')
+ a.freeSpace=freeSpace()
+ -- A new accepted clearance is the only permission to replace a recording.
+ -- If the previous flight filled the disk, release its space before staging
+ -- metadata; never do this on same-flight recovery.
+ if not a.resume and a.freeSpace<=reserve+C.recorderStartHeadroom then
+  for _,dir in ipairs({staging,previous,latest}) do if fs.exists(dir) then fs.delete(dir) end end
+  a.freeSpace=freeSpace()
+  R.event('recorder.previous_reclaimed',{freeSpace=a.freeSpace<math.huge and a.freeSpace or nil})
+ end
+ assert(a.freeSpace>reserve,'Recorder storage reserve reached')
  local m=manifestAt(latest);local staged=manifestAt(staging)
  if a.resume and staged and staged.flightId==a.flightId and (not m or m.flightId~=a.flightId) then promote();m=manifestAt(latest) end
  if m and m.flightId==a.flightId and fs.exists(previous) then fs.delete(previous) end
@@ -143,7 +168,7 @@ local function setup(a)
   assert(m.formatVersion==1,'Unsupported recorder format')
   a.startedUtc=m.startedUtc;a.segments=m.segments or {};a.bytes=m.bytes or 0;a.written=m.written or {}
   for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
-  a.segments[#a.segments+1]={sessionId=session,startedUtc=utc(),resumed=true}
+  a.segments[#a.segments+1]={sessionId=session,startedUtc=utc(),resumed=true,buildId=C.buildId,gitCommit=wecruise_program_commit}
   if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
   -- A new segment begins on a fresh line even after a truncated last write.
   for _,name in ipairs(streams) do
@@ -158,7 +183,7 @@ local function setup(a)
   assert(not a.resume or not fs.exists(latest),'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
   fs.makeDir(staging)
-  a.segments={{sessionId=session,startedUtc=utc(),resumed=a.resume or false}}
+  a.segments={{sessionId=session,startedUtc=utc(),resumed=a.resume or false,buildId=C.buildId,gitCommit=wecruise_program_commit}}
   if a.resume then drop(a,'unrecorded_before_migration') end
   if a.status=='STARTING' then a.status='ACTIVE' end
   write(staging..'/flight_plan.json',json(a.plan or {}))

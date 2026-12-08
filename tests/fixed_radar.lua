@@ -151,4 +151,14 @@ s.x=-1.35;s.z=3.41;updateRadar(fixedY,7);goal=M.step(short,s,{ready=true},{colle
 check(short.phase=='ALIGN' and goal.y>=fixedY-.001,'short maneuver enters final alignment without extra cruise climb')
 s.y=fixedY+.5;updateRadar(s.y,7.5);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
 check(goal.alignmentHold and goal.y< s.y and goal.descentLimit<=C.descentNear,'alignment damps altitude overshoot above known maneuver clearance')
+-- Gas settling offloads collective instead of chasing each small velocity bounce.
+local Z=require('domination_balloons');local zones={};local volumes=Z.allocateIndependent(10000,0,0)
+for _,n in ipairs(Z.order) do zones[n]={volume=volumes[n],commanded=volumes[n]} end
+local gas={zones=zones,totalTarget=10000}
+s.vyWorld=.25
+local hold={x=s.x,z=s.z,y=s.y,heading=s.heading,alignmentHold=true,climbLimit=.35,descentLimit=.18}
+local _,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
+check(plan.fineSettling and near(plan.total,9976),'fine gas mode offloads measured collective')
+s.vyWorld=.7;_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
+check(not plan.fineSettling,'large vertical excursion retains ordinary gas response')
 print('PASS: '..count..' fixed-build radar assertions.')

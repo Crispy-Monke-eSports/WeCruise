@@ -97,6 +97,7 @@ local function resetDwell(m)
  m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
  m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.avoid=nil
  m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
+ if m.phase=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil end
 end
 function F:beginRecovery()
  self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)
@@ -106,7 +107,7 @@ function F:recover(pose)
  if m.dest and self.bootResume then m.message='Saved flight validated - waiting for fresh radar'
  elseif m.dest then
   if m.phase=='ARRIVED' then self.bootResume=true
-  elseif m.phase=='CRUISE' or m.phase=='ALT_HOLD' then m.phase='REALIGN';m.aligned=false
+  elseif m.phase=='CRUISE' or m.phase=='ALT_HOLD' then m.phase=m.localManeuver and 'ALT_HOLD' or 'REALIGN';m.aligned=false
   elseif m.phase=='DESCEND' then m.phase='ALIGN' end
   m.message='Sensor data restored - revalidating flight'
  elseif m.phase=='HOLD' or m.phase=='FAULT' then m.hold={x=pose.x,y=pose.y,z=pose.z,heading=pose.heading} end

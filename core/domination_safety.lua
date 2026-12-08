@@ -104,7 +104,9 @@ function S.valid(d,pose,generation,now,health)
    or (not d.goal.radarClimbBlocked and safe.radarClimbBlocked)
    or (not d.goal.radarDescentBlocked and safe.radarDescentBlocked)
    or (d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)))
-   or (not d.goal.seaRecovery and safe.seaRecovery) then return false end
+   or (not d.goal.seaRecovery and safe.seaRecovery)
+   or (d.goal.arrivalAligned and A.finite(safe.y) and A.finite(d.goal.y) and safe.y>d.goal.y+.01)
+   or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01) then return false end
  end
  return true
 end

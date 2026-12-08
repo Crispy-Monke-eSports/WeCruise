@@ -122,6 +122,7 @@ local function navigate(m,s,gas)
   return nil -- initial standby: attitude and heading only, leave gas settings intact
  end
  local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
+ if m.arrivalReposition then m.localManeuver=nil end
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed,localManeuver=m.localManeuver or nil}
  local radar=s.radar;local ground=terrain(s)
  local terrainTarget=ground and radar.surfaceRefY+d.clearance or nil
@@ -386,7 +387,8 @@ function M.resume(m,s)
  if C.fixedRadarLayout and m.savedArrived then m.phase='ALIGN';m.message='Revalidating parked arrival';return end
  local near=dist<=(m.returning and 0.35 or 1)
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance
- if landing and near and headingOK then
+ if landing and near and (headingOK or C.fixedRadarLayout) then
+  m.localManeuver=wasLocal and true or nil
   m.phase='ALIGN';m.message='Revalidating saved arrival position'
  else
   local localY=localAltitude(s,m.dest,m.arrivalHeading)
@@ -418,7 +420,7 @@ function M.step(m,s,gas,diag,now)
   m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
  end
  if m.phase=='ARRIVED' then m.arrivedAt=m.arrivedAt or s.time end
- if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour blocked - captain action required'
+ if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour exhausted - holding safely'
  elseif m.avoid then m.safetyStatus='DETOUR_'..m.avoid.stage;m.message='Obstacle avoidance - '..m.avoid.stage
  elseif C.fixedRadarLayout and g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
  if m.dest and m.flightId and not m.returning and not m.savedArrived then
