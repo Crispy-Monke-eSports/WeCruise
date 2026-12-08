@@ -183,7 +183,7 @@ function V.draw(t,m)
    text(t,2,h,width,msg:sub(cut+1):gsub('^ +',''),fg,C.head)
   else
    text(t,2,noticeY,width,msg,fg,C.head)
-   local detail=s.recovering and ('Stabil data '..G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s | '..G.number(s.sensorElapsed,1)..' s totalt') or (s.phase=='FAULT' and 'HÅLL för att återställa när felet är borta') or m.notice
+   local detail=s.recovering and ('Stabil data '..G.number(s.sensorStable,1)..' / '..G.number(s.sensorStableRequired,0)..' s | '..G.number(s.sensorElapsed,1)..' s totalt') or (s.phase=='FAULT' and 'HÅLL för att återställa när felet är borta') or (s.recorder and ('REC '..tostring(s.recorder.status)..' | '..tostring(s.recorder.bytes or 0)..' B'..(s.recorder.error and (' | '..s.recorder.error) or '')) or m.notice)
    text(t,2,h,width,detail or '',C.muted,C.head)
   end
  else

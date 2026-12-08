@@ -1,6 +1,7 @@
 -- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
 local A=require('domination_math');local C=require('domination_config')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
+local Rec=require('domination_recorder')
 local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function name(n)return C.motorPrefix..C.motors[n] end
@@ -30,7 +31,7 @@ local function apply(out,refresh)
   local motor=n;local target=out[motor]
   if target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
    jobs[#jobs+1]=function()
-    local prior=E.cmd[motor]
+    local prior=E.cmd[motor];local started=os.clock()
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
     local ok,err=pcall(function()
      peripheral.call(name(motor),'setTargetSpeed',target)
@@ -42,6 +43,7 @@ local function apply(out,refresh)
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
+    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=started,finished=changedAt[motor],ok=ok,error=not ok and tostring(err) or nil})
    end
   end
  end
@@ -125,6 +127,7 @@ function E.update(s,g)
  if not s.pressure then h.degraded=true end
  local out,diag=F.step(E.controller,s,g,h)
  -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
+ Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
  local ok,err=apply(out,false)
  E.diag=diag;E.collective=diag.collective;E.goal=g;E.lastMotorOK=ok and not h.gyroFault
  if not ok then E.stopDrive() end
@@ -230,7 +233,8 @@ function E.setGas(g,s,stillValid)
      local b=assert(peripheral.wrap(r.name),'missing')
      local target=A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
      if target~=r.target and not pendingGas[r.name] then
-      b.setTargetAmount(target);pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
+      r.requested=targets[r.name];r.attempted=target;r.writeStarted=os.clock()
+      b.setTargetAmount(target);r.writeFinished=os.clock();pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
      end
     end)
     if not ok then r.error=tostring(err);issue(r.name,r.error) end

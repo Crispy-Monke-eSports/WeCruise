@@ -7,6 +7,11 @@ local S=require('domination_sensors')
 local C=require('domination_config')
 local X=require('domination_blackbox')
 local V=require('domination_vertical');local P=require('domination_performance')
+local Rec=require('domination_recorder');local A=require('domination_math')
+local Z=require('domination_balloons')
+local function startRecording(m,resume)
+ Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume)
+end
 local brakeState={}
 local bootReady=false
 assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.seaHullOffset>=0 and C.seaClearance>=1 and C.seaBrakeDelay>=0 and C.descentBrake>0 and V.floorY()<=C.cruiseY and V.floorY()<=C.guardY,'Invalid sea-level safety configuration')
@@ -19,6 +24,7 @@ assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
 local saved,restored,loadError=X.load()
 local mission=restored or M.new()
 local bootResume=restored and restored.dest~=nil or false
+if bootResume then startRecording(mission,true) end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
@@ -27,6 +33,7 @@ local audioSkipFlightId,audioSkipEvents=mission.flightId,{}
 for i,e in ipairs(mission.announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
+ st.recorder=Rec.status()
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
  st.audioBoot=audioBoot
@@ -49,7 +56,7 @@ local issues={}
 local replies,history={},{}
 local received,rawCount,netCount,rejected=0,0,0,0
 
--- No continuous disk logging. Diagnostics remain in RAM; checkpoint only on meaningful changes.
+-- Checkpoint remains independent from the asynchronous Flight Recorder.
 local checkpointKey=saved and X.key(saved) or nil
 local checkpointError=loadError
 local function checkpoint()
@@ -77,6 +84,7 @@ local function clearGoal()
 end
 local function fault(reason)
  if not faultLatched then
+  Rec.event('safety.fault',{reason=reason,generation=generation});Rec.finish('FAULT')
   faultLatched=true;faultReason=reason;clearGoal();E.controller.holdHeading=sample and sample.heading or nil;M.hold(mission,poseFresh(sample) and sample or nil,reason);mission.phase='FAULT';bootResume=false;checkpoint()
  end
 end
@@ -102,6 +110,7 @@ local function resetDwell()
 end
 local function sensorBad(reason,now)
  if not recovery then
+  Rec.event('safety.recovery_started',{reason=reason,time=now})
   recovery={started=now,reason=reason}
   sensorStats.interruptions=sensorStats.interruptions+1
   clearGoal();resetDwell();E.controller.desiredV=0;E.controller.yTrim=0
@@ -129,7 +138,7 @@ local function recoveryGood(s)
  local duration=now-recovery.started
  sensorStats.lastSeconds=duration;sensorStats.totalSeconds=sensorStats.totalSeconds+duration
  if not faultLatched and not recovery.timedOut then sensorStats.recoveries=sensorStats.recoveries+1 end
- recovery=nil;clearGoal();resetDwell()
+ Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;clearGoal();resetDwell()
  -- A fresh radar and fresh alignment are mandatory before renewed translation/descent.
  if mission.dest and bootResume then
   -- Navigation must first obtain a fresh radar before reconstructing a goal.
@@ -159,6 +168,8 @@ local function stabilize()
   else
    s.radar=radar;s.brakeFactor=brakeState.brakeFactor;s.brakeUnavailable=brakeState.brakeUnavailable
    sample=s
+   local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
+   Rec.record('pose',pose)
    if restoreHold then
     -- Unclear/held routes do not seek a stale parked pose across a restart.
     mission.hold={x=s.x,y=s.y,z=s.z,heading=s.heading};restoreHold=false;persist()
@@ -184,6 +195,8 @@ local function stabilize()
    local motorStart=os.clock()
    local ran,good,why,h=pcall(E.update,s,g)
    E.motorWork=os.clock()-motorStart
+   Rec.record('safety',{generation=generation,goal=g,fault=faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time})
+   Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
    elseif h.gyroFault then
@@ -210,6 +223,7 @@ local function navigate()
   if not recovery and poseFresh(s) then
    local ok,result=pcall(R.sample,s)
    radar=ok and result or {kind='RADAR ERROR',ready=false}
+   Rec.record('radar',{snapshot=radar,poseTime=s.time,generation=gen,error=not ok and tostring(result) or nil})
    if not recovery and generation==gen then
     local current=sample
     if current and os.clock()-current.time<C.sensorTimeout then
@@ -236,6 +250,9 @@ local function navigate()
      else
       if persist() then goal,goalTime=g,os.clock() else goal,goalTime=nil,nil end;report('Drive',nil)
       if faultLatched and goal then goal.noTranslate=true end
+      Rec.record('navigation',{mission=mission,goal=goal,generation=generation})
+      if mission.phase=='ALIGN' or mission.phase=='DESCEND' or mission.phase=='ARRIVED' then Rec.record('arrival',{phase=mission.phase,target=mission.dest,arrivalY=mission.arrivalY,blocker=mission.arrivalBlocker,aligned=mission.arrivalAligned,centerClearance=R.centerClearance(current)}) end
+      if mission.phase=='ARRIVED' then Rec.finish('ARRIVED') else Rec.cancelFinish() end
      end
     end
    end
@@ -246,7 +263,7 @@ end
 local function monitorHealth()
  while true do
   local ok,h=pcall(E.pollHealth)
-  if ok then report('Hardware',#h.issues>0 and table.concat(h.issues,'; ') or h.degraded and 'Kinetic telemetry incomplete - limited cruise' or nil)
+  if ok then Rec.record('motor_health',h);report('Hardware',#h.issues>0 and table.concat(h.issues,'; ') or h.degraded and 'Kinetic telemetry incomplete - limited cruise' or nil)
   else report('Hardware',tostring(h)) end
   sleep(C.healthInterval)
  end
@@ -259,7 +276,7 @@ local function gasLoop()
    local descentAuthorized=g and g.arrivalAligned
    local ok,gas=pcall(E.setGas,g,s,function() return not recovery and not bootResume and not E.health.gyroFault and not E.health.blockDrive and gen==generation and sample and os.clock()-sample.time<C.sensorTimeout and goalTime and os.clock()-goalTime<C.goalTimeout and (not descentAuthorized or (goal and goal.arrivalAligned and V.arrivalSafe(sample,g))) end)
    if not ok then report('Gas',tostring(gas));E.gas.fault=true
-   else report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
+   else Rec.record('balloons',{zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
   end
   sleep(C.gasInterval)
  end
@@ -308,6 +325,9 @@ local function receive()
       if ok then clearGoal();faultLatched=false;faultReason=nil;E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
      end
      if ok and cmd.command~='ping' and not persist() then ok,msg=false,'Blackbox write failed; flight inhibited' end
+     if ok and cmd.command=='depart' then startRecording(mission,false) end
+     Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
+     if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
      reply={id=cmd.id,ok=ok,message=msg or 'Flight accepted'}
      replies[cmd.id]=reply
      history[#history+1]=cmd.id
@@ -440,17 +460,18 @@ local function pressure()
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
   if C.fixedRadarLayout then local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil) end
+  Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState})
   sleep(C.pressureInterval)
  end
 end
 local function bearings()
  while true do
-  local b=E.pollBearings()
+  local b=E.pollBearings();Rec.record('bearings',b)
   report('Bearings',b.limited and ('Sustained propeller stop - limited cruise: '..table.concat(b.stalled,', ')) or nil)
   sleep(1)
  end
 end
 local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Level',stabilize),retry('Navigation',navigate),
- retry('Gas',gasLoop),retry('Receiver',receive),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure))
+ retry('Gas',gasLoop),retry('Receiver',receive),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',Rec.run))
 pcall(E.stopDrive) -- best effort on normal termination; S motors and gas retain last commands.
 if not ok then error(why,0) end

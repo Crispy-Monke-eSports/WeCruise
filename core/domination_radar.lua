@@ -49,10 +49,10 @@ local function read(n)
  local ok,c,r=pcall(function()
   local name='ship_radar_'..n;assert(peripheral.getType(name)=='radar');local p=assert(peripheral.wrap(name));return p.getContact(),p.getRange()
  end)
- if not ok or not A.finite(r) or r<2 then return nil end
- if c==nil then return r,'NO RETURN' end
- if type(c)~='table' or not A.finite(c.distance) or c.distance<0 or c.distance>r+.01 or (c.kind~='terrain' and c.kind~='ship') then return nil end
- return c.distance,c.kind
+ if not ok or not A.finite(r) or r<2 then return nil,nil,nil,not ok and tostring(c) or 'Invalid range' end
+ if c==nil then return r,'NO RETURN',r end
+ if type(c)~='table' or not A.finite(c.distance) or c.distance<0 or c.distance>r+.01 or (c.kind~='terrain' and c.kind~='ship') then return nil,nil,r,'Invalid contact' end
+ return c.distance,c.kind,r
 end
 -- Unit test fixtures may explicitly select the old single-ray model.
 local function legacy(s)
@@ -67,8 +67,8 @@ function R.sample(s)
  local low=R.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true
  for g in pairs(dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
- local readings,jobs={},{}
- for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local d,k=read(name);readings[name]={d,k} end end
+ local readings,jobs={},{};out.readings={}
+ for n in pairs(R.layout) do local name=n;jobs[#jobs+1]=function() local started=os.clock();local d,k,range,err=read(name);readings[name]={d,k};out.readings[name]={raw=d,kind=k or 'UNKNOWN',range=range,error=err,started=started,finished=os.clock(),mount=R.layout[name],direction=dirs[group(name)]} end end
  if parallel and parallel.waitForAll then parallel.waitForAll(table.unpack(jobs)) else for _,job in ipairs(jobs) do job() end end
  for n,p in pairs(R.layout) do
   local g=group(n);local v=dirs[g];local a=out.groups[g];a.count=a.count+1
@@ -89,6 +89,7 @@ function R.sample(s)
     gap=d-math.max(0,extent)
    end
    if k~='NO RETURN' then local wx,wy,wz=R.worldPoint(s,x+v[1]*d,y+v[2]*d,z+v[3]*d);out.hits[n]={kind=k,x=wx,y=wy,z=wz} end
+   out.readings[n].clearance=gap;out.readings[n].hit=out.hits[n]
    a.distance=math.min(a.distance,gap)
   end
  end
