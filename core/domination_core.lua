@@ -297,13 +297,11 @@ local function receive()
     local cmd=p.body
     local function reject(reason) return {id=cmd.id,ok=false,message=reason,state='REJECTED',commandVersion=3,coreSession=audioBoot,sequence=cmd.sequence} end
     local reply=replies[cmd.id]
-    local validSequence=A.finite(cmd.sequence) and cmd.sequence>=1 and cmd.sequence<=9007199254740991 and cmd.sequence==math.floor(cmd.sequence)
-    if cmd.commandVersion~=3 then reply=reject('Incompatible command protocol; update Bridge')
-    elseif cmd.coreSession~=audioBoot then reply=reject('Stale Core session; refresh status')
-    elseif not validSequence or #cmd.id==0 or type(cmd.command)~='string' or #cmd.command>40 or (cmd.data~=nil and type(cmd.data)~='table') then reply=reject('Malformed command')
+    local valid,reason=B.validCommand(cmd,audioBoot)
+    if not valid then reply=reject(reason)
     elseif reply and reply.sequence~=cmd.sequence then reply=reject('Request ID already used')
     elseif not reply and cmd.sequence<=commandSequence then reply=reject('Stale command sequence')
-    elseif not reply and sessionStartedUtc and (not A.finite(cmd.issuedAt) or math.abs(os.epoch('utc')-cmd.issuedAt)>30000) then reply=reject('Expired command')
+    elseif not reply and sessionStartedUtc and (not A.finite(cmd.issuedAt) or math.abs(os.epoch('utc')-cmd.issuedAt)>B.commandFreshness) then reply=reject('Expired command')
     elseif not reply then
      commandSequence=cmd.sequence
      received=received+1

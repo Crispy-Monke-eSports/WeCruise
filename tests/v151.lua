@@ -52,8 +52,8 @@ for _,size in ipairs({{26,12},{51,19},{57,26},{82,37},{112,49}}) do
  b=V.draw(t,model(status,{kind='depart',destination=status.destination,planId='test'}));check(has(b,'confirm') and has(b,'cancel'),'separate confirm screen')
  b=V.draw(t,model(status,{kind='depart',destination=status.destination,planId='old'}));check(not has(b,'confirm'),'stale ID disables confirm')
  b=V.draw(t,model(status,{kind='plan',destination=status.destination}));check(has(b,'confirm'),'save screen')
- b=V.draw(t,model(status,{kind='input',prompt='Destination X'}));check(#b==1 and has(b,'cancel'),'input only allows cancel')
- b=V.draw(t,model(status,{kind='busy'}));check(#b==0,'busy cannot resend')
+ b=V.draw(t,model(status,{kind='input',prompt='Destination X'}));check(#b==2 and has(b,'cancel') and has(b,'hold'),'input allows cancel and priority HOLD')
+ b=V.draw(t,model(status,{kind='busy'}));check(#b==1 and has(b,'hold'),'busy permits only HOLD')
  b=V.draw(t,model(status,{kind='info'}));check(has(b,'cancel'),'info return')
 end
 -- Native 51x19 dashboard: uniform labels, no overlapping click regions, recovery and fault details.
@@ -181,6 +181,10 @@ status.announcementsEnabled=false;tele();ui('timer',timer);check(rowHas('UTROP A
 tap('audio');check(#commands==6 and commands[6].command=='set_announcements' and commands[6].data.enabled==true,'click sends explicit enable');ack()
 check(not has(V.draw(makeScreen(51,19),model(status,nil,false)),'audio'),'offline toggle disabled')
 status.announcementsEnabled=nil;tele();ui('timer',timer);check(not has(V.draw(makeScreen(51,19),model(status)),'audio'),'old Core toggle disabled')
+tap('ping');check(#commands==7,'ordinary command sent without UI blocking')
+local abandoned=commands[7];tap('info');tap('hold',{kind='info'});check(#commands==8 and commands[8].command=='hold' and commands[8].sequence>abandoned.sequence,'HOLD from modal supersedes awaiting normal command')
+resume(1,'rednet_message',2,B.packet('ack',{id=abandoned.id,ok=true,message='stale',commandVersion=3,coreSession=abandoned.coreSession,sequence=abandoned.sequence}));ui('domination_ack')
+check(not rowHas('OK: stale'),'abandoned command ACK ignored');ack()
 ui('term_resize');check(canvas.visible,'terminal resize redraws')
 tap('quit');check(coroutine.status(threads[2])=='dead','click closes console')
 terminal.isColor=function()return false end

@@ -108,7 +108,7 @@ local function receive()
   if id==core and transport then
    if B.valid(p,'status') then
     local body=p.body
-    if body.commandVersion==3 and type(body.coreSession)=='string' and type(body.statusSequence)=='number' and type(body.commandSequence)=='number' then
+    if B.validStatus(body) then
      local new=body.coreSession~=session
      local older=new and sessionStartedUtc and body.sessionStartedUtc and body.sessionStartedUtc<=sessionStartedUtc
      if not older and (new or not lastStatusSequence or body.statusSequence>lastStatusSequence) then

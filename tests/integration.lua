@@ -111,6 +111,14 @@ if fixed then
 end
 run(1);check(not status and targets.S1<0 and targets.S4<0,'gyro starts without modem');check(gas[1]==100,'standby gas untouched');check(noDrive(),'standby stops stale propulsion')
 modem=true;run(1);check(status.phase=='STANDBY' and status.leveling,'standby telemetry')
+check(command('evicted','ping'),'initial ping accepted')
+for i=1,33 do check(command('cache-'..i,'ping'),'cache fill') end
+check(not command('evicted','ping'),'evicted old request rejected by high-water sequence')
+sequence=sequence+1;commandPackets['expired']={sequence=sequence,coreSession=status.coreSession,issuedAt=os.epoch('utc')-31000}
+check(not command('expired','ping'),'expired unexecuted command rejected')
+sequence=sequence+1;commandPackets['old-session']={sequence=sequence,coreSession='previous-core',issuedAt=os.epoch('utc')}
+check(not command('old-session','hold'),'old session HOLD rejected')
+check(command('post-fence','ping'),'new valid request after rejects')
 attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping and polarity');attitude('z',0);run(1)
 local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
 -- Slow climb in mock pose; radar identifies same ground.

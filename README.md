@@ -194,3 +194,7 @@ Spara återställningsfilen separat; om återställning behövs ska de 38
 icke-märkta signalerna vara avstängda före `domination_ship_survey restore`.
 Kör preflight medan skeppet fortfarande är säkrat. Börja med låg fart
 och verifiera att marken och flygkorridoren är fria.
+
+## WeCruise 2.0 – pågående migration på main
+
+Se [migrationsstatus](docs/architecture/migration-status.md), [Flight Recorder](docs/recorder/README.md) och [kommandoprotokoll v3](docs/protocol/command-v3.md). Ändringarna är under utveckling; aktuell CI är diagnostik, inte bevis på fysisk flygprestanda. Core och Bridge behöver köra kompatibel kommandoversion; låt bootloadern synkronisera klienterna från Core innan nya flygorder ges.
