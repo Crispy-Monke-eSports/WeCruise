@@ -26,7 +26,7 @@ assert(not T.step(m,s,gas,diag))
 local disk=dofile('tests/mock_blackbox_fs.lua')
 assert(X.save(X.snapshot(away:view(),true,false,nil,s.time)))
 local _,transit= X.load();assert(transit and transit.testFlight.stage=='TRANSIT' and transit.flightId=='transit','transit persisted with the same base authority')
-local interrupted=F.new(transit);assert(interrupted:resume(s) and interrupted:view().testFlight.stage=='RETURN','interrupted transit returns without experiments')
+local interrupted=F.new(transit);assert(interrupted:resume(s) and interrupted:view().testFlight.stage=='TRANSIT','restart preserves authorized transit to test base')
 local Geo=require('domination_geometry')
 s.x,s.z,s.y,s.heading=433,63,100,0;s.time=s.time+1;scan()
 local _,centerY=Geo.centerReference(s)
@@ -60,7 +60,7 @@ assert(X.save(X.snapshot(f:view(),true,false,nil,s.time)))
 local raw,restored,err=X.load()
 assert(restored and not err and restored.testFlight.stage=='CLIMB' and restored.flightId=='base-test')
 local saved=F.new(restored);assert(saved.bootResume and not saved:contract().movementAuthorized)
-assert(saved:resume(s) and saved:view().testFlight.stage=='ABORT' and saved:view().flightId=='base-test')
+assert(saved:resume(s) and saved:view().testFlight.stage=='REVALIDATE' and saved:view().testFlight.resumeStage=='CLIMB' and saved:view().flightId=='base-test')
 saved:hold(s,'operator HOLD',true);assert(not saved:view().testFlight and not saved:contract().movementAuthorized)
 -- Drive the rest of the staged test with synthetic observations. This
 -- checks state transitions, not a simulator or measured performance.
@@ -113,4 +113,28 @@ s.time=300;s.y=220;scan();m.testFlight=T.new(s);m.testFlight.stage='UP';m.testFl
 T.step(m,s,full,loaded,s.time)
 s.time=325;s.y=220.6;scan();T.step(m,s,full,loaded,s.time)
 s.time=331;scan();T.step(m,s,full,loaded,s.time);assert(m.testFlight.stage=='UP')
+-- A restart in UP at the reported altitude retains four completed pairs,
+-- re-bases the clock, revalidates, and continues directly to DOWN.
+local M=require('domination_mission')
+s.x,s.z,s.y,s.heading,s.time=433,63,224.5,0,500;scan()
+local before=F.new();assert(before:startTest(s,'update-flight'))
+local draft=before:snapshot();draft.testFlight.stage='UP';draft.testFlight.y=240;draft.testFlight.index=4
+draft.testFlight.started=100;draft.testFlight.stageSince=400
+for i=1,4 do draft.testFlight.results[i]={index=i,peak=i,startSpeed=i,seconds=5,distance=10} end
+draft.recordingStarted=true;draft.phase='ALT_HOLD';draft.started=100
+assert(X.save(X.snapshot(draft,true,false,nil,s.time)))
+local _,restoredUpdate=X.load();assert(restoredUpdate.savedTestElapsed==400)
+s.time=2;scan()
+local update=F.new(restoredUpdate);assert(update:resume(s))
+local resumed=update:snapshot()
+assert(resumed.flightId=='update-flight' and resumed.recordingStarted and resumed.testFlight.index==4 and #resumed.testFlight.results==4)
+assert(resumed.testFlight.stage=='REVALIDATE' and resumed.testFlight.resumeStage=='UP' and resumed.testFlight.started==-398)
+T.step(resumed,s,full,loaded,s.time)
+s.time=5.1;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFlight.stage=='UP')
+s.time=5.2;scan();T.step(resumed,s,full,loaded,s.time)
+s.time=35.3;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFlight.stage=='DOWN')
+-- Interrupted destructive output is never replayed on startup.
+resumed.testFlight.stage='FULL_FORWARD';resumed.testFlight.trial=1;resumed.testFlight.y=C.cruiseY
+T.resume(resumed,s);assert(resumed.testFlight.stage=='REVALIDATE' and resumed.testFlight.resumeStage=='TRIAL_RECOVER' and resumed.testFlight.trial==2)
+assert(not T.actuation(resumed.testFlight.stage) and resumed.testFlight.faultResults[1].interrupted)
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')

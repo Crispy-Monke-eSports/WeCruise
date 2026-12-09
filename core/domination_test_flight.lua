@@ -4,7 +4,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
 local T={version=2,radius=1200,seconds=3600}
-local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,ABORT=true,RETURN=true}
+local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
 local targets={4,8,math.huge,math.huge}
 -- All entries are fixed onboard policy, never arbitrary motor orders from Bridge.
 -- The final trial deliberately allows impact. It runs last because recovery
@@ -95,6 +95,8 @@ function T.valid(q)
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
+ if q.stage=='REVALIDATE' and not ({CLIMB=true,TURN=true,SETTLE=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
+ if q.resumeY~=nil and (not A.finite(q.resumeY) or q.resumeY<C.minY or q.resumeY>C.guardY) then return false end
  return true
 end
 local function stage(q,s,name)
@@ -118,6 +120,42 @@ function T.abort(m,s,reason)
   stage(q,s,'RETURN');q.reason=reason;return
  end
  stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
+end
+-- Rebase monotonic timers after a computer reboot. Keep completed results
+-- and the authorized destination; never resume a raw actuator pulse blindly.
+function T.resume(m,s)
+ local q=m.testFlight
+ if not q or q.stage=='RETURN' then return false end
+ local elapsed=m.savedTestElapsed or math.max(0,q.stageSince-q.started)
+ q.started=s.time-elapsed
+ q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil
+ if q.stage=='ABORT' then q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;return false end
+ if q.stage=='TRANSIT' then return false end
+ local nextStage=q.stage=='REVALIDATE' and q.resumeStage or q.stage
+ local nextY=q.stage=='REVALIDATE' and (q.resumeY or q.y) or q.y
+ if q.version~=T.version and (modes[nextStage] or nextStage=='TRIAL_PREP' or nextStage=='TRIAL_RECOVER') then
+  T.abort(m,s,'TEST_VERSION_CHANGED');return false
+ end
+ q.version=T.version
+ if modes[nextStage] then
+  q.faultResults=q.faultResults or {}
+  q.faultResults[#q.faultResults+1]={name=nextStage,reason='RESTART_INTERRUPTED',interrupted=true}
+  if nextStage=='FULL_FORWARD' then
+   q.faultResults[#q.faultResults+1]={name='FULL_BRAKE',reason='NO_CONTINUOUS_ACCELERATION',interrupted=true}
+   q.trial=modes.FULL_BRAKE
+  end
+  nextStage='TRIAL_RECOVER';nextY=C.cruiseY
+ elseif nextStage=='ACCEL' or nextStage=='BRAKE' then
+  -- Incomplete acceleration/braking pairs are not valid measurements.
+  -- Repeat only this pair after revalidation, preserving completed pairs.
+  q.peak=0;q.brakeX=nil;q.brakeZ=nil;q.brakeSpeed=nil;nextStage='TURN'
+ end
+ q.resumeStage=nextStage;q.resumeY=nextY;q.y=A.clamp(s.y,C.minY,C.guardY)
+ q.resumeHeading=q.resumeHeading or q.heading;q.heading=s.heading%360
+ stage(q,s,'REVALIDATE')
+ m.phase='ALT_HOLD';m.localManeuver=nil;m.liftHold=nil
+ m.message='Test paused for restart - revalidating'
+ return true
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
 local function goal(s,q)
@@ -148,6 +186,31 @@ function T.step(m,s,gas,diag,now)
   return abort(q.reason)
  end
  if s.time<q.started or s.time-q.started>T.seconds then return abort('TEST_TIME_LIMIT') end
+ if q.stage=='REVALIDATE' then
+  m.phase='ALT_HOLD'
+  local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true
+  -- No raw actuator override is legal here. Verify fresh observations and
+  -- settle before issuing a new stage goal; saturation at the measured
+  -- vertical ceiling is not a reason to block the vertical trial forever.
+  local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN'
+  if fresh and gaps.ready and stopped(s) and diag and not diag.severe and (vertical or good) then
+   q.dwell=q.dwell or s.time
+   if s.time-q.dwell>=3 then
+    local nextStage=q.resumeStage
+    q.y=q.resumeY or q.y;q.heading=q.resumeHeading or q.heading
+    q.resumeStage=nil;q.resumeY=nil;q.resumeHeading=nil
+    if nextStage=='CLIMB' then
+     m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading}
+     m.departY=q.y
+    end
+    if nextStage=='UP' or nextStage=='DOWN' then q.verticalX=s.x;q.verticalZ=s.z end
+    stage(q,s,nextStage)
+    -- Remain on a normal hold until the next complete evaluation.
+   end
+  else q.dwell=nil end
+  if q.stage=='REVALIDATE' and s.time-q.stageSince>300 then return abort('RESTART_REVALIDATION_TIMEOUT') end
+  m.message='TEST REVALIDATE';return g
+ end
  -- Active destructive pulses deliberately tolerate attitude, low clearance and
  -- loss of reserve. A real Core/pose/hardware failure still revokes authority.
  if T.experimental(q.stage) then

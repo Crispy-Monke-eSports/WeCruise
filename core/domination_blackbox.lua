@@ -65,6 +65,10 @@ local function valid(d)
   if d.testFlight~=nil then
    if not Test.valid(d.testFlight) or m.originalTarget.x~=433 or m.originalTarget.z~=63 or m.originalTarget.clearance~=1 then return nil,'Invalid test mission' end
    m.testFlight=d.testFlight
+   if d.testElapsed~=nil then
+    if not A.finite(d.testElapsed) or d.testElapsed<0 then return nil,'Invalid test elapsed time' end
+    m.savedTestElapsed=d.testElapsed
+   end
   end
   if d.recordingStarted~=nil and type(d.recordingStarted)~='boolean' then return nil,'Invalid recording start state' end
   if d.recordingPending~=nil and type(d.recordingPending)~='boolean' then return nil,'Invalid recording pending state' end
@@ -107,7 +111,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
  return {schema=X.version,phase=recovering and not fault and 'SENSOR_RECOVERY' or m.phase,resumePhase=m.phase,message=m.message,
-  testFlight=m.dest and m.testFlight or nil,siteSearch=m.dest and m.siteSearch or nil,originalTarget=(m.dest or m.pending) and (m.originalTarget or m.dest or m.pending) or nil,
+  testFlight=m.dest and m.testFlight or nil,testElapsed=m.dest and m.testFlight and (m.savedTestElapsed or math.max(0,now-m.testFlight.started)) or nil,siteSearch=m.dest and m.siteSearch or nil,originalTarget=(m.dest or m.pending) and (m.originalTarget or m.dest or m.pending) or nil,
   recorderFlightId=m.dest and m.recordingStarted~=false and m.flightId or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
   recordingStarted=m.dest and m.recordingStarted==true or nil,recordingPending=m.dest~=nil and m.recordingStarted==false or nil,
   departureMode=m.dest and m.departureMode or nil,destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,

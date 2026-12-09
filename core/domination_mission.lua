@@ -82,10 +82,7 @@ end
 -- Never restore stale descent permission or rotate during a renewed climb.
 function M.resume(m,s)
  if not m.dest then return end
- if m.testFlight and m.testFlight.stage~='RETURN' then
-  if m.testFlight.stage=='ABORT' then m.testFlight.stage='CLIMB' end
-  Test.abort(m,s,'RESTART')
- end
+ local resumeTest=m.testFlight and m.testFlight.stage~='RETURN' and Test.resume(m,s)
  D.reset(m)
  local prior=m.phase;local wasReturning=m.returning==true
  if m.savedElapsed then
@@ -97,6 +94,8 @@ function M.resume(m,s)
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  local wasLocal=m.localManeuver;m.localManeuver=nil
+ m.savedTestElapsed=nil
+ if resumeTest then return end
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then
   m.phase=m.siteSearch.stage=='SELECTED' and 'ALIGN' or 'SEARCH_SITE';m.arrivalDecisionId=nil;m.message='Revalidating authorized site search';return
  end

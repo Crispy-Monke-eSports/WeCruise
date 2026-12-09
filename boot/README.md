@@ -63,3 +63,7 @@ På respektive Audio/Passenger-dator kan `set wecruise.audio_volume 1.5` (0–3)
 En engångsmigrering flyttar äldre checkpoint- och loggfiler och befintliga egna utrop från äldre ljudkataloger. Ingen data skrivs över. En konflikt bland checkpointens filer stoppar starten. Andra konflikter lämnas kvar och skrivs ut i terminalen. En bekräftad lokal reserv från en äldre version kan fortfarande använda den gamla checkpointvägen; övergången pekar endast den vägen till det gemensamma beständiga tillståndet. Den nuvarande Core-koden använder `/data/` direkt.
 
 `python3 tools/packaging/check_roles.py --syntax` kontrollerar Lua-syntax, storlek och lokala beroenden för både aktuellt rollpaket och den gamla startövergångens obligatoriska filer. Själva offline- och migrationsflödet testas med CraftOS-mockar i `tests/boot_update.lua`, inklusive körning genom tidigare verkliga loaderimplementationer.
+
+## Uppdatering under testflygning
+
+När skeppet befinner sig stabilt i ett vanligt testmoment (exempelvis en höjdplatå i `UP`), avbryt Core-programmet med Ctrl+T och kör `wecruise_boot` igen. Bootloadern hämtar senaste main. Ingen ny testorder eller HÅLL behövs; samma flyg-ID och Recorder behålls och testfasen återvalideras. Uppdateringen är inte en avbrottsfri hot swap: nivåregleringen är pausad medan programmet inte kör. Kör inte detta under en destruktiv motorpuls eller ett kraftbortfallsprov. Ett explicit HÅLL avbryter testet. Vid misslyckad återvalidering återgår testet till normal avbrottshantering.
