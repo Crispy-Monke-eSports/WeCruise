@@ -46,6 +46,7 @@ end
 local B=require('domination_bus')
 -- Exercise real passenger UI coroutines with monitor-touch and Rednet mocks.
 local time=0;os.clock=function()return time end;os.getComputerID=function()return 1 end;os.epoch=function()return 10000+math.floor(time*1000)end
+os.queueEvent=function()end
 local mon,canvas,threads
 window={create=function(_,x,y,w,h)canvas=makeScreen(w,h);return canvas end}
 peripheral={find=function()return mon end,wrap=function()return mon end,getName=function()return 'passenger_monitor' end}

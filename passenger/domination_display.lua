@@ -131,7 +131,7 @@ local function number(n,decimals)
  if not finite(n) then return '--' end
  local str=string.format('%.'..decimals..'f',n)
  if tonumber(str)==0 then str=str:gsub('^-','') end
- return str:gsub('%.',',')
+ return (str:gsub('%.',',')) -- Only the text, not gsub's replacement count.
 end
 local function grouped(n,decimals)
  if not finite(n) then return '--' end

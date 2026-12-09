@@ -52,6 +52,11 @@ parallel={waitForAny=function(_,u)ui=u;local c=coroutine.create(u);local ok,e=co
 sleep=function()coroutine.yield()end
 mon=monitor(82,37);assert(loadfile('passenger/domination_display.lua'))('2')
 local draw=up(ui,'draw');local tokens=up(draw,'tokens');local big=up(draw,'big');local compact=up(big,'compactBitmap')
+local number=up(draw,'number')
+local altitude={'Höjd Y',number(185.7,1)}
+check(altitude[2]=='185,7' and altitude[3]==nil,'altitude has no accidental replacement-count subtitle')
+check(select('#',number(185,0))==1 and number(185,0)=='185','integer formatting returns only text')
+check(select('#',number(nil,1))==1,'missing value returns only text')
 local name='Trädgårdsbasen';local native='Tr'..string.char(228)..'dg'..string.char(229)..'rdsbasen'
 check(tokens(name)=='TRbDGaRDSBASEN','UTF-8 destination')
 check(tokens(native)==tokens(name),'native keyboard destination matches UTF-8')
@@ -96,6 +101,7 @@ local function journey(w,h)
  local threads={};local journeyTouch;local now=0;local seq=0
  os.clock=function()return now end
  os.getComputerID=function()return 3 end
+ os.queueEvent=function()end
  rednet={receive=function()return coroutine.yield()end}
  os.pullEvent=function(_,...)return coroutine.yield(...)end
  parallel.waitForAny=function(...)
