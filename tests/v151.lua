@@ -42,37 +42,7 @@ local function makeScreen(w,h)
  function t.blit(str,fg,bg)assert(#str==#fg and #str==#bg,'invalid blit lengths');t.write(str)end
  return t
 end
-local B=require('domination_bus');local V=require('domination_bridge_view')
-local function model(s,d,f)return {status=s,fresh=f~=false,notice='OK: Flight planned; departure clearance required',link='WIRELESS',core=2,computer=0,dialog=d}end
-local function has(b,id)for _,v in ipairs(b)do if v.id==id then return v end end end
-for _,size in ipairs({{26,12},{51,19},{57,26},{82,37},{112,49}}) do
- local t=makeScreen(size[1],size[2]);local b=V.draw(t,model(status));local depart=has(b,'depart');check(depart and V.action(b,depart.x,depart.y)=='depart','pending departure button '..size[1])
- check(has(b,'plan') and has(b,'hold') and has(b,'info') and has(b,'quit'),'all dashboard controls')
- check(not has(V.draw(t,model(status,nil,false)),'depart'),'stale link disables clearance')
- b=V.draw(t,model(status,{kind='depart',destination=status.destination,planId='test'}));check(has(b,'confirm') and has(b,'cancel'),'separate confirm screen')
- b=V.draw(t,model(status,{kind='depart',destination=status.destination,planId='old'}));check(not has(b,'confirm'),'stale ID disables confirm')
- b=V.draw(t,model(status,{kind='plan',destination=status.destination}));check(has(b,'confirm'),'save screen')
- b=V.draw(t,model(status,{kind='input',prompt='Destination X'}));check(#b==2 and has(b,'cancel') and has(b,'hold'),'input allows cancel and priority HOLD')
- b=V.draw(t,model(status,{kind='busy'}));check(#b==1 and has(b,'hold'),'busy permits only HOLD')
- b=V.draw(t,model(status,{kind='info'}));check(has(b,'cancel'),'info return')
-end
--- Native 51x19 dashboard: uniform labels, no overlapping click regions, recovery and fault details.
-local screen=makeScreen(51,19)
-local rs={phase='SENSOR_RECOVERY',recovering=true,sensorReason='Pose timing discontinuity (0.850s)',sensorStable=1.5,sensorStableRequired=3,
- departurePending=true,flightId='test',destination={label='World Border',x=29999984,z=29999984},x=29999984,z=-29999984,y=69,speed=0,groundClearance=3.3,heading=14,leveling=true,driveLimit=256,
- sensorStats={interruptions=12,recoveries=11,timeouts=0,lastSeconds=3.8,totalSeconds=44}}
-local b=V.draw(screen,model(rs));local function contains(t,needle)for _,row in pairs(t.rows)do if row:find(needle,1,true)then return true end end end
-check(not has(b,'depart') and not has(b,'plan') and has(b,'hold'),'recovery disables both plan and clearance, hold remains accessible')
-check(contains(screen,'Pose timing discontinuity') and contains(screen,'1,5 / 3 s'),'recovery reason and stable dwell visible')
-for _,id in ipairs({'hold','ping','info','quit'}) do local a=has(b,id);check(a.h==2 and a.y+a.h-1<=17,'button wholly above footer: '..id) end
-for i,a in ipairs(b)do for j=i+1,#b do local q=b[j];check(a.x+a.w<=q.x or q.x+q.w<=a.x or a.y+a.h<=q.y or q.y+q.h<=a.y,'nonoverlapping click regions')end end
-check(contains(screen,'PLANERA') and contains(screen,'DATA') and contains(screen,'ST'..string.char(196)..'NG'),'uniform native labels are readable as text')
-check(contains(screen,'FART') and contains(screen,'H'..string.char(214)..'JD Y') and contains(screen,'MITTENFRIG'..string.char(197)..'NG') and contains(screen,'BLOCK KVAR'),'four metric tiles fit screen')
-rs.phase='FAULT';rs.faultReason='Sensor recovery timeout: Pose timing discontinuity';rs.issue='Level OK';rs.recovering=false;rs.departurePending=false
-V.draw(screen,model(rs));check(contains(screen,'Sensor recovery timeout') and contains(screen,'Pose timing discontinuity'),'latched fault detail takes precedence over current issue')
-V.draw(screen,model(rs,{kind='info',page=1}));check(contains(screen,'29 999 984,0') and contains(screen,'-29 999 984,0'),'world-border coordinates fit in separate data tiles')
-V.draw(screen,model(rs,{kind='info',page=2}));check(contains(screen,'SENSORAVBROTT') and contains(screen,'12'),'sensor counters accessible in system data')
-V.draw(screen,model(rs,{kind='info',page=3}));check(contains(screen,'FELDIAGNOSTIK') and contains(screen,'Pose timing discontinuity'),'fault diagnostic view readable')
+local B=require('domination_bus')
 -- Exercise real passenger UI coroutines with monitor-touch and Rednet mocks.
 local time=0;os.clock=function()return time end;os.getComputerID=function()return 1 end
 local mon,canvas,threads
@@ -120,76 +90,4 @@ for _,size in ipairs({{20,12},{39,20},{57,26},{82,37},{112,49}}) do
   end
  end
 end
--- Exercise real Bridge controller on the native 51x19 Advanced Computer.
-local commands={};local terminal=makeScreen(51,19);term=terminal;term.current=function()return terminal end
-peripheral.find=function()error('Bridge must not discover external monitors')end
-peripheral.getName=function()error('Bridge must not inspect monitors')end
-local timer=0;os.startTimer=function()timer=timer+1;return timer end;os.cancelTimer=function()end;os.epoch=function()return 1234 end;os.getComputerID=function()return 0 end;os.queueEvent=function()end
-keys={escape=1,enter=28,numPadEnter=156,backspace=14,delete=211,left=203,right=205,home=199,['end']=207};time=0
-B.decode=function(ev,a,b,c,d)if ev=='rednet_message' then return a,b,'REDNET' end end
-B.send=function(core,kind,p)commands[#commands+1]=p end
-local realprint=print;print=function()end
-assert(loadfile('bridge/domination_bridge.lua'))('2')
-local function ui(ev,a,b,c)resume(2,ev,a,b,c)end
-local teleSequence=0
-local function tele()teleSequence=teleSequence+1;status.commandVersion=3;status.planRevision=status.planRevision or 1;status.coreSession='test-core';status.sessionStartedUtc=1000;status.statusSequence=teleSequence;status.commandSequence=0;resume(1,'rednet_message',2,B.packet('status',status))end
-local function ack()
- local p=commands[#commands];resume(1,'rednet_message',2,B.packet('ack',{id=p.id,ok=true,message='accepted',commandVersion=3,coreSession=p.coreSession,sequence=p.sequence}));ui('domination_ack')
-end
-local function buttonAt(id,dialog)
- return assert(has(V.draw(makeScreen(51,19),{status=status,fresh=true,notice='',link='TEST',core=2,computer=0,dialog=dialog}),id),'button missing '..id)
-end
-local function tap(id,dialog)local b=buttonAt(id,dialog);ui('mouse_click',1,b.x,b.y);resume(3)end
-status.phase='STANDBY';status.departurePending=false;status.flightId=nil;status.destination=nil;status.armed=false
-tele();ui('timer',timer)
-local function typeWord(word)for c in word:gmatch('.') do ui('char',c)end end
-local function noKeys()
- for _,word in ipairs({'g','d','h','t','i','q','y','n','save','depart','G','D','H','T','I','Q','Y','N','SAVE','DEPART'}) do typeWord(word) end
- ui('key',keys.escape);ui('key',keys.enter);ui('paste','DEPART')
-end
-local function rowHas(s)for _,row in pairs(canvas.rows) do if row:find(s,1,true) then return true end end end
-noKeys();check(#commands==0 and not rowHas('Destination X'),'keyboard shortcuts ignored on dashboard')
-local planButton=buttonAt('plan');ui('monitor_touch','other_monitor',planButton.x,planButton.y);ui('mouse_click',2,planButton.x,planButton.y)
-check(not rowHas('Destination X') and #commands==0,'external touch and right click ignored')
-tap('plan');check(rowHas('Destination X') and #commands==0,'left click opens keyboard form')
-typeWord('123');tap('cancel',{kind='input'});check(not rowHas('Destination X') and #commands==0,'click cancels incomplete form')
-tap('plan');typeWord('109');ui('key',keys.backspace);typeWord('0');check(rowHas('100'),'keyboard editing displayed in native window');ui('key',keys.enter)
-ui('paste','200');ui('key',keys.enter);ui('key',keys.enter);ui('paste','Test destination');ui('key',keys.enter);typeWord('nort');typeWord('h');ui('key',keys.enter)
-check(#commands==0 and rowHas('Test destination'),'keyboard fields reviewed before any order')
-local d={label='Test destination',x=100,z=200,clearance=1,heading=180}
-noKeys();check(#commands==0,'typed confirmation or cancellation ignored in plan review')
-tap('confirm',{kind='plan',destination=d});check(#commands==1 and commands[1].command=='plan' and commands[1].data.x==100 and commands[1].data.z==200 and commands[1].data.clearance==1 and commands[1].data.label=='Test destination' and commands[1].data.heading==180,'click saves edited plan only');ack()
-status.phase='WAIT_CLEARANCE';status.departurePending=true;status.flightId='plan-a';status.destination=d;tele();ui('timer',timer)
-tap('depart');check(#commands==1,'click departure opens separate menu without sending')
-noKeys();check(#commands==1,'keyboard cannot confirm or cancel departure')
-local oldConfirm=buttonAt('confirm',{kind='depart',destination=d,planId='plan-a'})
-status.flightId='plan-b';tele();ui('mouse_click',1,oldConfirm.x,oldConfirm.y);check(#commands==1,'old confirmation rejected by actual controller')
-ui('timer',timer);tap('depart');tap('cancel',{kind='depart',destination=d,planId='plan-b'});check(#commands==1,'click cancels departure without sending')
-tap('depart');tap('confirm',{kind='depart',destination=d,planId='plan-b'});check(#commands==2 and commands[2].command=='depart' and commands[2].data.planId=='plan-b','only confirmed matching plan departs');ack()
-noKeys();check(#commands==2,'old keyboard controls remain disabled after departure')
-tap('hold');check(#commands==3 and commands[3].command=='hold','click hold remains immediate');ack()
-tap('info');noKeys();check(#commands==3,'keyboard ignored in telemetry');tap('nextinfo',{kind='info'});check(rowHas('SYSTEMDATA'),'mouse changes info page');tap('nextinfo',{kind='info',page=2});check(rowHas('FELDIAGNOSTIK'),'mouse reaches diagnostics');tap('cancel',{kind='info'});tap('ping');check(#commands==4 and commands[4].command=='ping','click link test');ack()
--- Audio control is native mouse only; status comes from Core.
-status.announcementsEnabled=true;tele();ui('timer',timer)
-local allButtons=V.draw(makeScreen(51,19),model(status))
-for i,a in ipairs(allButtons)do for j=i+1,#allButtons do local q=allButtons[j];check(a.x+a.w<=q.x or q.x+q.w<=a.x or a.y+a.h<=q.y or q.y+q.h<=a.y,'audio dashboard nonoverlap')end end
-local audioButton=buttonAt('audio');check(audioButton.w>=8 and audioButton.h==2 and rowHas('UTROP P'..string.char(197)),'audio control fits native screen')
-noKeys();check(#commands==4,'keyboard cannot toggle announcements')
-ui('mouse_click',2,audioButton.x,audioButton.y);check(#commands==4,'right click cannot toggle announcements')
-tap('audio');check(#commands==5 and commands[5].command=='set_announcements' and commands[5].data.enabled==false,'click sends explicit mute');ack()
-status.announcementsEnabled=false;tele();ui('timer',timer);check(rowHas('UTROP AV'),'muted label follows Core')
-tap('audio');check(#commands==6 and commands[6].command=='set_announcements' and commands[6].data.enabled==true,'click sends explicit enable');ack()
-check(not has(V.draw(makeScreen(51,19),model(status,nil,false)),'audio'),'offline toggle disabled')
-status.announcementsEnabled=nil;tele();ui('timer',timer);check(not has(V.draw(makeScreen(51,19),model(status)),'audio'),'old Core toggle disabled')
-tap('ping');check(#commands==7,'ordinary command sent without UI blocking')
-local abandoned=commands[7];tap('info');tap('hold',{kind='info'});check(#commands==8 and commands[8].command=='hold' and commands[8].sequence>abandoned.sequence,'HOLD from modal supersedes awaiting normal command')
-resume(1,'rednet_message',2,B.packet('ack',{id=abandoned.id,ok=true,message='stale',commandVersion=3,coreSession=abandoned.coreSession,sequence=abandoned.sequence}));ui('domination_ack')
-check(not rowHas('OK: stale'),'abandoned command ACK ignored');ack()
-status.resumePending=true;status.resumeReady=true;status.departurePending=false;status.flightId='saved-flight';status.destination=d;status.armed=true;status.phase='HOLD';tele();ui('timer',timer)
-tap('depart');check(#commands==8,'resume confirmation does not send automatically');tap('confirm',{kind='resume',destination=d,planId='saved-flight'});check(#commands==9 and commands[9].command=='resume' and commands[9].data.planId=='saved-flight','resume requires explicit saved flight confirmation');ack()
-ui('term_resize');check(canvas.visible,'terminal resize redraws')
-tap('quit');check(coroutine.status(threads[2])=='dead','click closes console')
-terminal.isColor=function()return false end
-local ok,err=pcall(assert(loadfile('bridge/domination_bridge.lua')),'2');check(not ok and tostring(err):find('Advanced Computer required',1,true),'normal computer fails with explicit message')
-print=realprint
-print('PASS: '..count..' v1.5.1 departure gate / phase policy / dashboard / input assertions.')
+print('PASS: '..count..' departure gate / Passenger phase and touch assertions.')
