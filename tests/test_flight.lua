@@ -149,4 +149,17 @@ s.time=35.3;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFligh
 resumed.testFlight.stage='FULL_FORWARD';resumed.testFlight.trial=1;resumed.testFlight.y=C.cruiseY
 T.resume(resumed,s);assert(resumed.testFlight.stage=='REVALIDATE' and resumed.testFlight.resumeStage=='TRIAL_RECOVER' and resumed.testFlight.trial==2)
 assert(not T.actuation(resumed.testFlight.stage) and resumed.testFlight.faultResults[1].interrupted)
+-- Residual yaw after an extreme turn must not trap destructive trial 4.
+s.x,s.z,s.y,s.time=433,63,185,900;s.speed=.2;s.vyWorld=.2;s.yawRate=.35;s.tilt=1.2;scan()
+local prep={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
+prep.testFlight.stage='TRIAL_PREP';prep.testFlight.trial=4
+local pg=T.step(prep,s,gas,diag,s.time)
+assert(prep.testFlight.stage=='TRIAL_PREP' and prep.testFlight.prepBlocker=='HORIZONTAL_SPEED' and pg.testSettle and pg.emergencyBrake)
+s.time=911;scan();T.step(prep,s,gas,diag,s.time)
+assert(prep.testFlight.stage=='YAW_STARBOARD' and prep.testFlight.trialStartYaw==.35 and prep.testFlight.trialStartTilt==1.2)
+prep.testFlight.stage='TRIAL_PREP';prep.testFlight.stageSince=900;s.speed=.7;scan()
+T.step(prep,s,gas,diag,s.time);assert(prep.testFlight.stage=='TRIAL_PREP' and prep.testFlight.prepBlocker=='HORIZONTAL_SPEED')
+s.speed=.1;s.yawRate=.1;s.vyWorld=0;s.tilt=.1;s.y=180;scan()
+pg=T.step(prep,s,gas,diag,s.time)
+assert(prep.testFlight.prepBlocker=='ALTITUDE' and pg.climbLimit>.35)
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')

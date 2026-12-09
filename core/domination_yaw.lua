@@ -9,6 +9,7 @@ function M.step(f,s,g,dt,heading,err,hard,max,use)
  local normalTurn=g and (g.avoidance or g.arrivalPrecision or g.searchMovement)
  local testProfile=g and g.testTurn and g.testTurnProfile
  local yawBudget=turn and (testProfile=='LEGACY' and 80 or testProfile=='FAST' and 192 or normalTurn and 80 or C.alignYawMax) or C.yawMax
+ if g and g.testSettle and g.rotationBlocked and not g.travel then yawBudget=C.alignYawMax end
  if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
  local rateCap=(turn and (testProfile=='LEGACY' and 3 or testProfile=='FAST' and 5 or normalTurn and 3 or C.alignRate) or 1)*P.turn(s)/(1+0.10*s.speed)

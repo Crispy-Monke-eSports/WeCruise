@@ -111,7 +111,7 @@ function T.valid(q)
  return true
 end
 local function stage(q,s,name)
- q.stage=name;q.stageSince=s.time;q.dwell=nil;q.verticalProgress=nil
+ q.stage=name;q.stageSince=s.time;q.dwell=nil;q.verticalProgress=nil;q.prepBlocker=nil
 end
 function T.returnHome(m,s,reason)
  local q=m.testFlight
@@ -171,6 +171,28 @@ function T.resume(m,s)
  return true
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
+-- Destructive trials need repeatable initial conditions, not docking
+-- precision. Accept slight residual motion after ten seconds and log it.
+local function trialSettled(s,q)
+ if stopped(s) then return true end
+ return s.time-q.stageSince>=10 and s.speed<=.3 and math.abs(s.vyWorld)<=.25
+  and math.abs(s.yawRate)<=.5 and s.tilt<1.5
+end
+local function trialBlocker(s,q,good,gaps,prep,target)
+ if not good then return 'LIFT_RESERVE' end
+ if not gaps.ready then return 'RADAR' end
+ if math.abs(s.y-target)>1 then return 'ALTITUDE' end
+ if prep and (not gaps.down or gaps.down<45) then return 'DOWN_CLEARANCE' end
+ if prep and (not gaps.up or gaps.up<20) then return 'UP_CLEARANCE' end
+ if prep and range(s)>=T.radius-100 then return 'TEST_AREA_MARGIN' end
+ if not trialSettled(s,q) then
+  local relaxed=s.time-q.stageSince>=10
+  if s.speed>(relaxed and .3 or .15) then return 'HORIZONTAL_SPEED' end
+  if math.abs(s.vyWorld)>(relaxed and .25 or .15) then return 'VERTICAL_SPEED' end
+  if math.abs(s.yawRate)>(relaxed and .5 or .25) then return 'YAW_RATE' end
+  return 'TILT'
+ end
+end
 local function goal(s,q)
  local up,down=V.limits(s,q.y,false)
  return {x=s.x,z=s.z,y=q.y,heading=q.heading,testStage=q.stage,testIndex=q.index,
@@ -206,7 +228,9 @@ function T.step(m,s,gas,diag,now)
   -- settle before issuing a new stage goal; saturation at the measured
   -- vertical ceiling is not a reason to block the vertical trial forever.
   local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN'
-  if fresh and gaps.ready and stopped(s) and diag and not diag.severe and (vertical or good) then
+  local trialResume=q.resumeStage=='TRIAL_PREP' or q.resumeStage=='TRIAL_RECOVER'
+  if trialResume then g.testSettle=true end
+  if fresh and gaps.ready and (stopped(s) or trialResume and trialSettled(s,q)) and diag and not diag.severe and (vertical or good) then
    q.dwell=q.dwell or s.time
    if s.time-q.dwell>=3 then
     local nextStage=q.resumeStage
@@ -244,12 +268,12 @@ function T.step(m,s,gas,diag,now)
   local stoppedForward=q.stage=='FULL_BRAKE' and s.time-q.stageSince>=.2 and along<=.15
   if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) or stoppedForward then
    q.faultResults=q.faultResults or {}
-   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,endSpeed=s.speed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
+   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,startTilt=q.trialStartTilt,startYaw=q.trialStartYaw,startVy=q.trialStartVy,endSpeed=s.speed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
    if q.stage=='FULL_FORWARD' then
     -- Brake at the attained speed, without an intervening coast or recovery.
     q.trial=q.trial+1;stage(q,s,'FULL_BRAKE')
     q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
-    q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed
+    q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialStartTilt=s.tilt;q.trialStartYaw=s.yawRate;q.trialStartVy=s.vyWorld
    else
     stage(q,s,'TRIAL_RECOVER')
    end
@@ -260,12 +284,13 @@ function T.step(m,s,gas,diag,now)
  if range(s)>T.radius then return abort('TEST_AREA') end
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
-  g.y=math.max(q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true
-  if stopped(s) and good and gaps.ready and math.abs(s.y-g.y)<=1 then
+  g.y=math.max(q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true;g.testSettle=true
+  q.prepBlocker=trialBlocker(s,q,good,gaps,false,g.y)
+  if not q.prepBlocker then
    if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
    q.trial=q.trial+1;stage(q,s,'TRIAL_PREP')
-  elseif s.time-q.stageSince>300 then return abort('TRIAL_RECOVERY_FAILED') end
-  m.message='TEST RECOVERY';return g
+  elseif s.time-q.stageSince>300 then return abort('TRIAL_RECOVERY_FAILED_'..q.prepBlocker) end
+  m.message='TEST RECOVERY'..(q.prepBlocker and (' '..q.prepBlocker) or '');return g
  end
  if s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
  if not fresh or not gaps.ready then
@@ -280,7 +305,7 @@ function T.step(m,s,gas,diag,now)
  -- severe controller conditions, missing telemetry and corridor checks remain.
  if not good and not vertical and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
- if not vertical and s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort('STAGE_TIMEOUT') end
+ if not vertical and s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort(q.stage=='TRIAL_PREP' and ('TRIAL_PREP_TIMEOUT_'..(q.prepBlocker or 'UNKNOWN')) or 'STAGE_TIMEOUT') end
  local g=goal(s,q)
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
@@ -397,13 +422,17 @@ function T.step(m,s,gas,diag,now)
   elseif expired then return abort('VERTICAL_TIMEOUT_NOT_SETTLED')
   end
  elseif q.stage=='TRIAL_PREP' then
-  m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true;g.climbLimit=1.4;g.descentLimit=.35
-  if good and stopped(s) and math.abs(s.y-q.y)<=1 and gaps.down>=45 and gaps.up>=20 and range(s)<T.radius-100 then
-   q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=0;q.trialPeakYaw=0;q.trialPeakSpeed=0;q.trialPeakSink=0
+  m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true
+  g.climbLimit,g.descentLimit=V.limits(s,q.y,false);g.emergencyBrake=true;g.testSettle=true
+  q.prepBlocker=trialBlocker(s,q,good,gaps,true,q.y)
+  if not q.prepBlocker then
+   q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialY=s.y;q.trialMinY=s.y
+   q.trialStartTilt=s.tilt;q.trialStartYaw=s.yawRate;q.trialStartVy=s.vyWorld
+   q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
    stage(q,s,trial.name)
   end
  end
- m.message='TEST '..q.stage..' '..(q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))
+ m.message='TEST '..q.stage..' '..(q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))..(q.prepBlocker and (' '..q.prepBlocker) or '')
  return g
 end
 return T
