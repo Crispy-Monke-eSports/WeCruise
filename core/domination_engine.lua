@@ -221,11 +221,12 @@ function E.setGas(g,s,stillValid,refresh)
    jobs={}
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
-     if stillValid and not stillValid() then return end
      local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     local lease=stillValid and function()return stillValid(target>r.target)end or nil
+     if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then
       r.requested=targets[r.name];r.attempted=target
-      local result=Gateway.burner(r.name,target,stillValid)
+      local result=Gateway.burner(r.name,target,lease)
       r.writeStarted=result.started;r.writeFinished=result.finished;r.writeOK=result.ok;r.writeStale=result.stale;r.writeAttempted=result.attempted
       if result.stale then Rec.event('actuator.burner_superseded',{burner=r.name,attempted=result.attempted,ok=result.ok,target=target,previous=r.target}) end
       if result.ok then

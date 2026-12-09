@@ -47,7 +47,9 @@ function M.start(m,d,s)
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
  local localY=Guidance.localAltitude(s,dest,m.arrivalHeading)
- m.localManeuver=localY~=nil;if localY then m.effectiveCruiseY=localY end
+ m.localManeuver=localY~=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil
+ if localY then m.effectiveCruiseY=localY
+ else local dynamic=Guidance.dynamicAltitude(s,dest);if dynamic then m.effectiveCruiseY=dynamic;m.dynamicCruise=true end end
  m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.siteSearch=nil;m.recordingStarted=false
  m.phase,m.message='DEPART','Climb before translation';return true
@@ -57,7 +59,7 @@ function M.hold(m,s,reason)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.effectiveCruiseY=nil;m.localManeuver=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
+ m.effectiveCruiseY=nil;m.localManeuver=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.performance=nil
  m.siteSearch=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.departureMode=nil;m.recordingStarted=nil;m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
@@ -93,7 +95,7 @@ function M.resume(m,s)
  m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
- local wasLocal=m.localManeuver;m.localManeuver=nil
+ local wasLocal=m.localManeuver;m.localManeuver=nil;m.departTurnHeading=nil;m.approachTransitY=nil
  m.savedTestElapsed=nil
  if resumeTest then return end
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then
@@ -115,7 +117,8 @@ function M.resume(m,s)
  else
   local localY=Guidance.localAltitude(s,m.dest,m.arrivalHeading)
   m.localManeuver=localY~=nil
-  if localY then m.effectiveCruiseY=localY elseif wasLocal then m.effectiveCruiseY=C.cruiseY end
+  if localY then m.effectiveCruiseY=localY;m.dynamicCruise=nil elseif wasLocal then m.effectiveCruiseY=C.cruiseY end
+  if m.dynamicCruise and not localY and not Guidance.dynamicAltitude(s,m.dest) then m.effectiveCruiseY=C.cruiseY;m.dynamicCruise=nil end
   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,P.cruise(m))
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
@@ -143,6 +146,19 @@ function M.step(m,s,gas,diag,now,searchClock)
   end
  end
  P.update(m,s,gas,diag,V.floorY(s),now)
+ -- A low-route candidate is not a map. If live forward terrain blocks
+ -- it, return to the original high route only through a guarded climb.
+ if m.dynamicCruise and not m.testFlight and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then
+  local gaps=R.clearances(s);local terrain=false
+  for n,h in pairs(s.radar and s.radar.hits or {}) do if n:match('^fore_') and h.kind=='terrain' then terrain=true end end
+  if terrain and gaps.ready and finite(gaps.fore) and finite(gaps.up)
+   and gaps.fore<(gaps.radius or 80)+25+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
+   and gaps.up>C.cruiseY-s.y+10 then
+   m.dynamicCruise=nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.effectiveCruiseY=C.cruiseY
+   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.max(s.y,C.cruiseY)
+   m.departSettled=nil;m.phase='DEPART';m.reserveSince=nil;m.reserveReady=nil;D.reset(m)
+  end
+ end
  local g
  if m.testFlight and m.testFlight.stage~='RETURN' and m.testFlight.stage~='TRANSIT' then g=Test.step(m,s,gas,diag,now) end
  local searchUtc

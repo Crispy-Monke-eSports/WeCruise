@@ -145,7 +145,17 @@ function K.protect(s,g)
   for _,gap in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[gap]) or gaps[gap]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then searchBlocked=true end end
   if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
  end
- local moving=localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local concurrentBlocked=false
+ if g.departureTurn or g.transitDescent then
+  concurrentBlocked=not gaps.ready or not low or low<C.maneuverMinClearance or not u or u<upLimit or s.tilt>=C.maneuverSoftTilt
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if not A.finite(gaps[n]) or gaps[n]<radius+10 then concurrentBlocked=true end
+  end
+  if g.transitDescent then
+   concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
+  end
+ end
+ local moving=concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -157,7 +167,7 @@ function K.protect(s,g)
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
-   if not g.arrivalRecovery then safe.y=s.y end;safe.descentLimit=0
+   if not g.arrivalRecovery and not g.departureTurn then safe.y=s.y end;safe.descentLimit=0
   end
  end
  if not searchBlocked and g.arrivalAligned and g.arrivalRequestedY then

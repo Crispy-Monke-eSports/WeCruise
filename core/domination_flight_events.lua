@@ -22,7 +22,7 @@ function E.advance(m,s)
   if m.testFlight and m.testFlight.stage=='TRANSIT' then return end
   local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
   if not m.avoid and not m.avoidBlocked and m.distanceTotal>2000 and remaining<=1000 and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN') then E.emit(m,'before_arrival') end
-  if m.phase=='DESCEND' then E.emit(m,'descent') end
+  if m.phase=='DESCEND' or m.approachTransitY then E.emit(m,'descent') end
   if m.phase=='ARRIVED' then E.emit(m,'arrival') end
  end
 end

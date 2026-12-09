@@ -19,6 +19,33 @@ function G.localAltitude(s,d,heading)
  if y>=C.cruiseY or gaps.up<5+y-s.y then return nil end
  return y
 end
+-- Select a lower short-route altitude only from a complete, fresh radar
+-- snapshot. Fixed beams are not a terrain map; the live guard remains active.
+function G.dynamicAltitude(s,d)
+ local dist=A.norm(d.x-s.x,d.z-s.z)
+ if dist<=C.localManeuverDistance or dist>C.dynamicCruiseDistance or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
+ local gaps=R.clearances(s)
+ if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
+ -- Project the destination onto the currently observed body axes; require
+ -- extra space for the entire hull/turn and a conservative braking reserve.
+ local h=math.rad(s.heading);local dx,dz=d.x-s.x,d.z-s.z
+ local along=dx*math.sin(h)+dz*math.cos(h);local side=dx*math.cos(h)-dz*math.sin(h)
+ local margin=gaps.radius+15
+ for n,need in pairs({fore=math.max(0,along),aft=math.max(0,-along),port=math.max(0,side),starboard=math.max(0,-side)}) do
+  if not finite(gaps[n]) or gaps[n]<need+margin then return nil end
+ end
+ local target=math.max(C.dynamicCruiseMinY,s.y,s.radar.surfaceRefY+C.dynamicCruiseBuffer,V.floorY(s)+C.dynamicCruiseBuffer)
+ if target>=C.cruiseY or gaps.up<target-s.y+10 then return nil end
+ return target
+end
+function G.turnDuringClimb(s,speedLimit)
+ local gaps=R.clearances(s)
+ if not gaps.ready or not gaps.radius or not P.physics(s) or s.brakeUnavailable or s.tilt>=2 or s.speed>(speedLimit or .3) or not finite(gaps.down) or gaps.down<C.maneuverMinClearance or not finite(gaps.up) or gaps.up<10 then return false end
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false end
+ end
+ return true
+end
 function G.terrain(s)
  local r=s.radar
  return r and r.kind=='terrain' and r.ready and finite(r.clearance) and finite(r.surfaceRefY) and s.tilt<8
@@ -77,7 +104,7 @@ function G.navigate(M,m,s,gas)
   elseif math.abs(s.vyWorld)>0.25 then blocker='VERTICAL_SPEED'
   elseif s.tilt>=2 then blocker='TILT'
   elseif math.abs(s.yawRate)>0.5 then blocker='YAW_RATE'
-  elseif math.abs(A.angle(m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
+  elseif math.abs(A.angle(m.departTurnHeading or m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
   elseif s.speed>0.3 then blocker='HORIZONTAL_SPEED'
   elseif not gas or not gas.ready then blocker='GAS'
   elseif not m.reserveReady then blocker='LIFT_RESERVE' end
@@ -92,6 +119,17 @@ function G.navigate(M,m,s,gas)
    if not radarOK then m.departRadarHold=m.departRadarHold or math.min(m.departY,s.y);g.y=m.departRadarHold;m.message='Waiting for downward radar'
    elseif settled then m.message='Settling at cruise altitude'
    else m.message='Climbing vertically to cruise altitude' end
+   -- Start turning while still climbing, only after the swept hull has
+   -- room, healthy gas/physics and usable stabilization reserve.
+   if not m.localManeuver and not m.testFlight and radarOK and canDepart and gas and gas.ready and not m.liftHold
+    and (m.reserveReady or m.reserveReason=='DWELL' or m.reserveReason=='VERTICAL_SPEED') and G.turnDuringClimb(s) then
+    m.departTurnHeading=dist>1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or m.arrivalHeading
+    g.heading=m.departTurnHeading;g.alignTurn=true;g.departureTurn=true;g.brakeOnly=true
+    m.message='Climbing and aligning concurrently'
+   elseif m.departTurnHeading then
+    -- Do not turn back toward the old heading on a transient lost corridor.
+    m.departTurnHeading=s.heading;g.heading=s.heading;g.rotationBlocked=true
+   end
    g.departureSettling=radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
    g.preferGas500=false;return profile(s,g,false)
   end
@@ -140,7 +178,7 @@ function G.navigate(M,m,s,gas)
   m.phase='REALIGN';m.alignSince=nil;m.aligned=false;m.approachHeading=nil
  end
  local approachDistance=m.arrivalReposition and .35 or 1
- local approachY=m.arrivalRepositionY or P.cruise(m)
+ local approachY=m.arrivalRepositionY or m.approachTransitY or P.cruise(m)
  if m.phase=='REALIGN' then
   if dist<=approachDistance and s.speed<0.3 then m.phase='ALIGN';m.alignSince=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil
   else
@@ -166,6 +204,20 @@ function G.navigate(M,m,s,gas)
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
+   -- Begin a conservative transit descent before final docking alignment.
+   -- This is never landing authorization: stop above a 30-block buffer.
+   if not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
+    and dist<=C.approachDescentDistance and courseError<=5 and s.speed<=C.approachDescentSpeed+.1 and ground and G.turnDuringClimb(s,C.approachDescentSpeed+.1) then
+    local lowY=math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer)
+    if lowY<approachY-1 or m.approachTransitY then
+     m.approachTransitY=math.min(P.cruise(m),math.max(lowY,m.approachTransitY or lowY))
+     g.y=m.approachTransitY;g.transitDescent=true;g.speedLimit=C.approachDescentSpeed
+     m.message='Cruise approach - descending within observed clearance'
+    end
+   elseif m.approachTransitY then
+    -- Hold the acquired altitude; do not keep descending on lost evidence.
+    g.y=math.max(s.y,m.approachTransitY);g.descentLimit=0
+   end
    if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
    else
     -- Do not turn toward final docking heading during horizontal approach.
@@ -179,9 +231,11 @@ function G.navigate(M,m,s,gas)
     g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
     g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
    end
-   return profile(s,g,false)
+   local profiled=profile(s,g,false)
+   if m.approachTransitY and not g.transitDescent then profiled.descentLimit=0 end
+   return profiled
   end
-  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil
+  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil
  end
  return Arrival.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,gap,parked,centerOK,centerReason)
 end

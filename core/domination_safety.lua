@@ -136,13 +136,18 @@ function S.gasGoal(pose,intent,ctx,now)
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
  return safe
 end
-function S.gasValid(pose,original,latest,g,ctx,now)
+function S.gasValid(pose,original,latest,g,ctx,now,increasing)
  if not original or not latest or original.generation~=ctx.generation
   or now>original.validUntil then return false end
  local safe=S.gasGoal(pose,latest,ctx,now)
  if not safe or not g then return false end
  if safe.testActuation~=g.testActuation then return false end
  if g.testActuation then return true end
+ if increasing and pose.vyWorld<-.12 and not safe.radarClimbBlocked and (safe.y and safe.y<=pose.y or safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery) then
+  -- Adding lift during an actual sink remains useful after a modest target
+  -- change or descent revocation. Never grant a stale deflation write.
+  return true
+ end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
  -- Do not keep descending toward a superseded lower target.
  if g.y and g.y<pose.y then

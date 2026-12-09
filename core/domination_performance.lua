@@ -45,7 +45,7 @@ function P.update(m,s,gas,diag,floor,now)
  if not m.dest then return end
  -- Compare independently sampled telemetry against the evaluation clock, not the earlier pose timestamp.
  local observed=now or s.observedAt or s.time
- local p=P.physics(s,observed);local target=m.arrivalRepositionY or P.cruise(m)
+ local p=P.physics(s,observed);local target=m.arrivalRepositionY or m.approachTransitY or P.cruise(m)
  local flight=m.phase=='DEPART' or m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN'
  if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
  local gasFresh=gas and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4))
@@ -77,7 +77,7 @@ function P.update(m,s,gas,diag,floor,now)
   m.liftHold=true;m.performance='INSUFFICIENT_LIFT';return
  end
  if not p or not A.finite(s.pressure) then m.liftHold=true;m.performance='PHYSICS_UNAVAILABLE';return end
- if s.vyWorld<-.35 or (m.phase~='DEPART' and s.y<target-3) or plateau then m.liftHold=true end
+ if (not m.approachTransitY and (s.vyWorld<-.35 or (m.phase~='DEPART' and s.y<target-3))) or plateau then m.liftHold=true end
  if m.liftHold and m.reserveReady and math.abs(s.y-(m.phase=='DEPART' and m.departY or target))<=P.departTolerance() then m.liftHold=nil end
  m.performance=m.liftHold and 'LIFT_LIMITED' or (target<C.cruiseY and 'ADAPTIVE_CRUISE' or 'NORMAL')
 end
