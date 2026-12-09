@@ -98,7 +98,7 @@ function T.valid(q)
  return true
 end
 local function stage(q,s,name)
- q.stage=name;q.stageSince=s.time;q.dwell=nil
+ q.stage=name;q.stageSince=s.time;q.dwell=nil;q.verticalProgress=nil
 end
 function T.returnHome(m,s,reason)
  local q=m.testFlight
@@ -198,9 +198,13 @@ function T.step(m,s,gas,diag,now)
   end
   return abort('TELEMETRY_OR_RESERVE')
  end
- if not good and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
+ local vertical=q.stage=='UP' or q.stage=='DOWN'
+ -- Collective saturation is a useful result of a vertical performance test,
+ -- not by itself a reason to cancel the rest of the experiment. Real tilt,
+ -- severe controller conditions, missing telemetry and corridor checks remain.
+ if not good and not vertical and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
- if s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort('STAGE_TIMEOUT') end
+ if not vertical and s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort('STAGE_TIMEOUT') end
  local g=goal(s,q)
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
@@ -249,9 +253,33 @@ function T.step(m,s,gas,diag,now)
   g.descentLimit=math.min(2.5,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
   -- Experimental vertical target remains inside the observed corridor.
   if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
-  if math.abs(s.y-q.y)<=.5 and stopped(s) then
+  -- An unreachable altitude is a measured outcome, not a failed mission.
+  -- Require sustained near-zero vertical motion AND no meaningful progress.
+  local p=q.verticalProgress
+  if not p then
+   p={startY=s.y,bestY=s.y,anchorY=s.y,progressSince=s.time,peakSpeed=0}
+   q.verticalProgress=p
+  end
+  local direction=q.stage=='UP' and 1 or -1
+  if direction*(s.y-p.bestY)>0 then p.bestY=s.y end
+  p.peakSpeed=math.max(p.peakSpeed,direction*s.vyWorld)
+  if direction*(p.bestY-p.anchorY)>=.5 then
+   p.anchorY=p.bestY;p.progressSince=s.time;p.stillSince=nil
+  end
+  if stopped(s) and math.abs(s.vyWorld)<=.08 then p.stillSince=p.stillSince or s.time else p.stillSince=nil end
+  local reached=math.abs(s.y-q.y)<=.5 and stopped(s)
+  local plateau=p.stillSince and s.time-p.stillSince>=30 and s.time-p.progressSince>=30
+  local expired=s.time-q.stageSince>=240
+  if reached or plateau or (expired and stopped(s)) then
+   q.verticalResults=q.verticalResults or {}
+   q.verticalResults[#q.verticalResults+1]={stage=q.stage,reason=reached and 'TARGET_REACHED' or plateau and 'ALTITUDE_PLATEAU' or 'STAGE_TIMEOUT',
+    targetY=q.y,startY=p.startY,bestY=p.bestY,endY=s.y,seconds=s.time-q.stageSince,peakSpeed=p.peakSpeed,
+    gasVolume=gas.volume,gasFull=gas.full,pressure=s.pressure,collective=diag and diag.collective,saturated=diag and diag.saturated}
    if q.stage=='UP' then q.y=C.cruiseY-20;stage(q,s,'DOWN')
    else q.y=C.cruiseY;q.trial=1;q.faultResults={};stage(q,s,'TRIAL_PREP') end
+   -- Publish the next target, not a stale climb command, in the new generation.
+   g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
+  elseif expired then return abort('VERTICAL_TIMEOUT_NOT_SETTLED')
   end
  elseif q.stage=='TRIAL_PREP' then
   m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true;g.climbLimit=1.4;g.descentLimit=.35

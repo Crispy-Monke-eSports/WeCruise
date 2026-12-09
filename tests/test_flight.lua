@@ -97,4 +97,20 @@ T.abort(m,s,'HOLD');assert(m.testFlight.stage=='ABORT' and not T.actuation(m.tes
 -- Newer gas observation is legal at actual evaluation time.
 s.tilt=0;s.yawRate=0;s.time=100;scan();local fresh={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,heading=0},reserveReady=true,phase='DEPART'}
 assert(T.step(fresh,s,{ready=true,time=100.05},diag,100.1) and fresh.testFlight.stage=='TURN')
+-- Reproduce the reported 224.5-block plateau below the 240-block target.
+s.time=200;s.y=224.5;s.speed=0;s.vyWorld=0;s.tilt=0;s.yawRate=0;s.heading=0;scan()
+m={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,y=s.y,heading=0},reserveReady=true,phase='ALT_HOLD'}
+m.testFlight.stage='UP';m.testFlight.y=240
+local full={ready=true,full=true,volume=13500}
+local loaded={collective=56,saturated=true}
+assert(T.step(m,s,full,loaded,s.time) and m.testFlight.stage=='UP')
+s.time=229;scan();T.step(m,s,full,loaded,s.time);assert(m.testFlight.stage=='UP')
+s.time=231;scan();g=T.step(m,s,full,loaded,s.time)
+assert(m.testFlight.stage=='DOWN' and g.y==165 and m.testFlight.verticalResults[1].reason=='ALTITUDE_PLATEAU')
+assert(m.testFlight.verticalResults[1].bestY==224.5 and m.testFlight.verticalResults[1].gasVolume==13500)
+-- Progress resets the plateau timer even if movement is extremely slow.
+s.time=300;s.y=220;scan();m.testFlight=T.new(s);m.testFlight.stage='UP';m.testFlight.y=240
+T.step(m,s,full,loaded,s.time)
+s.time=325;s.y=220.6;scan();T.step(m,s,full,loaded,s.time)
+s.time=331;scan();T.step(m,s,full,loaded,s.time);assert(m.testFlight.stage=='UP')
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')
