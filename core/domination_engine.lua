@@ -35,17 +35,30 @@ local function derate(snapshot,now)
    end
   end
  end
- local reductions={}
- for n in pairs(affected) do
-  local m=snapshot.motors[n];local group=stressGroup(n)
-  local base=math.min(stressCaps[group] or groupMax[group],math.abs(E.cmd[n] or m.target or groupMax[group]))
-  if not A.finite(base) then base=0 end
-  local cap=math.max(0,math.floor(base*.75))
-  reductions[group]=math.min(reductions[group] or groupMax[group],cap)
+ local groups,peaks={},{}
+ for n in pairs(affected) do groups[stressGroup(n)]=true end
+ -- A stationary motor on a shared overloaded network must not teach a
+ -- zero ceiling. Use the actual highest group readback, not a pending
+ -- write or the smallest of four lift commands.
+ for n,m in pairs(snapshot.motors) do
+  local group=stressGroup(n)
+  if groups[group] and A.finite(m.target) then
+   peaks[group]=math.max(peaks[group] or 0,math.abs(m.target))
+  end
  end
  for group,max in pairs(groupMax) do
-  if reductions[group] then
-   stressCaps[group]=reductions[group];stressLast[group]=now;stressProbe[group]=now
+  if groups[group] then
+   local prior=stressCaps[group] or max
+   local peak=peaks[group] or 0
+   -- One reduction, then wait for the lower target to actually be
+   -- observed. A pulse beyond the normal hardware ceiling may only
+   -- require restoring the normal ceiling, not reducing it further.
+   local first=stressCaps[group]==nil
+   if peak>0 and (first or (peak<=prior+1 and now-(stressProbe[group] or now)>=1)) then
+    stressCaps[group]=math.min(prior,math.floor(peak*.75))
+    stressProbe[group]=now
+   end
+   stressLast[group]=now
   elseif stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
    stressCaps[group]=math.min(max,stressCaps[group]+1);stressProbe[group]=now
    if stressCaps[group]>=max then stressCaps[group]=nil end
@@ -164,29 +177,6 @@ function E.update(s,g,lease)
  local h=E.healthForFlight(s.time,g)
  if not s.pressure then h.degraded=true end
  local out,diag=F.step(E.controller,s,g,h)
- -- Derate normal outputs symmetrically to preserve the intended pitch,
- -- roll and differential yaw ratios. Direct test commands are deliberately
- -- unmodified; their overload interrupts the pulse in Core.
- local caps=h.stressCaps or {};local groups={lift={},main={},side={}}
- for n,v in pairs(out) do
-  if not (diag.testOverride and diag.testOverride[n]~=nil) then
-   local list=groups[stressGroup(n)];list[#list+1]=n
-  end
- end
- for group,list in pairs(groups) do
-  local cap=caps[group]
-  if cap then
-   local peak=0;for _,n in ipairs(list)do peak=math.max(peak,math.abs(out[n]))end
-   if peak>cap then for _,n in ipairs(list)do out[n]=A.round(out[n]*cap/peak)end end
-  end
- end
- diag.stressCaps=caps;diag.stressLimited=true
- if not caps.lift and not caps.main and not caps.side then diag.stressLimited=false end
- if caps.main then
-  E.controller.appliedMain=(out.M1+out.M2)/2;E.controller.main=E.controller.appliedMain
-  E.controller.yaw=(out.M1-out.M2)/2;diag.appliedMain=E.controller.appliedMain
- end
- if caps.side then E.controller.side=out.T1 end
  -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
  local ok,err,stale=apply(out,false,lease,diag.testOverride and diag.testActuation or nil)

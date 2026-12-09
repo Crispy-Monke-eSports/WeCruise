@@ -280,6 +280,8 @@ stallBearing=nil;run(30);check((status.phase=='CRUISE' or status.phase=='ALT_HOL
 local stressFlight=status.flightId
 stress=true;run(1.5);check(status.phase~='FAULT' and noDrive(),'temporary overload stops drive without losing route')
 stress=false;run(8);check(not status.faultLatched and status.flightId==stressFlight and status.leveling,'temporary overload recovers automatically')
+local learnedLift=require('domination_engine').health.stressCaps.lift
+check(learnedLift and learnedLift>0 and learnedLift<C.liftMax and math.abs(targets.S1)<=learnedLift,'lift remains at learned non-overloaded ceiling')
 stress=true;run(6.5);check(status.phase=='FAULT' and noDrive(),'persistent overstress still latches fault')
 stress=false;run(2);check(status.phase=='FAULT' and status.leveling and noDrive(),'persistent fault does not auto-resume')
 check(flight('go2',d),'re-arm after health recovery');run(45)

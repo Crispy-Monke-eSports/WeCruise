@@ -232,6 +232,12 @@ local function room(s,gaps)
 end
 function T.step(m,s,gas,diag,now)
  local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
+ -- Do not advance to another experimental pulse while a network is
+ -- still overloaded. Core will interrupt an active pulse once; this
+ -- guard avoids spending a subsequent trial on a non-running motor.
+ if diag and diag.transientOverstress then
+  m.message='TEST KINETIC RECOVERY';return V.recoveryGoal(s,math.max(s.y,q.y))
+ end
  local gaps=R.clearances(s)
  local observed=now or s.observedAt or s.time
  local fresh=P.physics(s,observed) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and A.finite(s.pressure) and s.pressure>=C.pressureMin

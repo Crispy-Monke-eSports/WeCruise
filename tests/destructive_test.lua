@@ -43,4 +43,14 @@ mission.testFlight.trial=19;mission.testFlight.stage='OVERDRIVE_BANK_PORT'
 assert(T.interruptOverstress(mission,s))
 assert(mission.testFlight.stage=='TRIAL_RECOVER' and mission.testFlight.faultResults[1].reason=='KINETIC_OVERSTRESS' and mission.testFlight.faultResults[1].interrupted)
 assert(not T.interruptOverstress(mission,s),'same overload is not recorded twice')
+local oldTrial=mission.testFlight.trial
+s.time=s.time+20;H.refresh(s)
+local recovering=T.step(mission,s,{ready=true},{transientOverstress=true},s.time)
+assert(recovering.recoveryHold and not recovering.testStage and mission.testFlight.stage=='TRIAL_RECOVER' and mission.testFlight.trial==oldTrial,'wait for actual network recovery before spending next trial')
+local targets={S1=64,S2=32,S3=-48,S4=-16,M1=200,M2=-100,T1=256}
+local scale=F.limitStress(targets,nil,{lift=32,main=100,side=128})
+assert(scale.lift==.5 and targets.S1==32 and targets.S2==16 and targets.S3==-24 and targets.S4==-8 and targets.M1==100 and targets.M2==-50 and targets.T1==128)
+targets={S1=256,S2=-256,S3=32,S4=-32,M1=0,M2=0,T1=256}
+F.limitStress(targets,{S1=256,S2=-256,T1=256},{lift=16,main=100,side=128})
+assert(targets.S1==256 and targets.S2==-256 and targets.T1==256 and targets.S3==16,'only exact destructive overrides exempt from learned caps')
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

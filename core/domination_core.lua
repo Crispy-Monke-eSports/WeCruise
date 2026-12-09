@@ -314,9 +314,11 @@ local function navigate()
       if tm.testFlight and tm.recordingStarted and (rs.status=='FAILED' or rs.storagePaused or (rs.freeSpace and rs.freeSpace<128*1024*1024)) then flight:abortTest(current,'RECORDER_CAPACITY') end
       local q=flight:view().siteSearch
       if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
-      navigationInput=Replay.navigation(flight,current,E.gas,E.diag,now,searchUtc)
+      local navDiag=E.diag
+      if E.health.transientOverstress then navDiag=State.copy(navDiag or {});navDiag.transientOverstress=true end
+      navigationInput=Replay.navigation(flight,current,E.gas,navDiag,now,searchUtc)
       navigationOrdinal=navigationOrdinal+1;navigationInput.ordinal=navigationOrdinal
-      passed,g=pcall(flight.step,flight,current,E.gas,E.diag,now,function()return searchUtc end);gen=flight.generation
+      passed,g=pcall(flight.step,flight,current,E.gas,navDiag,now,function()return searchUtc end);gen=flight.generation
       navigationInput.goal=State.copy(g);navigationInput.afterGeneration=gen
       navigationInput.after=flight:view()
      end
