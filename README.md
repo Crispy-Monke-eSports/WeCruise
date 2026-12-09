@@ -29,6 +29,7 @@ Förlorad Bridge-länk avbryter inte en godkänd färd. Efter omstart eller sens
 - [Radarer, skrov och fysisk konfiguration](SUBLEVEL_BUILD_ADAPTATION.md)
 - [Gränssnittsprinciper](docs/architecture/ui-guidelines.md)
 - [Protokoll och orderarbitrering](docs/protocol/command-v4.md)
+- [Begränsad testflygning](docs/architecture/test-flight.md)
 - [Recorder, export och replay](docs/recorder/README.md)
 - [GitHub Actions på main](https://github.com/Crispy-Monke-eSports/WeCruise/actions/workflows/main-diagnostics.yml)
 
