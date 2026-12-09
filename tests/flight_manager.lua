@@ -25,4 +25,7 @@ local held=F.new({phase='HOLD'});assert(not held.bootResume and not held:contrac
 f:hold(p,'hold',true);assert(not f:contract().movementAuthorized and not f:intent(1.1))
 assert(not f:publishIntent(goal,gen,1,7))
 assert(f:fault(p,'fault') and f.faultLatched);f:hold(p,'hold',false);assert(f.faultLatched)
+assert(not f:plan({x=1,z=2,clearance=1},p,'blocked'),'fault prevents new plan')
+assert(not f:prepareDirect({x=1,z=2,clearance=1},p,'blocked-direct'),'fault prevents direct approval')
+assert(f:ackFault(p) and not f.faultLatched and not f:contract().movementAuthorized and not f:view().dest)
 print('PASS: Flight Manager authority, snapshot isolation, revision, intent expiry and generation fencing')

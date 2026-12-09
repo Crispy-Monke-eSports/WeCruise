@@ -6,7 +6,7 @@ local function scan()
  s.radar=R.project(s,rows);s.physics={time=s.time,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}
 end
 scan()
-local f=F.new();assert(not f:startTest(s,'test'),'off-base height denied')
+local f=F.new();local away=F.new();s.x=933;scan();assert(away:startTest(s,'transit'),'safe off-base start accepted');assert(away:view().testFlight.stage=='TRANSIT' and away:view().dest.x==433 and away:view().dest.z==63 and away:contract().movementAuthorized);s.x=433;scan()
 local m={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,y=s.y,heading=0},reserveReady=true,phase='DEPART'}
 local gas={ready=true};local diag={collective=48,saturated=false}
 local function step()
@@ -22,8 +22,11 @@ assert(m.testFlight.index==2 and m.testFlight.stage=='TURN')
 T.abort(m,s,'RESTART');assert(m.testFlight.stage=='ABORT');s.speed=2;s.vzWorld=2;g=step();assert(g.emergencyBrake and g.brakeOnly and m.testFlight.stage=='ABORT');s.speed=0;s.vzWorld=0;step();assert(m.testFlight.stage=='RETURN' and m.dest.x==433 and m.dest.z==63 and m.dest.clearance==1 and m.phase=='DEPART')
 assert(not T.step(m,s,gas,diag))
 -- Check that the actual Flight Manager accepts exactly one new test
--- mission only when stationary at the base and preserves its durable ID.
+-- mission when stationary with fresh sensors and preserves its durable ID.
 local disk=dofile('tests/mock_blackbox_fs.lua')
+assert(X.save(X.snapshot(away:view(),true,false,nil,s.time)))
+local _,transit= X.load();assert(transit and transit.testFlight.stage=='TRANSIT' and transit.flightId=='transit','transit persisted with the same base authority')
+local interrupted=F.new(transit);assert(interrupted:resume(s) and interrupted:view().testFlight.stage=='RETURN','interrupted transit returns without experiments')
 local Geo=require('domination_geometry')
 s.x,s.z,s.y,s.heading=433,63,100,0;s.time=s.time+1;scan()
 local _,centerY=Geo.centerReference(s)

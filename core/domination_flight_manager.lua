@@ -54,6 +54,7 @@ function F:setMessage(msg)
  local m=self.store:snapshot();if m.message~=msg then m.message=msg;self.store:publish(m) end
 end
 function F:plan(data,pose,id)
+ if self.faultLatched then return false,'Kvittera systemfelet först' end
  local m=self.store:snapshot()
  local ok,msg=M.plan(m,data,pose,id)
  if ok then m.planRevision=1;self:clearIntent();self.store:publish(m) end
@@ -68,10 +69,16 @@ end
 function F:startTest(pose,id)
  local Test=require('domination_test_flight')
  if self.bootResume or self.holdPending or self.faultLatched or self:view().pending or (self:view().dest and self:view().phase~='ARRIVED') then return false,'Test requires idle authorized base' end
- if not Test.eligible(pose) then return false,'Test requires stationary base X433 Z63 hover 1 and fresh sensors' end
+ if not Test.eligible(pose) then return false,'Test kräver stillastående skepp och friska sensorer' end
  local m=self.store:snapshot();local ok,msg=M.plan(m,Test.base(),pose,id);if not ok then return false,msg end
  ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
- m.testFlight=Test.new(pose);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY);m.planRevision=1
+ m.testFlight=Test.new(pose)
+ if Test.atBase(pose) then
+  m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
+ else
+  m.testFlight.stage='TRANSIT';m.message='Flyger till testbasen'
+ end
+ m.planRevision=1
  self:clearIntent();self.store:publish(m);return true,'Test flight authorized; automatic base return'
 end
 function F:abortTest(pose,reason)
@@ -80,7 +87,7 @@ function F:abortTest(pose,reason)
 end
 -- Prepare on a private copy. Core persists this draft before publication.
 function F:prepareDirect(data,pose,id)
- if self.bootResume or self.holdPending then return nil,'Flight authority unavailable' end
+ if self.bootResume or self.holdPending or self.faultLatched then return nil,'Flight authority unavailable' end
  local m=self.store:snapshot()
  local ok,msg=M.plan(m,data,pose,id)
  if not ok then return nil,msg end
@@ -90,7 +97,7 @@ function F:prepareDirect(data,pose,id)
  return m
 end
 function F:commitDirect(m,generation)
- if self.generation~=generation or self.holdPending or self.bootResume then return false end
+ if self.generation~=generation or self.holdPending or self.bootResume or self.faultLatched then return false end
  self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m)
  return true
 end
@@ -99,6 +106,7 @@ function F:matches(data)
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
 end
 function F:clearance(data,pose)
+ if self.faultLatched then return false,'Kvittera systemfelet först' end
  if not self:matches(data) or not self:view().pending then return false,'No matching pending flight plan revision' end
  local m=self.store:snapshot();local ok,msg=M.clearance(m,data.planId,pose)
  if ok then self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m) end
@@ -125,6 +133,11 @@ function F:hold(pose,reason,clearFault)
  local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
  if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
  self.store:publish(m)
+end
+function F:ackFault(pose)
+ if not self.faultLatched or self.holdPending then return false,'Inget aktuellt fel att kvittera' end
+ self:hold(pose,'Fel kvitterat - håller position',true)
+ return true,'Fel kvitterat'
 end
 function F:fault(pose,reason)
  if self.faultLatched then return false end

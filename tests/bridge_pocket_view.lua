@@ -40,6 +40,8 @@ local copy=table.concat(display.lines,'\n');assert(not copy:find('Core #',1,true
 m.fresh=false;V.draw(display,m);copy=table.concat(display.lines,'\n');assert(not copy:find('185.0',1,true),'stale pose is not displayed as live')
 m.fresh=true;s.phase='FAULT';s.faultReason='motor failure';s.returning=true;s.testFlight={stage='SPEED'}
 V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('Systemfel',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
+s.faultAckReady=false;assert(not has(V.draw(display,m),'ack_fault'),'active fault disables acknowledge')
+s.faultAckReady=true;assert(has(V.draw(display,m),'ack_fault') and not has(V.draw(display,m),'plan'),'healthy fault exposes separate acknowledgement')
 m.notice='Avvisad: Lång felorsak från Core';local b=V.draw(display,m)
 assert(has(b,'detail:notice'),'full message accessible')
 assert(table.concat(display.lines,'\n'):find('Order avvisad',1,true),'rejection is summarized in Swedish')

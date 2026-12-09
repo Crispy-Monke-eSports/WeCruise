@@ -48,6 +48,7 @@ local fields={
 local function newFlight()
  if not fresh() or not commands.session then notice='Ingen aktuell Core-länk';return end
  if status.recovering then notice='Sensoråterhämtning pågår';return end
+ if status.phase=='FAULT' or status.faultLatched then notice='Kvittera systemfelet först';return end
  page='plan';offset=0;dialog=draft or {kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label};draft=nil
 end
 local function nextField()
@@ -180,6 +181,8 @@ local function ui()
    elseif action=='quit' and not dialog then running=false;return
    elseif action=='cancel' then dialog=nil;draft=nil;offset=0;notice='Avbrutet'
    elseif action=='hold' then perform('hold')
+   elseif action=='ack_fault' and not dialog then
+    if fresh() and status and (status.phase=='FAULT' or status.faultLatched) and status.faultAckReady==true then perform('ack_fault') end
    elseif action=='confirm' then confirm()
    elseif action=='search' and dialog and dialog.kind=='arrival' and dialog.searchLimits then
     dialog.kind='search_confirm';dialog.destination=status.destination;offset=0

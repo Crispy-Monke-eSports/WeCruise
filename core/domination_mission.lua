@@ -145,7 +145,7 @@ function M.step(m,s,gas,diag,now,searchClock)
  end
  P.update(m,s,gas,diag,V.floorY(s),now)
  local g
- if m.testFlight and m.testFlight.stage~='RETURN' then g=Test.step(m,s,gas,diag) end
+ if m.testFlight and m.testFlight.stage~='RETURN' and m.testFlight.stage~='TRANSIT' then g=Test.step(m,s,gas,diag) end
  local searchUtc
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
@@ -178,6 +178,26 @@ function M.step(m,s,gas,diag,now,searchClock)
  elseif m.phase=='ARRIVED' then
   m.parkedStatus='HOLDING'
  elseif m.returning then m.parkedStatus='CORRECTING'
+ end
+ -- A verified arrival at the test base is an intermediate waypoint.
+ -- Retain the same flight ID, recording and audio ledger. No intermediate
+ -- ARRIVED checkpoint/event or new operator clearance is published.
+ if m.phase=='ARRIVED' and m.testFlight and m.testFlight.stage=='TRANSIT' then
+  if Test.atBase(s) and not m.siteSearch then
+   local started,recordingStarted=m.started,m.recordingStarted
+   local ok=M.start(m,Test.base(),s)
+   if ok then
+    m.started=started;m.recordingStarted=recordingStarted
+    m.testFlight=Test.new(s);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
+    m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
+    -- The prior arrival goal belongs to the old generation. Publish only
+    -- a new, guarded experimental climb goal.
+    g=V.protect(s,Test.step(m,s,gas,diag))
+   else m.testFlight.stage='RETURN';m.testFlight.reason='BASE_START_FAILED' end
+  else
+   -- An alternate site or nonstandard arrival is not the fixed test area.
+   m.testFlight.stage='RETURN';m.testFlight.reason='BASE_UNAVAILABLE'
+  end
  end
  if m.phase=='ARRIVED' then m.arrivedAt=m.arrivedAt or s.time;if m.siteSearch then m.siteSearch.stage='COMPLETE' end end
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour exhausted - holding safely'

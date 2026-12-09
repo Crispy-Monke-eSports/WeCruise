@@ -140,6 +140,17 @@ local function hardwareReady(now)
  return E.health.time and now-E.health.time<=C.healthTimeout and not E.health.blockDrive and not E.health.gyroFault
   and E.gas.time and now-E.gas.time<=math.max(4,C.gasInterval*4) and not E.gas.fault
 end
+-- Acknowledgement never grants movement authority.
+local function faultAckReady()
+ if not flight.faultLatched then return false,'Inget fel att kvittera' end
+ if checkpointError then return false,'Blackbox unavailable; repair file and restart' end
+ if recovery or flight.bootResume or not poseFresh(sample) then return false,'Sensoråterhämtning pågår' end
+ if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
+ if not hardwareReady(os.clock()) or E.health.degraded then return false,'Motorer eller brännare inte klara' end
+ if not E.lastMotorOK or issues.Level then return false,'Nivåreglering inte klar' end
+ if issues.Hardware or issues.Gas or issues.Drive then return false,'Systemfel kvarstår' end
+ return true
+end
 local function resumeConditions()
  local now=os.clock()
  if not sample or not P.physics(sample,now) then return false end
@@ -428,9 +439,16 @@ local function executeCommand(cmd)
   end
  elseif cmd.command=='hold' then
   -- HOLD always revokes current authority, even when persistence is broken.
-  E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'HOLD - braking and holding',not recovery and not checkpointError)
+  E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'HOLD - braking and holding',false)
   ok,msg=true,'Flight cancelled; stabilization remains active'
+ elseif cmd.command=='ack_fault' then
+  ok,msg=faultAckReady()
+  if ok then
+   E.controller.holdHeading=sample.heading
+   ok,msg=flight:ackFault(sample)
+  end
  elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
+ elseif flight.faultLatched then ok,msg=false,'Kvittera systemfelet först'
  elseif cmd.command=='arrival.authorize_search' then
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:authorizeSearch(cmd.data,require('domination_site_search').clock()) end
  elseif cmd.command=='arrival.change_height' then
@@ -462,6 +480,10 @@ local function executeCommand(cmd)
  if ok and cmd.command~='ping' and not persist() then
   if cmd.command=='hold' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
   else ok,msg=false,'Blackbox write failed; flight inhibited' end
+ end
+ if ok and cmd.command=='ack_fault' and not flight.holdPending
+  and (recovery or not poseFresh(sample) or not hardwareReady(os.clock()) or E.health.degraded or not E.lastMotorOK or issues.Level or issues.Hardware or issues.Gas or issues.Drive) then
+  fault('Health changed during fault acknowledgement');ok,msg=false,'Felet kvarstår'
  end
  if ok and not hold and cmd.command~='ping' and flight.holdPending then ok,msg=false,'Order superseded by HOLD' end
  Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,data=cmd.data,ok=ok,message=msg,orderRevision=orderRevision})
@@ -500,7 +522,7 @@ local function status()
  local s=sample
  if not s then
   if not recovery and not flight.faultLatched then return end
-  return audioStatus({version='1.6.1',phase=flight.faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=flight.faultReason or (recovery and recovery.reason),faultReason=flight.faultReason,
+  return audioStatus({version='1.6.1',phase=flight.faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=flight.faultReason or (recovery and recovery.reason),faultReason=flight.faultReason,faultLatched=flight.faultLatched,faultAckReady=false,
    recovering=recovery~=nil,sensorReason=recovery and recovery.reason,sensorElapsed=recovery and os.clock()-recovery.started,sensorStable=0,sensorStableRequired=C.sensorRecoveryStable,
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
@@ -530,7 +552,8 @@ local function status()
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker
- st.faultReason=flight.faultReason
+ st.faultReason=flight.faultReason;st.faultAckReady,st.faultAckBlocker=faultAckReady()
+ if not flight.faultLatched then st.faultAckBlocker=nil end
  st.sensorStats={interruptions=sensorStats.interruptions,recoveries=sensorStats.recoveries,timeouts=sensorStats.timeouts,totalSeconds=sensorStats.totalSeconds,lastSeconds=sensorStats.lastSeconds}
  st.recovering=recovery~=nil
  st.poseAge=math.max(0,os.clock()-s.time);st.poseValid=poseFresh(s) and (not recovery or recovery.stableSince~=nil)

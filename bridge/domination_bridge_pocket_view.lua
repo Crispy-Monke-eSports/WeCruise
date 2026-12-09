@@ -44,7 +44,8 @@ function V.draw(t,m)
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
  local compatible=m.session~=nil and s.commandVersion==commandVersion
  local allow=not not (compatible and m.fresh and not m.busy and not s.orderBusy)
- local plan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
+ local faulted=s.phase=='FAULT' or s.faultLatched==true
+ local plan=allow and not faulted and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=compatible and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
  local width=w-2
@@ -146,13 +147,14 @@ function V.draw(t,m)
    confirm='Godkänn avgång'
    confirmEnabled=allow and not s.recovering and s.departurePending==true and d.planId==s.flightId and d.planRevision==s.planRevision
   elseif d.kind=='test_confirm' then
-   wrap('Fyra fart- och bromsprov. Automatisk retur till bas.')
+   wrap('Flyger till testbasen vid behov. Fyra fart- och bromsprov. Avslutas vid basen.')
    confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable==true
   else action('Tillbaka','cancel') end
  elseif page=='home' then
   row(heading,phaseColor)
   if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen färd planerad',C.muted) end
-  if s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
+  if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true)
+  elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true)
   elseif not s.armed and plan then action('Planera färd','plan',true,true) end
   if critical or warning then action(critical and 'Läs felorsak' or 'Läs begränsning','info') end
@@ -164,7 +166,8 @@ function V.draw(t,m)
  elseif page=='plan' then
   row(heading,phaseColor)
   if s.armed or s.departurePending then action('Avbryt färd / håll','hold',hold) end
-  if s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
+  if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true)
+  elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
   if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and s.phase~='WAIT_CAPTAIN_DECISION') end
   if s.destination then row('');target(nil,s.destination) end
@@ -199,6 +202,7 @@ function V.draw(t,m)
     line('Köade poster',r.queued)
     if type(r.dropped)=='table' then title('Tappade poster');local keys={};for k in pairs(r.dropped) do keys[#keys+1]=k end;table.sort(keys);for _,k in ipairs(keys) do line(k,r.dropped[k]) end end
    elseif m.detail=='diagnostic' then
+    if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true);if s.faultAckBlocker then wrap(s.faultAckBlocker,C.muted) end end
     wrap(diagnostic or 'Inget aktivt fel',warning and C.amber or C.white);line('Fas',s.phase);line('Säkerhetsläge',s.safetyMode);line('Systemläge',s.systemMode)
     line('Önskad kryss Y',num(s.requestedCruiseY));line('Lokal skrovfrigång',num(s.localHullClearance));line('Boxfrigång',num(s.groundClearance))
     if s.arrivalAssessment then line('Ankomstorsak',s.arrivalAssessment.reason);wrap(table.concat(s.arrivalAssessment.limitingSensors or {},', '),C.muted) end

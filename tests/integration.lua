@@ -102,6 +102,7 @@ local function command(id,cmd,data)
  return awaitAck(id).ok
 end
 local function flight(id,data)
+ if status.phase=='FAULT' and not command(id..'-ack','ack_fault') then return false end
  if not command(id,'plan',data) then return false end
  return command(id..'-clear','depart',{planId=id})
 end
@@ -260,7 +261,14 @@ readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent targe
 readOffset=0;run(3);check(status.phase=='FAULT' and status.leveling,'mismatch recovery does not resume route')
 pose.position.y=C.cruiseY;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
 sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults')
-sourceLost=false;run(3);check(flight('go-source',d),'route rearmed after kinetic loss');run(45)
+check(not command('ack-active-fault','ack_fault'),'active fault cannot be acknowledged')
+check(command('hold-active-fault','hold'),'HOLD still accepted during fault');run(1)
+check(status.phase=='FAULT' and not status.destination and noDrive(),'HOLD never clears fault')
+sourceLost=false;run(3);check(status.faultAckReady,'healthy Core offers acknowledgement')
+check(not command('plan-unacknowledged','plan',d),'new route cannot bypass fault acknowledgement')
+check(command('ack-restored-fault','ack_fault'),'recovered fault can be acknowledged');run(1)
+check(status.phase=='HOLD' and not status.faultLatched and not status.destination and noDrive(),'acknowledgement never restores old authority')
+check(flight('go-source',d),'route rearmed after kinetic loss');run(45)
 -- Change commands while target read yields; stale readbacks must not latch fault.
 delayedRead=true
 for i=1,30 do attitude('y',((i%5)-2)*0.4);run(0.2) end
@@ -293,7 +301,7 @@ check(status.sensorStats.interruptions==3 and status.sensorStats.recoveries==2,'
 local seenRecovery,seenFault=false,false;for _,snap in ipairs(disk.history) do seenRecovery=seenRecovery or snap.phase=='SENSOR_RECOVERY';seenFault=seenFault or (snap.phase=='FAULT' and (snap.faultReason or ''):find('Sensor recovery timeout',1,true)~=nil) end;check(seenRecovery and seenFault,'blackbox contains recovery and timeout checkpoints')
 check(flight('go3',d),'re-arm');run(1);badMotor='S1';run(2);check(status.phase=='FAULT' and noDrive() and not status.leveling,'missing gyro controller');badMotor=nil;run(2);check(status.leveling,'gyro recovers')
 check(flight('go4',d),'re-arm');run(1);badGas=true;run(2);check(status.phase=='FAULT' and noDrive(),'burner failure faults route');badGas=false;run(2)
-check(command('hold','hold'),'hold accepted');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination,'hold retains attitude')
+check(command('ack-gas','ack_fault'),'recovered burner fault acknowledged');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination,'ack retains attitude')
 connected=41;run(2);check(not flight('reject',d),'missing burner prevents new flight');connected=42;run(2)
 -- Pending route never becomes cleared automatically; HÅLL can cancel recovery safely.
 check(command('pending-recovery','plan',d),'pending route before recovery');run(.6);badPose=true;run(.9);check(status.phase=='SENSOR_RECOVERY' and status.departurePending,'pending plan retained');check(not command('recover-depart','depart',{planId='pending-recovery'}),'clearance refused during recovery');badPose=false;run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive(),'restored pending plan does not auto-depart')
@@ -386,5 +394,6 @@ check(command('hold-sea','hold'),'hold after sea arrival');run(1)
 -- No disk I/O failure may authorize motion.
 check(command('disk-fault-plan','plan',d),'stage disk failure test');disk.failMove=true
 check(not command('disk-fault-depart','depart',{planId='disk-fault-plan'}),'failed durable clearance refused');run(1);check(status.phase=='FAULT' and noDrive(),'storage failure faults and stops drive');check(command('hold-with-disk-fault','hold'),'HOLD commits in RAM even with broken checkpoint');run(1);check(status.phase=='FAULT' and not status.destination and noDrive(),'HOLD leaves fault latched and route revoked');disk.failMove=false
+check(not command('ack-disk-fault','ack_fault'),'checkpoint failure cannot be acknowledged in RAM')
 reboot();run(4);check(status.phase=='FAULT' and noDrive(),'interrupted save fails closed on reboot')
 console('PASS: '..checks..' Core integration assertions (mock scheduler/peripherals'..(yielding and ', yielding writes' or '')..').')

@@ -3,13 +3,16 @@
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
 local T={version=1,radius=1200,seconds=1800}
-local stages={CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,ABORT=true,RETURN=true}
+local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,ABORT=true,RETURN=true}
 local targets={2,4,math.huge,math.huge}
 function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning / bas'} end
 local function range(s) return A.norm(s.x-433,s.z-63) end
 function T.eligible(s)
+ return A.finite(s.y) and s.y>=C.minY and s.y<=C.guardY and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
+end
+function T.atBase(s)
  local hover=R.hoverClearance(s)
- return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
+ return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and T.eligible(s)
 end
 function T.new(s)
  return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
@@ -34,6 +37,11 @@ end
 function T.abort(m,s,reason)
  local q=m.testFlight
  if not q or q.stage=='RETURN' or q.stage=='ABORT' then return end
+ if q.stage=='TRANSIT' then
+  -- No experimental motion has started. Continue only the ordinary
+  -- authorized route to base, without starting experiments after interruption.
+  stage(q,s,'RETURN');q.reason=reason;return
+ end
  stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
@@ -47,7 +55,7 @@ local function room(s,gaps)
  return gaps.ready and gaps.down and gaps.down>=20 and gaps.up and gaps.up>=20
 end
 function T.step(m,s,gas,diag)
- local q=m.testFlight;if not q or q.stage=='RETURN' then return nil end
+ local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
  local gaps=R.clearances(s)
  local observed=s.observedAt or s.time
  local good=P.physics(s) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and diag and not diag.saturated and A.finite(s.pressure) and s.pressure>=C.pressureMin
