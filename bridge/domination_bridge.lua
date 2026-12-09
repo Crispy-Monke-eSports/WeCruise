@@ -1,18 +1,24 @@
-local B=require('domination_bus');local args={...};local core=tonumber(args[1]);assert(core and core>=0 and core==math.floor(core),'Usage: domination_bridge CORE_ID');assert(core~=os.getComputerID(),'Core ID must differ from Bridge ID');local link=B.open()
+local B=require('domination_bus');local args={...};local core=tonumber(args[1]);assert(core and core>=0 and core==math.floor(core),'Usage: domination_bridge CORE_ID');assert(core~=os.getComputerID(),'Core ID must differ from Bridge ID');local link;local function openLink() local ok,result=pcall(B.open);link=ok and result or nil end;openLink()
 local Q=require('domination_bridge_commands');local commands=Q.new(os.getComputerID(),os.clock,function()return os.epoch('utc') end)
 local status,notice=nil,'Awaiting core';local running=true
-local V=require('domination_bridge_view');local G=require('domination_bridge_graphics')
+local V=require('domination_bridge_pocket_view');local G=require('domination_bridge_graphics')
 -- Always use the computer's own terminal, never an external monitor.
 local target=term.current()
-assert(target.isColor and target.isColor(),'Advanced Computer required for graphical Bridge')
+assert(target.isColor and target.isColor(),'Advanced Pocket Computer or Advanced Computer required')
 G.palette(target)
-local canvas,W,H,buttons,dialog
+local canvas,W,H,buttons,dialog;local page='home';local detail;local offset=0;local draft;local nextLink=0
 local function fresh()return commands:fresh() end
 local function draw()
+ if dialog and dialog.session and (not fresh() or commands.session~=dialog.session or
+   (dialog.planId and (status.flightId~=dialog.planId or status.planRevision~=dialog.planRevision)) or
+   (dialog.decisionId and status.arrivalDecisionId~=dialog.decisionId)) then
+  if dialog.kind=='plan' then draft=dialog.editor end
+  dialog=nil;notice='Bekräftelse utgången';offset=0
+ end
  local w,h=target.getSize()
  if not canvas or w~=W or h~=H then W,H=w,h;canvas=window.create(target,1,1,w,h,false) end
  canvas.setVisible(false)
- buttons=V.draw(canvas,{status=status,fresh=fresh(),notice=notice,link=link,core=core,computer=os.getComputerID(),dialog=dialog})
+ buttons,offset=V.draw(canvas,{status=status,fresh=fresh(),notice=notice,link=link or 'OFFLINE',core=core,computer=os.getComputerID(),dialog=dialog,page=page,detail=detail,offset=offset,session=commands.session,busy=commands.pending~=nil or commands.urgent~=nil,age=commands.seen and os.clock()-commands.seen,commit=wecruise_program_commit})
  canvas.setVisible(true)
 end
 -- Queue commands without waiting for a receipt in the UI coroutine.
@@ -22,19 +28,19 @@ local function sender()
   local packet,result=commands:nextSend()
   if result then notice=result;os.queueEvent('domination_ack') end
   -- The transport may yield; receive/UI coroutines remain responsive.
-  if packet then pcall(B.send,core,'command',packet) end
+  if packet and link then pcall(B.send,core,'command',packet) end
   sleep(.1)
  end
 end
 local fields={
  {label='Destination X'}, {label='Destination Z'},
- {label='Blocks above ground',default='1'}, {label='Destination name',default='Destination'},
- {label='Arrival direction',hint='north / south / west / east; blank = inbound'},
+ {label='Markfrigång (block)',default='1'}, {label='Destinationsnamn',default='Destination'},
+ {label='Slutkurs',hint='N/S/V/Ö, grader, tom=auto'},
 }
 local function newFlight()
- if not fresh() then notice='No live link';return end
+ if not fresh() or not commands.session or status.captainId~=os.getComputerID() then notice='Ingen aktiv kaptenlänk';return end
  if status.recovering then notice='Sensor recovery active';return end
- dialog={kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label}
+ page='plan';offset=0;dialog=draft or {kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label};draft=nil
 end
 local function nextField()
  local d=dialog
@@ -46,13 +52,18 @@ local function nextField()
  local f=fields[d.index]
  d.values[d.index]=d.value~='' and d.value or f.default or ''
  if d.index<#fields then
-  d.index=d.index+1;f=fields[d.index];d.value='';d.cursor=0;d.prompt=f.label;d.hint=f.hint;d.default=f.default;return
+  d.index=d.index+1;f=fields[d.index];d.value=d.values[d.index] or '';d.cursor=#d.value;d.prompt=f.label;d.hint=f.hint;d.default=f.default;return
  end
- local x,z,clearance=tonumber(d.values[1]),tonumber(d.values[2]),tonumber(d.values[3]);local label=d.values[4]
+ local x,z,clearance=tonumber(d.values[1]),tonumber(d.values[2]),tonumber(d.values[3]);local label=d.values[4]:sub(1,48)
  local h=d.values[5]:match('^%s*(.-)%s*$'):lower();if h=='' then h=nil end
- local headings={north=180,south=0,west=270,east=90};local heading=h and (headings[h] or tonumber(h)) or nil
- if not x or not clearance or clearance<1 or clearance>255 or not z or (h and not heading) then notice='Invalid coordinates, heading or clearance (1..255)';dialog=nil;return end
- dialog={kind='plan',destination={x=x,clearance=clearance,z=z,label=label,heading=heading}}
+ local headings={north=180,south=0,west=270,east=90,n=180,s=0,v=270,w=270,e=90,['ö']=90,['Ö']=90,o=90};local heading=h and (headings[h] or tonumber(h)) or nil
+ local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.huge end
+ if not finite(x) or math.abs(x)>29999984 or not finite(z) or math.abs(z)>29999984 or not finite(clearance) or clearance<1 or clearance>255 or (h and not finite(heading)) then
+  notice='Ogiltiga koordinater/höjd/kurs';d.index=1;d.value=d.values[1] or '';d.cursor=#d.value;d.prompt=fields[1].label;d.hint=nil;d.default=nil;return
+ end
+ if not fresh() or not commands.session then draft=d;dialog=nil;notice='Ingen aktuell Core-länk';return end
+ dialog={kind='plan',destination={x=x,clearance=clearance,z=z,label=label,heading=heading and heading%360 or nil},mode='wait',session=commands.session,planId=status.flightId,planRevision=status.planRevision,editor=d}
+ offset=0
 end
 local function editField(ev,a)
  local d=dialog;local v,c=d.value,d.cursor
@@ -82,7 +93,7 @@ local function clearDeparture()
  else notice='No pending flight' end
 end
 local function perform(cmd,data)
- dialog=nil;notice=commands:enqueue(cmd,data)
+ dialog=nil;offset=0;notice=commands:enqueue(cmd,data)
 end
 local function confirm()
  local d=dialog;if not d then return end
@@ -99,7 +110,12 @@ local function confirm()
  elseif d.kind=='test_confirm' then
   if not fresh() or status.recovering or commands.session~=d.session or not status.testFlightAvailable then dialog=nil;notice='Test confirmation expired';return end
   perform('test_flight')
- elseif d.kind=='plan' then perform('plan',d.destination)
+ elseif d.kind=='plan' then
+  if not fresh() or status.recovering or commands.session~=d.session or status.flightId~=d.planId or status.planRevision~=d.planRevision or (status.armed and status.phase~='ARRIVED' and not status.departurePending) then
+   notice='Plan eller länk ändrad';draft=d.editor;dialog=nil;return
+  end
+  if d.mode=='direct' and status.directDepartureAvailable~=true then notice='Core stöder inte direktavgång';return end
+  perform(d.mode=='direct' and 'plan_and_depart' or 'plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
 local function receive()
@@ -123,27 +139,46 @@ local function ui()
  draw();if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end;local timer=os.startTimer(.5)
  while running do
   local ev,a,b,c=os.pullEvent();local action
-  if ev=='timer' and a==timer then draw();timer=os.startTimer(.5)
+  if ev=='timer' and a==timer then
+   if not link and os.clock()>=nextLink then openLink();nextLink=os.clock()+2 end
+   draw();timer=os.startTimer(.5)
+  elseif ev=='peripheral' or ev=='peripheral_detach' then
+   commands.seen=nil;link=nil;openLink();draw()
+  elseif ev=='mouse_scroll' then offset=math.max(0,offset+a);draw()
   elseif ev=='mouse_click' and a==1 then action=V.action(buttons,b,c)
   elseif ev=='term_resize' or ev=='domination_ack' then draw()
-  elseif dialog and (dialog.kind=='input' or dialog.kind=='height') and (ev=='char' or ev=='paste' or ev=='key') then editField(ev,a);draw() end
+  elseif dialog and (dialog.kind=='input' or dialog.kind=='height') and (ev=='char' or ev=='paste' or ev=='key') then editField(ev,a);offset=0;draw() end
   if action then
-   if action=='quit' and not dialog then running=false;return
-   elseif action=='cancel' then dialog=nil;notice='Cancelled'
+   if action:sub(1,4)=='tab:' then
+    if dialog and dialog.kind=='input' then draft=dialog elseif dialog and dialog.kind=='plan' then draft=dialog.editor end
+    dialog=nil;page=action:sub(5);detail=nil;offset=0
+   elseif action=='scroll_up' then offset=math.max(0,offset-5)
+   elseif action=='scroll_down' then offset=offset+5
+   elseif action:sub(1,7)=='detail:' then detail=action:sub(8);offset=0
+   elseif action=='back' then detail=nil;dialog=nil;offset=0
+   elseif action=='nextfield' and dialog and (dialog.kind=='input' or dialog.kind=='height') then nextField();offset=0
+   elseif action=='prevfield' and dialog and dialog.kind=='input' and dialog.index>1 then
+    local d=dialog;d.values[d.index]=d.value;d.index=d.index-1;local f=fields[d.index]
+    d.value=d.values[d.index] or '';d.cursor=#d.value;d.prompt=f.label;d.hint=f.hint;d.default=f.default;offset=0
+   elseif action=='editplan' and dialog and dialog.kind=='plan' then dialog=dialog.editor;offset=0
+   elseif action=='mode_wait' and dialog and dialog.kind=='plan' then dialog.mode='wait'
+   elseif action=='mode_direct' and dialog and dialog.kind=='plan' and status and status.directDepartureAvailable==true then dialog.mode='direct'
+   elseif action=='quit' and not dialog then running=false;return
+   elseif action=='cancel' then dialog=nil;draft=nil;offset=0;notice='Avbrutet'
    elseif action=='hold' then perform('hold')
    elseif action=='confirm' then confirm()
    elseif action=='search' and dialog and dialog.kind=='arrival' and dialog.searchLimits then
-    dialog.kind='search_confirm';dialog.destination=status.destination
+    dialog.kind='search_confirm';dialog.destination=status.destination;offset=0
    elseif action=='height' and dialog and dialog.kind=='arrival' then
-    dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska'
-   elseif action=='test' and dialog and dialog.kind=='info' then
-    if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session} end
+    dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska';offset=0
+   elseif action=='test' and not dialog then
+    if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session};offset=0 end
    elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
-    if action=='arrival' then openArrival()
+    if action=='arrival' then page='plan';offset=0;openArrival()
     elseif action=='plan' then newFlight()
-    elseif action=='depart' then clearDeparture()
-    elseif action=='info' then dialog={kind='info'}
+    elseif action=='depart' then page='plan';offset=0;clearDeparture()
+    elseif action=='info' then page='more';detail='system';offset=0
     elseif action=='audio' then
      if fresh() and type(status.announcementsEnabled)=='boolean' then perform('set_announcements',{enabled=not status.announcementsEnabled}) end
     elseif action=='ping' then perform('ping') end
