@@ -240,7 +240,7 @@ local function stabilize()
   if remaining>0.005 then sleep(remaining) end
  end
 end
-local lastRecordedPhase,lastRecordedSearch
+local lastRecordedPhase,lastRecordedSearch,lastRecordedTest
 local navigationOrdinal=0
 local function navigate()
  while true do
@@ -287,6 +287,12 @@ local function navigate()
       if navigationInput and navigationInput.after==flight:view() then navigationInput.after=nil end
       Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
+      local test=flight:view().testFlight
+      local testKey=test and (flight:view().flightId..':'..test.stage..':'..test.index)
+      if testKey~=lastRecordedTest then
+       if test then Rec.event('test.stage',{flightId=flight:view().flightId,test=test,pose={x=current.x,y=current.y,z=current.z,heading=current.heading,speed=current.speed}}) end
+       lastRecordedTest=testKey
+      end
       local search=flight:view().siteSearch
       local searchKey=search and table.concat({flight:view().flightId,flight:view().planRevision,search.stage,search.index,search.reason or ''},':') or nil
       if searchKey~=lastRecordedSearch then
@@ -381,12 +387,17 @@ local function executeCommand(cmd)
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:changeArrivalHeight(cmd.data) end
  elseif cmd.command=='resume' then
   ok,msg=false,'Accepted flights revalidate automatically after restart'
- elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' then ok,msg=false,'Unknown command'
+ elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' and cmd.command~='test_flight' then ok,msg=false,'Unknown command'
  elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
  elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
  elseif cmd.command=='go' or cmd.command=='plan' then
   ok,msg=flight:plan(cmd.data,sample,cmd.id)
   if ok then E.controller.holdHeading=sample.heading end
+ elseif cmd.command=='test_flight' then
+  if E.health.blockDrive or E.health.gyroFault or E.health.degraded or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
+  elseif E.gas.fault or not E.gas.ready or not E.gas.time or os.clock()-E.gas.time>4 then ok,msg=false,'Burner health not ready'
+  else ok,msg=flight:startTest(sample,cmd.id) end
+  if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
  elseif not flight:view().pending or not flight:matches(cmd.data) then ok,msg=false,'No matching pending flight plan revision'
  elseif E.health.blockDrive or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
  elseif E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then ok,msg=false,'Burner health not ready'

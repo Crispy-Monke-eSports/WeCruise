@@ -101,6 +101,10 @@ function K.protect(s,g)
   if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
  end
  local searchBlocked=false
+ if g.testOrigin then
+  local o=g.testOrigin;local r=g.testRadius
+  if type(o)~='table' or o.x~=433 or o.z~=63 or r~=1200 or A.norm(s.x-o.x,s.z-o.z)+brake(speed,P.brake(s),C.brakeDelay)>=r or A.norm(g.x-o.x,g.z-o.z)>r then searchBlocked=true end
+ end
  if g.searchOrigin then
   local o=g.searchOrigin;local r=g.searchRadius
   if type(o)~='table' or not A.finite(o.x) or not A.finite(o.z) or not A.finite(r) or r>C.searchRadius or r<=0 or not A.finite(g.searchValidUntil) or s.time>=g.searchValidUntil or A.norm(s.x-o.x,s.z-o.z)>r or A.norm(g.x-o.x,g.z-o.z)>r then

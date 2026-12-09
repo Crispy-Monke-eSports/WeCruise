@@ -28,6 +28,7 @@ function V.draw(t,m)
  end
  local s=m.fresh and m.status or {};local d=s.destination;local phase=phases[s.phase] or 'INGEN ANSLUTNING'
  if s.departurePending and s.phase~='FAULT' and not s.recovering then phase=phases.WAIT_CLEARANCE elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
+ if s.testFlight and s.testFlight.stage~='RETURN' then phase='TEST '..s.testFlight.stage..' '..s.testFlight.index..'/4' end
  if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION / '..(phases[s.phase] or '') end
  if s.siteSearch and s.siteSearch.stage=='EXHAUSTED' and s.phase=='SEARCH_SITE' then phase='SÖKNING AVSLUTAD / HÅLLER' end
  if s.phase=='ARRIVED' and s.parkedStatus=='REVALIDATING' then phase='FRAMME / HÅLLNING KONTROLLERAS' end
@@ -113,7 +114,16 @@ function V.draw(t,m)
   end
   local bw=math.floor((w-3)/2)
   button(2,by,bw,bh,'TILLBAKA','cancel',C.panel)
-  button(3+bw,by,w-bw-3,bh,'NÄSTA','nextinfo',C.panel)
+  if s.testFlightAvailable and page==3 then
+   local tw=math.floor((w-4)/3)
+   -- Replace the two-button layout on the last diagnostics page.
+   buttons={};button(2,by,tw,bh,'TILLBAKA','cancel',C.panel);button(3+tw,by,tw,bh,'NÄSTA','nextinfo',C.panel)
+   button(4+2*tw,by,w-4-2*tw,bh,'TEST','test',C.amber,canPlan and not s.departurePending)
+  else button(3+bw,by,w-bw-3,bh,'NÄSTA','nextinfo',C.panel) end
+ elseif m.dialog and m.dialog.kind=='test_confirm' then
+  local by=noticeY-3;local bw=math.floor((w-3)/2)
+  for _,line in ipairs({'TESTFLYGNING','Bas X433 Z63 / hover 1','4 fart- och bromsprov','Kurs / stigning / sjunkning','Automatisk retur till bas','Start endast vid basen'}) do if y<by then text(t,2,y,w-2,line);y=y+1 end end
+  button(2,by,bw,2,'AVBRYT','cancel',C.panel);button(3+bw,by,w-bw-3,2,'STARTA TEST','confirm',C.amber,canPlan and not s.departurePending)
  elseif m.dialog and m.dialog.kind=='arrival' then
   local a=s.arrivalAssessment or {};local by=noticeY-3;local bw=math.floor((w-3)/2)
   for _,line in ipairs({'ANKOMSTBESLUT',tostring(a.assessmentStatus or 'UNKNOWN')..': '..tostring(a.reason or '--'),'Beställd Y: '..G.number(a.requestedArrivalY,2),'Minsta säker Y: '..G.number(a.minimumSafeY,2),'Begränsar: '..table.concat(a.limitingSensors or {},', ')}) do if y<by then text(t,2,y,w-2,line,C.white);y=y+1 end end

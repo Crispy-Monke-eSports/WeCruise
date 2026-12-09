@@ -96,6 +96,9 @@ local function confirm()
    if not status.searchLimits or not d.searchLimits or status.searchLimits.radius~=d.searchLimits.radius or status.searchLimits.attempts~=d.searchLimits.attempts or status.searchLimits.seconds~=d.searchLimits.seconds then notice='Search limits changed';dialog=nil;return end
    perform('arrival.authorize_search',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId})
   else perform('arrival.change_height',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId,clearance=d.clearance}) end
+ elseif d.kind=='test_confirm' then
+  if not fresh() or status.recovering or commands.session~=d.session or not status.testFlightAvailable then dialog=nil;notice='Test confirmation expired';return end
+  perform('test_flight')
  elseif d.kind=='plan' then perform('plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
@@ -133,6 +136,8 @@ local function ui()
     dialog.kind='search_confirm';dialog.destination=status.destination
    elseif action=='height' and dialog and dialog.kind=='arrival' then
     dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska'
+   elseif action=='test' and dialog and dialog.kind=='info' then
+    if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session} end
    elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
     if action=='arrival' then openArrival()

@@ -66,6 +66,15 @@ function F:markRecordingStarted()
  if not m.dest or not self:contract().movementAuthorized or m.recordingStarted~=false then return false end
  m.recordingStarted=true;self.store:publish(m);return true
 end
+function F:startTest(pose,id)
+ local Test=require('domination_test_flight')
+ if self.bootResume or self.holdPending or self.faultLatched or self:view().pending or (self:view().dest and self:view().phase~='ARRIVED') then return false,'Test requires idle authorized base' end
+ if not Test.eligible(pose) then return false,'Test requires stationary base X433 Z63 hover 1 and fresh sensors' end
+ local m=self.store:snapshot();local ok,msg=M.plan(m,Test.base(),pose,id);if not ok then return false,msg end
+ ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
+ m.testFlight=Test.new(pose);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY);m.planRevision=1
+ self:clearIntent();self.store:publish(m);return true,'Test flight authorized; automatic base return'
+end
 function F:matches(data)
  local m=self:view()
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
@@ -118,6 +127,7 @@ function F:recover(pose)
  self:clearIntent();local m=self.store:snapshot();resetDwell(m)
  if m.dest and self.bootResume then m.message='Saved flight validated - waiting for fresh radar'
  elseif m.dest then
+  if m.testFlight and m.testFlight.stage~='RETURN' then require('domination_test_flight').returnHome(m,pose,'SENSOR_RECOVERY') end
   if m.phase=='ARRIVED' then self.bootResume=true
   elseif m.phase=='CRUISE' or m.phase=='ALT_HOLD' then m.phase=m.localManeuver and 'ALT_HOLD' or 'REALIGN';m.aligned=false
   elseif m.phase=='DESCEND' then m.phase='ALIGN' end
@@ -146,9 +156,10 @@ end
 function F:step(pose,gas,diag,now,searchClock)
  if self.bootResume or self.holdPending then return nil end
  local m=self.store:snapshot()
- local previous=self:view().dest
+ local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal=M.step(m,pose,gas,diag,now,searchClock)
- if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent() end
+ if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()
+ elseif priorTest and m.testFlight and priorTest.stage~=m.testFlight.stage then self:clearIntent() end
  self.store:publish(m);return goal
 end
 return F
