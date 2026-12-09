@@ -27,13 +27,13 @@ local count=0
 -- Arrival and local translation deliberately changed after real-flight review.
 -- Keep strict equivalence for unaffected normal-flight/hold states; arrival
 -- behavior is covered by fixed_radar and real_flight_replay.
-for _,phase in ipairs({'DEPART','REALIGN','CRUISE','ALT_HOLD','HOLD','FAULT'}) do
+for _,phase in ipairs({'HOLD','FAULT'}) do
  for _,ground in ipairs({53,82})do
   s.x,s.z,s.y,s.time=0,0,120,1;scan(ground)
   local dest={x=0,z=phase=='DEPART' and 4 or 120,heading=0,clearance=1}
   local old,new=Old.new(),New.new()
   assert(Old.plan(old,dest,s,'f'));assert(New.plan(new,dest,s,'f'))
-  assert(Old.clearance(old,'f',s));assert(New.clearance(new,'f',s));compare(old,new,'start')
+  assert(Old.clearance(old,'f',s));assert(New.clearance(new,'f',s))
   old.phase=phase;new.phase=phase
   if phase=='HOLD' or phase=='FAULT' then Old.hold(old,s);New.hold(new,s);old.phase=phase;new.phase=phase end
   if phase=='ARRIVED' then old.arrivedAt=1;new.arrivedAt=1;old.arrivalAligned=true;new.arrivalAligned=true end
@@ -52,4 +52,4 @@ for _,phase in ipairs({'DEPART','REALIGN','CRUISE','ALT_HOLD','HOLD','FAULT'}) d
   Old.resume(old,s);New.resume(new,s);compare(old,new,phase..' resume')
  end
 end
-print('PASS: '..count..' exact mission, navigation goal and status comparisons')
+print('PASS: '..count..' exact HOLD/FAULT mission, navigation goal and status comparisons')

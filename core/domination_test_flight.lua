@@ -105,6 +105,9 @@ function T.valid(q)
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
  if q.stage=='REVALIDATE' and not ({CLIMB=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
  if q.resumeY~=nil and (not A.finite(q.resumeY) or q.resumeY<C.minY or q.resumeY>C.guardY) then return false end
+ if q.stage=='NAV_CRAB' or q.stage=='NAV_TURN' or q.stage=='NAV_FORWARD' then
+  local n=q.nav;if type(n)~='table' or not A.finite(n.x) or not A.finite(n.z) or not A.finite(n.heading) or not A.finite(n.started) then return false end
+ end
  return true
 end
 local function stage(q,s,name)
@@ -114,7 +117,7 @@ function T.returnHome(m,s,reason)
  local q=m.testFlight
  if not q or q.stage=='RETURN' then return end
  stage(q,s,'RETURN');q.reason=reason
- m.effectiveCruiseY=C.cruiseY;m.localManeuver=nil;m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading}
+ m.effectiveCruiseY=C.cruiseY;m.localManeuver=nil;m.dynamicCruise=nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading}
  m.distanceTotal=range(s);m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil;m.departRadarHold=nil
  m.phase='DEPART';m.alignSince=nil;m.aligned=false;m.arrivalAligned=false;m.reserveSince=nil;m.reserveReady=nil
  m.message='Test complete/interrupted - returning to base'

@@ -84,7 +84,7 @@ check(math.abs(p)<1 and math.abs(r)<1,'synthetic plant converges under disturban
 -- Initial heading alignment: no forward acceleration, faster bounded yaw, and rate reduction at speed.
 f=F.new();s=sample(0,0,180);local turn={x=0,z=500,y=80,heading=0,vlimit=0.6,alignTurn=true,brakeOnly=true}
 for i=1,100 do o,d=F.step(f,s,turn);checkBounds(o) end
-check(math.abs(d.yawRateGoal)==C.alignRate,'alignment yaw target 3 deg/s')
+check(math.abs(d.yawRateGoal)==C.alignRate,'alignment yaw target follows calibrated rate')
 check(o.M1==-o.M2 and math.abs(o.M1)>C.yawMax and o.T1==0,'turn with no forward translation')
 s.speed=8;s.vzWorld=8;o,d=F.step(f,s,turn);check(math.abs(d.yawRateGoal)<C.alignRate,'turn rate reduced at speed')
 s=sample(0,0,2);o,d=F.step(f,s,turn);check(math.abs(d.yawRateGoal)<0.5,'near target slow yaw')
@@ -116,10 +116,9 @@ M.hold(mission,s);check(mission.phase=='HOLD' and not mission.dest,'hold cancels
 -- Misaligned departure must align before acceleration, with dwell and hysteretic re-entry.
 mission=M.new();s=sample(0,0,180);s.y=100;H.scan(s,79)
 check(M.start(mission,{x=0,z=500,clearance=1},s),'opposite heading route')
-goal=H.step(M,mission,s,gas);check(mission.phase=='DEPART' and goal.heading==180 and not goal.alignTurn,'opposite heading stays fixed while climbing');goal=H.climbSettled(M,mission,s,gas);check(mission.phase=='REALIGN' and goal.alignTurn and goal.brakeOnly and not goal.fullCruise,'align before accelerating')
-s=sample(0,0,4);s.y=C.cruiseY;H.scan(s,79);s.time=10
-H.step(M,mission,s,gas);check(mission.phase=='REALIGN','alignment settle required')
-s.time=11.1;goal=H.step(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'aligned cruise released')
+goal=H.step(M,mission,s,gas);check(mission.phase=='DEPART' and goal.departureTurn and goal.alignTurn and goal.brakeOnly and not goal.travel,'overlap verified climb and stationary turn')
+s=sample(0,0,0);s.y=C.cruiseY;H.scan(s,79);s.time=10
+goal=H.climbSettled(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'aligned settled departure releases cruise')
 s=sample(0,0,45);s.y=C.cruiseY;H.scan(s,79);s.time=12
 check(H.step(M,mission,s,gas).alignTurn and mission.phase=='REALIGN','large course error reacquires heading')
 -- Sensor wrap, direct rate unit detection and fallback.

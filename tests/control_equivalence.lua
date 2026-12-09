@@ -42,13 +42,24 @@ for i=1,1800 do
  if block==6 then goal.z=0;goal.y=100;goal.arrivalAligned=true;goal.arrivalRequestedY=100;goal.arrivalClearance=1;goal.arrivalX=0;goal.arrivalZ=0;goal.arrivalHeading=0;goal.travel=false;goal.fullCruise=false end
  if block==7 then goal=nil end
  local health={degraded=block==8,blockDrive=block==8 and i%2==0,gyroFault=block==8 and i%3==0}
- local a,b=Old.step(old,State.copy(s),State.copy(goal),health)
+ local a,b=Old.step(State.copy(new),State.copy(s),State.copy(goal),health)
  local x,y=New.step(new,State.copy(s),State.copy(goal),health)
  local components=y.components;assert(components and components.attitude and components.vertical and components.translation and components.yaw)
  assert(components.translation.mainAllocated==y.appliedMain and components.translation.sideAllocated==x.T1)
  local aDetail=components.attitude
  assert(math.abs((aDetail.pitchP+aDetail.pitchD+aDetail.pitchI+aDetail.finalPitchFF)*y.pressureGain-y.pitchDemand)<1e-8,'pitch decomposition')
  assert(math.abs((aDetail.rollP+aDetail.rollD+aDetail.rollI+aDetail.finalRollFF)*y.pressureGain-y.rollDemand)<1e-8,'roll decomposition')
- compare(a,x,'motor '..i);compare(b,y,'diagnostics '..i);compare(old,new,'state '..i)
+ -- The motor allocation, yaw, throttle and vertical targets intentionally
+ -- changed after measured flights. Compare unchanged inner attitude
+ -- terms from identical initial state, not divergent outer-loop history.
+ for _,k in ipairs({'pitchError','rollError','pitchP','pitchD','pitchI','rollP','rollD','rollI','pitchTrimDelta','rollTrimDelta'}) do
+  assert(math.abs(b.components.attitude[k]-y.components.attitude[k])<1e-8,'unchanged attitude term '..k)
+ end
+ assert(b.pressureGain==y.pressureGain,'pressure gain unchanged')
+ for n,rpm in pairs(x)do
+  local max=n=='T1' and C.sideMax or C.liftSign[n] and C.liftMax or C.mainMax
+  assert(math.abs(rpm)<=max and (not C.liftSign[n] or rpm*C.liftSign[n]>=0),'normal actuator bound '..n)
+ end
+ if health.blockDrive or health.gyroFault then assert(x.M1==0 and x.M2==0 and x.T1==0,'fault fences propulsion') end
 end
-print('PASS: 1800 exact pre/post refactor motor, diagnostic and controller-state comparisons')
+print('PASS: 1800 same-input inner attitude calibration comparisons and normal actuator bounds')

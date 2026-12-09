@@ -1,0 +1,34 @@
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config');local G=require('domination_guidance');local M=require('domination_mission');local P=require('domination_performance');local R=require('domination_radar');local V=require('domination_vertical');local F=require('domination_control');local Z=require('domination_balloons');local T=require('domination_throttle')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+local s={x=0,z=0,y=100,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,pressure=.65,dt=.1}
+H.pose(s);H.scan(s,70)
+local d={x=0,z=90,heading=0,clearance=1}
+local alt=G.dynamicAltitude(s,d)
+assert(alt and alt<C.cruiseY,'observed short route selects lower altitude')
+assert(not G.dynamicAltitude(s,{x=0,z=1000}), 'long route retains fallback')
+local old=s.radar.groups.aft.ready;s.radar.groups.aft.ready=false
+assert(not G.dynamicAltitude(s,d),'missing direction forbids low route')
+s.radar.groups.aft.ready=old
+local m=M.new();assert(M.start(m,d,s) and m.dynamicCruise)
+assert(P.brake(s,true)>P.brake(s) and P.brake(s)>.18*P.factor(s),'separate measured-envelope coefficients')
+local g={x=s.x,z=s.z,y=150,heading=90,brakeOnly=true,alignTurn=true,departureTurn=true,climbLimit=1}
+assert(G.turnDuringClimb(s))
+local checked=V.protect(s,g);assert(checked.alignTurn and not checked.rotationBlocked)
+s.radar.groups.aft.ready=false;checked=V.protect(s,g)
+assert(checked.rotationBlocked and checked.y==150,'losing turning corridor inhibits yaw, preserves guarded climb')
+H.scan(s,70)
+s.pitch=2.2;s.tilt=2.2
+local _,warningTurn=T.step(F.new(),s,{alignTurn=true,brakeOnly=true},{},.1,0,1)
+local _,warningCruise=T.step(F.new(),s,{travel=true,fullCruise=true},{},.1,0,1)
+-- Roll has a strict cruise threshold even with relaxed longitudinal cruise pitch.
+s.roll=2.2;s.pitch=0
+_,warningTurn=T.step(F.new(),s,{alignTurn=true,brakeOnly=true},{},.1,0,1)
+_,warningCruise=T.step(F.new(),s,{travel=true,fullCruise=true},{},.1,0,1)
+assert(not warningTurn and warningCruise,'only maneuver permits transient roll')
+s.roll=0;s.tilt=0;s.pitch=0;s.y=185;s.vyWorld=-2.6;H.scan(s,70)
+local state={totalTarget=9000,zones={}}
+for _,key in ipairs(Z.order)do local amount=9000*Z.zones[key].capacity/Z.capacity;state.zones[key]={volume=amount,commanded=amount}end
+local _,plan=Z.plan(state,s,{x=0,z=0,y=100,heading=0,descentLimit=1.5,climbLimit=.35},{collective=56,saturated=false},nil,1)
+assert(plan.verticalBrake and plan.gasRiseLimit==C.gasBrakeRise and plan.total>state.totalTarget,'overspeed sink restores lift before arrival')
+print('PASS: passenger low altitude, turn corridor, cruise stability and predictive gas braking')

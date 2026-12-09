@@ -13,7 +13,7 @@ function R.navigation(flight,s,gas,diag,now,utc)
   before=flight:view(),generation=flight.generation,bootResume=flight.bootResume,holdPending=flight.holdPending,
   faultLatched=flight.faultLatched,faultReason=flight.faultReason,
   gas=gas and {ready=gas.ready,full=gas.full,time=gas.time,volume=gas.volume} or nil,
-  diag=diag and {collective=diag.collective,saturated=diag.saturated,severe=diag.severe} or nil}
+  diag=diag and {collective=diag.collective,saturated=diag.saturated,severe=diag.severe,appliedMain=diag.appliedMain} or nil}
 end
 function R.safety(s,intent,ctx,now)
  return {version=R.version,pose=R.pose(s),intent=State.copy(intent),context=State.copy(ctx),now=now}

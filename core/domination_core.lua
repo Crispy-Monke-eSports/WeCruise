@@ -296,9 +296,9 @@ local function navigate()
      end
      local passed,g=true,nil;local navigationInput
      if not flight.bootResume then
-      -- Deliberate direct actuator experiments do not train the normal brake model.
-      local factor
-      if E.diag and E.diag.testActuation then
+      -- Deliberate test comparisons do not train the normal brake model.
+      local factor;local experiment=flight:view().testFlight
+      if experiment and experiment.stage~='TRANSIT' and experiment.stage~='RETURN' or E.diag and E.diag.testActuation then
        brakeState.previous=nil;brakeState.brakeTime=0;brakeState.brakeChange=0;factor=brakeState.brakeFactor
       else factor=P.observeBrake(brakeState,current,E.diag) end
       estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar

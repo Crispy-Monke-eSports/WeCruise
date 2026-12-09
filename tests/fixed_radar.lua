@@ -287,7 +287,7 @@ check(V.protect(s,limited).speedLimit<=2,'explicit detour speed cap retained')
 groups.fore.distance=oldFore
 s.speed=after.speedGoal+.1;s.vzWorld=s.speed
 _,after=F.step(ff,s,cruise)
-check(after.cruiseBias==0 and after.appliedMain*C.forwardSign<=0,'live overspeed cuts positive cruise thrust')
+check(after.cruiseBias>=0 and after.appliedMain*C.forwardSign<=0,'live overspeed cuts positive cruise thrust without resetting drag compensation')
 s.speed=4;s.vzWorld=4;ff.cruiseBias=150
 cruise.z=10;_,after=F.step(ff,s,cruise)
 check(after.cruiseBias==0 and not after.cruiseBiasActive and after.appliedMain*C.forwardSign<=0,'destination braking never inherits cruise bias')

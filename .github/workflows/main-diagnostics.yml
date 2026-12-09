@@ -21,7 +21,7 @@ jobs:
           lua5.3 tests/configuration.lua "$RUNNER_TEMP/baseline.lua"
           git show 1b028afc120aacda92061cbf3dfa7d811ba3386c:core/domination_config.lua > "$RUNNER_TEMP/base-active-config.lua"
           lua5.3 tests/configuration.lua "$RUNNER_TEMP/base-active-config.lua"
-      - name: Compare control and mission against the previous active radar model
+      - name: Compare unchanged attitude calibration and HOLD/FAULT authority against historical model
         run: |
           baseline="$RUNNER_TEMP/active-model"
           mkdir -p "$baseline"

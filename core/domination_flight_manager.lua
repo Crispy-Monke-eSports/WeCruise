@@ -74,7 +74,7 @@ function F:startTest(pose,id)
  ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
  m.testFlight=Test.new(pose)
  if Test.atBase(pose) then
-  m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
+  m.localManeuver=nil;m.dynamicCruise=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
  else
   m.testFlight.stage='TRANSIT';m.message='Flyger till testbasen'
  end
