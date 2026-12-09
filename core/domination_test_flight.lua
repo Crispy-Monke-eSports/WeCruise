@@ -102,7 +102,7 @@ end
 function T.new(s,remaining)
  local q={version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
  if remaining then
-  q.remainingOnly=true;q.trial=modes.OVERDRIVE_BANK_PORT
+  q.remainingOnly=true;q.repeatLowAltitude=true;q.trial=modes.ROLL_PORT
   q.priorResultsCommit=latestEvidence
  end
  return q
@@ -111,9 +111,12 @@ function T.valid(q)
  if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
+ if q.repeatLowAltitude~=nil and type(q.repeatLowAltitude)~='boolean' then return false end
+ if q.repeatLowAltitude and (not q.remainingOnly or q.priorResultsCommit~=latestEvidence) then return false end
  if q.remainingOnly then
-  local first=q.priorResultsCommit==latestEvidence and modes.GAS_DRAIN or q.priorResultsCommit=='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' and modes.YAW_STARBOARD
+  local first=q.priorResultsCommit==latestEvidence and (q.repeatLowAltitude and modes.ROLL_PORT or modes.GAS_DRAIN) or q.priorResultsCommit=='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' and modes.YAW_STARBOARD
   if not first or type(q.trial)~='number' or q.trial<first then return false end
+  if q.repeatLowAltitude and q.trial>=modes.POWER_CUT_SHORT and q.trial<=modes.POWER_CUT_LONG then return false end
  end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
@@ -195,6 +198,7 @@ local function nextTrial(q)
  -- Complete the remaining actuator experiments before the deliberate
  -- loss-of-lift trials, retaining their historic numeric identities.
  if q.priorResultsCommit==latestEvidence then
+  if q.repeatLowAltitude and q.trial==modes.FULL_LIFT then return modes.OVERDRIVE_BANK_PORT end
   if q.trial==modes.OVERDRIVE_PITCH_DOWN then return modes.GAS_DRAIN end
   if q.trial==modes.GAS_DRAIN then return modes.TOTAL_LOSS end
  end
@@ -329,9 +333,9 @@ function T.step(m,s,gas,diag,now)
   end
   m.message='TEST '..q.stage;return g
  end
- -- Recover as best we can for at most 10 seconds, then continue at the
- -- actual altitude and attitude. No clearance, reserve or stability gate
- -- for the next destructive pulse. The Core's pose/authority/actuator
+ -- Best-effort recovery before the next destructive pulse. The repeat
+ -- campaign gives altitude restoration extra time, not an indefinite gate.
+ -- No clearance, reserve or stability prerequisite for the next pulse. The Core's pose/authority/actuator
  -- leases still decide whether a command can actually be delivered.
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
@@ -342,7 +346,8 @@ function T.step(m,s,gas,diag,now)
    q.recoveryY=q.recoveryY or math.max(C.cruiseY,A.clamp(s.y,C.minY,C.guardY))
   end
   g.y=math.max(q.recoveryY or q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true;g.testSettle=true
-  local recoveringHeight=latest and s.y<C.cruiseY-2 and s.time-q.stageSince<90
+  local recoveryDeadline=q.repeatLowAltitude and 180 or 90
+  local recoveringHeight=latest and s.y<C.cruiseY-2 and s.time-q.stageSince<recoveryDeadline
   if trialSettled(s,q) and not recoveringHeight then
    if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
    q.trial=nextTrial(q);q.y=A.clamp(s.y,C.minY,C.guardY);q.recoveryY=nil;stage(q,s,'TRIAL_PREP')

@@ -50,7 +50,7 @@ assert(away:view().testFlight.stage=='TRANSIT','ordinary navigation before verif
 arrived=true
 away:step(s,gas,diag,s.time)
 local after=away:view()
-assert(after.testFlight.stage=='CLIMB' and after.testFlight.remainingOnly and after.testFlight.trial==19 and after.phase=='DEPART' and not after.arrivedAt and after.flightId=='transit' and after.recordingStarted and after.started==transitStart,'verified arrival starts experiment without new authority or recorder reset')
+assert(after.testFlight.stage=='CLIMB' and after.testFlight.remainingOnly and after.testFlight.trial==9 and after.testFlight.repeatLowAltitude and after.phase=='DEPART' and not after.arrivedAt and after.flightId=='transit' and after.recordingStarted and after.started==transitStart,'verified arrival starts experiment without new authority or recorder reset')
 for _,name in ipairs(after.announcements)do assert(name~='arrival','no intermediate final arrival event')end
 Guidance.navigate,V.protect=nav,protect
 assert(f:startTest(s,'base-test'))
@@ -178,16 +178,29 @@ assert(T.valid(comparison.testFlight))
 s.x,s.z,s.y,s.time=433,63,185,1000;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0;scan()
 radar.clearances=originalClearances
 local remaining={dest=T.base(),testFlight=T.new(s,true),depart={x=s.x,z=s.z,y=s.y,heading=s.heading},reserveReady=true,phase='DEPART'}
-assert(T.valid(remaining.testFlight) and remaining.testFlight.trial==19)
+assert(T.valid(remaining.testFlight) and remaining.testFlight.trial==9 and remaining.testFlight.repeatLowAltitude)
 T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.stage=='TRIAL_PREP')
-s.time=1001;scan();T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.stage=='OVERDRIVE_BANK_PORT' and #remaining.testFlight.results==0)
+s.time=1001;scan();T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.stage=='ROLL_PORT' and #remaining.testFlight.results==0)
 -- After a drop, attempt to regain Y185; never wait indefinitely.
 remaining.testFlight.stage='TRIAL_RECOVER';remaining.testFlight.trial=22;remaining.testFlight.stageSince=1001
 s.y=95;s.time=1012;scan();local climb=T.step(remaining,s,gas,diag,s.time)
 assert(remaining.testFlight.stage=='TRIAL_RECOVER' and climb.y==185 and climb.climbLimit>0)
 s.time=1092;scan();T.step(remaining,s,gas,diag,s.time)
-assert(remaining.testFlight.stage=='TRIAL_PREP' and remaining.testFlight.trial==18)
-remaining.testFlight.stage='TRIAL_RECOVER';remaining.testFlight.stageSince=1092;s.time=1183;scan()
-T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.trial==23)
+assert(remaining.testFlight.stage=='TRIAL_RECOVER','extra time to regain altitude in repeat campaign')
+s.time=1182;scan();T.step(remaining,s,gas,diag,s.time)
+assert(remaining.testFlight.stage=='TRIAL_PREP' and remaining.testFlight.trial==18,'bounded recovery still permits continuation')
+-- Verify the complete historic trial order, skipping previously successful
+-- power cuts and keeping loss-of-lift trials last.
+local order={9,10,11,12,13,14,15,19,20,21,22,18,23}
+s.y=185;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0
+for i=1,#order-1 do
+ remaining.testFlight.stage='TRIAL_RECOVER';remaining.testFlight.trial=order[i]
+ remaining.testFlight.stageSince=s.time;scan()
+ T.step(remaining,s,gas,diag,s.time)
+ assert(remaining.testFlight.stage=='TRIAL_PREP' and remaining.testFlight.trial==order[i+1] and T.valid(remaining.testFlight),'repeat campaign order '..i)
+end
+-- Existing in-flight checkpoints from the previous plan remain readable.
+remaining.testFlight.repeatLowAltitude=nil;remaining.testFlight.trial=19
+assert(T.valid(remaining.testFlight))
 radar.clearances=originalClearances
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')

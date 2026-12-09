@@ -14,3 +14,5 @@ Keep the full commit hash, flight ID, session ID, units, actual entry conditions
 ## Latest measured campaign
 
 [2026-12-09 — 163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b](2026-12-09-163df9c.md): trials 4–17 complete, trial 18 interrupted by burner minimum readback, 19–23 not run. Actual flight ID `5-1796855186114-2`. All measurements in that report are from its single Recorder segment. The previous remaining list is superseded by the new [remaining experiments](remaining.md).
+
+The operator subsequently requested repeating trials 9–15 because of low starting clearance. The [remaining schedule](remaining.md) includes those repeats and unfinished trials, while preserving all historical measurements.

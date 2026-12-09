@@ -41,3 +41,7 @@ Trials SIDE_PORT and SIDE_STARBOARD (5 and 6) are now isolated T1 tests: command
 ### Follow-up after 163df9c
 
 The next authorized campaign runs historic trial indices 19,20,21,22,18,23. Restore Y185 after altitude loss with up to 90 seconds of best-effort recovery; proceed regardless after the deadline. The observed burner hardware minimum is 5, so the engine sends a realizable target and retains exact readback checks. Zero logical drain means minimum residual gas target, not guaranteed zero volume. See docs/test-results/2026-12-09-163df9c.md.
+
+### Low-altitude retest campaign
+
+The next newly authorized campaign repeats historic indices 9–15, then 19–22, 18 and 23, without repeating completed high-altitude tests. The selection threshold is recorded starting lower radar clearance below 45 blocks in the 163df9c report, not a new flight-envelope gate. Best-effort recovery toward Y185 is extended to 180 seconds for this campaign. Existing checkpoints retain their prior selection. If altitude cannot be restored, continue and record actual conditions; classify any low-altitude results separately.
