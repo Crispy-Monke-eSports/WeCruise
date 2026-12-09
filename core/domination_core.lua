@@ -35,6 +35,8 @@ local audioRevision=0
 local sessionStartedUtc=os.epoch('utc')
 local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc)
 local gateway=require('domination_communication').new(audioBoot)
+local _,audioSlot=pcall(function()return settings.get('wecruise.audio_slot_ms')end)
+local audioSchedule=Events.newAudioSchedule(Events.loadAudioManifest(),audioSlot)
 local statusSequence=0
 local orderRevision=0
 local orderBusy=false
@@ -52,6 +54,7 @@ local function audioStatus(st)
  st.audioSkipFlightId=audioSkipFlightId
  st.audioSkipThrough=audioSkipThrough
  st.audioSilent=recovery~=nil or flight.bootResume or flight:view().returning==true
+ st.announcementSchedule=Events.audioSchedule(audioSchedule,st)
  st.returning=flight:view().returning==true
  return st
 end

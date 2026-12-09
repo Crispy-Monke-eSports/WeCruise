@@ -2,9 +2,39 @@
 -- Usage: wecruise_announcement <music.dfpwm> <voice.dfpwm> [speaker_name]
 -- Both inputs: raw DFPWM, mono, 48000 Hz.
 local P={}
-function P.play(speaker,musicPath,voicePath,cancel)
+-- Adler-32 components, encoded as decimal strings (integrity, not security).
+function P.describe(path,cancel)
+    local h=assert(fs.open(path,'rb'),'Cannot open '..path)
+    local ok,result=pcall(function()
+        local a,b,size=1,0,0
+        while true do
+            if cancel and cancel() then return nil end
+            local data=h.read(16384)
+            if not data or #data==0 then break end
+            for i=1,#data do a=(a+data:byte(i))%65521;b=(b+a)%65521 end
+            size=size+#data
+            if size%262144==0 then sleep(0) end
+        end
+        return {bytes=size,checksum=tostring(a)..':'..tostring(b)}
+    end)
+    h.close()
+    if not ok then error(result,0) end
+    return result
+end
+local function matches(path,expected,cancel)
+    if type(expected)~='table' or fs.getSize(path)~=expected.bytes then return false end
+    local actual=P.describe(path,cancel)
+    return actual and actual.bytes==expected.bytes and actual.checksum==expected.checksum
+end
+local function number(v,default,lo,hi)
+    return type(v)=='number' and v==v and math.max(lo,math.min(hi,v)) or default
+end
+function P.play(speaker,musicPath,voicePath,cancel,opts)
     local dfpwm = require('cc.audio.dfpwm')
     cancel=cancel or function() return false end
+    opts=opts or {}
+    local start=opts.startUtc and opts.startUtc+number(opts.offset,0,-250,250)
+    local function utc() return os.epoch('utc') end
     local targets=speaker and speaker.playAudio and {speaker} or speaker
     assert(type(targets)=='table' and #targets>0, 'Ingen hogtalare hittades')
     local live={};for _,s in ipairs(targets) do live[#live+1]=s end
@@ -15,11 +45,11 @@ end
 
 -- Volume and timing settings. Volume here is a multiplier of PCM amplitude.
 local RATE = 48000
-local CHUNK = 1200 -- DFPWM bytes: 9600 samples = 0.2 s
+local CHUNK = 6000 -- DFPWM bytes: 48000 samples = 1 s
 local MUSIC_HIGH = 0.70
 local MUSIC_LOW = 0.10 -- set to 0 for completely silent music during speech
 local VOICE_GAIN = 0.85
-local SPEAKER_VOLUME = 3 -- Maximum CC:Tweaked speaker volume
+local SPEAKER_VOLUME = number(opts.volume,3,0,3)
 local MUSIC_HOLD = 10 * RATE -- Full music level, excluding fades
 local FADE_IN = 1.5 * RATE
 local FADE_DOWN = 1 * RATE
@@ -29,6 +59,15 @@ local INTRO = FADE_IN + MUSIC_HOLD + FADE_DOWN
 local OUTRO = FADE_UP + MUSIC_HOLD + FADE_OUT
 local voiceEnd = INTRO + fs.getSize(voicePath) * 8
 local finish = voiceEnd + OUTRO
+if start then
+    if utc()>start+100 then print('Audio skipped: missed start');return false end
+    if finish/48>opts.endUtc-opts.startUtc then print('Audio skipped: voice exceeds scheduled slot');return false end
+    if opts.music or opts.voice then
+        if not matches(musicPath,opts.music,cancel) or not matches(voicePath,opts.voice,cancel) then
+            print('Audio skipped: manifest mismatch');return false
+        end
+    end
+end
 local edges = {FADE_IN, INTRO-FADE_DOWN, INTRO, voiceEnd,
                voiceEnd+FADE_UP, finish-FADE_OUT, finish}
 
@@ -71,6 +110,12 @@ local function run()
     music = assert(fs.open(musicPath, 'rb'), 'Kan inte oppna musiken')
     voice = assert(fs.open(voicePath, 'rb'), 'Kan inte oppna rosten')
     local pos = 0
+    local names={}
+    for _,s in ipairs(live) do
+        if peripheral and peripheral.getName then
+            local ok,name=pcall(peripheral.getName,s);if ok then names[s]=name end
+        end
+    end
     print('Spelar passagerarutrop...')
     while pos < finish do
         if cancel() then return false end
@@ -95,28 +140,61 @@ local function run()
             buffer[i] = math.max(-128, math.min(127, math.floor(value+0.5)))
             g = g+step
         end
-        -- Decode/mix once. Each speaker accepts this chunk at most once.
-        -- A detached or stalled speaker must not block the rest of the ship.
-        local pending={};for _,s in ipairs(live) do pending[s]=true end
-        local deadline=os.clock()+2
-        while next(pending) do
+        -- Prepare the first mixed buffer before the common absolute start.
+        if pos==0 and start then
+            while not cancel() and utc()<start do
+                local timer=os.startTimer(math.max(0,(start-utc())/1000))
+                local event,id=os.pullEvent()
+                if event~='timer' or id~=timer then os.cancelTimer(timer) end
+            end
             if cancel() then return false end
-            for i=#live,1,-1 do
-                local s=live[i]
-                if pending[s] then
-                    if cancel() then return false end
-                    local ok,accepted=pcall(s.playAudio,buffer,SPEAKER_VOLUME)
-                    if cancel() then return false end
-                    if ok and accepted then pending[s]=nil
-                    elseif not ok or os.clock()>=deadline then
-                        pending[s]=nil;table.remove(live,i)
-                        if s.stop then pcall(s.stop) end
+            local skew=utc()-start
+            if skew>100 then print('Audio skipped: preparation late '..skew..'ms');return false end
+            print('Audio start offset: '..skew..'ms')
+        end
+        -- Independent workers share the mixed PCM and a bounded lag budget.
+        local firstAccepted, dropped=nil,{}
+        local deadline=os.clock()+2.5
+        -- Abandon an underrun rather than audibly replaying far behind peers.
+        local latest=start and start+pos/48+500
+        local tasks={}
+        for i,s in ipairs(live) do
+            tasks[i]=function()
+                local function drop(reason)
+                    dropped[s]=true
+                    if s.stop then pcall(s.stop) end
+                    print('Audio speaker dropped: '..tostring(names[s] or i)..' '..reason)
+                end
+                while not cancel() do
+                    local now=os.clock()
+                    if now>=deadline or (latest and utc()>latest) or (firstAccepted and now-firstAccepted>=0.15) then
+                        drop('buffer timeout');return
                     end
+                    local ok,accepted=pcall(s.playAudio,buffer,SPEAKER_VOLUME)
+                    if cancel() then return end
+                    if not ok then drop('peripheral error');return end
+                    if accepted then
+                        now=os.clock()
+                        if (latest and utc()>latest) or (firstAccepted and now-firstAccepted>=0.15) then drop('late acceptance');return end
+                        firstAccepted=firstAccepted or now
+                        return
+                    end
+                    local timer=os.startTimer(0.1)
+                    while not cancel() do
+                        local event,name=os.pullEvent()
+                        if event=='timer' and name==timer then break end
+                        if event=='speaker_audio_empty' and (not names[s] or name==names[s]) then
+                            os.cancelTimer(timer);break
+                        end
+                    end
+                    if cancel() then os.cancelTimer(timer) end
                 end
             end
-            if #live==0 then return false end
-            if next(pending) then sleep(0.05) end
         end
+        parallel.waitForAll(table.unpack(tasks))
+        if cancel() then return false end
+        for i=#live,1,-1 do if dropped[live[i]] then table.remove(live,i) end end
+        if #live==0 then return false end
         pos = pos + count
     end
     print('Hela utropet har skickats till hogtalaren.')

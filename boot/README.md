@@ -43,7 +43,15 @@ set wecruise.speakers speaker_0,speaker_1
 
 Varje nätverkshögtalare ska bara tilldelas en dator; annars kan två datorer skriva till samma buffert. `wecruise.peripheral` på Passenger fortsätter välja monitorn, inte högtalaren. På Audio används en tidigare sparad `wecruise.peripheral` som högtalarval om ingen ny lista angetts. Audio behåller även sin tidigare första-högtalare-fallback om ingen lokal högtalare finns. Passenger väljer aldrig nätverkshögtalare automatiskt. `unset wecruise.speakers` återgår till standardval.
 
-En dator mixar ljudet en gång per chunk och skickar den till alla sina högtalare. En högtalare som inte tar emot inom två sekunder eller kopplas bort hoppas över resten av utropet. Alla datorer börjar vid samma mottagna Core-händelse; exakt sample-synk mellan olika datorer garanteras inte. Mute, avbruten färd och tyst återhämtning stoppar redan buffrat ljud. Ingen förändring av UI, flyglogik eller protokoll.
+En dator mixar ljudet en gång per chunk (upp till en sekund) och skickar den parallellt till alla högtalare. En högtalare som ligger minst 150 ms efter första accepterande högtalare för ett block, inte accepterar något inom 2,5 s eller kopplas bort hoppas över resten av utropet. Core publicerar en oföränderlig UTC-starttid per utrop med minst två sekunders framförhållning. Klienterna förbereder första ljudblocket och väntar på tiden. Missad start (>100 ms efter lokal justering) hoppas över. Exakt sample-synk garanteras inte. Mute, avbruten färd och tyst återhämtning stoppar schemalagt och buffrat ljud. Ingen förändring av UI eller flygbehörighet; status har ett nytt frivilligt fält.
+
+### Synkronisering, ljudmanifest och zoner
+
+Utrop schemaläggs i ordning. Utan manifest reserverar Core 60 sekunder per utrop (inklusive 25,5 s musik); längre ljud hoppas över med ett diagnostikmeddelande. Ändra reservtiden på Core vid behov med `set wecruise.audio_slot_ms 90000` (30 000–300 000 ms) och säker omstart.
+
+För korrekt längd och kontrollsumma: avsluta Audio-programmet på en säkrad installation och kör `/.wecruise/versions/audio/<commit>/wecruise_announcement.lua --manifest` (byt `<commit>` mot installerad commit) på en Audio-dator med alla ljudfiler. På äldre rotinstallationer kör `wecruise_announcement --manifest`. Kopiera den skapade `/audio/manifest.txt` till Core och starta om Core när skeppet är säkrat. Upprepa efter ljudändringar. Core läser bara manifestet vid start; klienterna verifierar de annonserade filerna lokalt före uppspelning. Saknade manifestposter använder reservtiden. Kontrollsumman upptäcker oavsiktliga skillnader, inte avsiktlig manipulation.
+
+På respektive Audio/Passenger-dator kan `set wecruise.audio_volume 1.5` (0–3) och `set wecruise.audio_offset_ms -50` (-250–250 ms; negativt = tidigare) användas för zonkalibrering. Kontrollera startavvikelsen och eventuella bortkopplingar i terminalen. Använd samma commit på alla datorer; gamla klienter spelar enligt tidigare omedelbara modell. Prova först med två högtalare på samma dator, sedan två datorer, missad status, mute före start och under tal, olika filer och en frånkopplad högtalare. Mät hörbart eko i överlappande zoner, även under flygning. Lua-tidsstämplar är inte mätningar av OpenAL:s faktiska uppspelningsstart.
 
 ## Permanent data
 

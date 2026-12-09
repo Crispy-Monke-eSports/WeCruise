@@ -30,3 +30,7 @@ Core revalidates already approved flights automatically after restart. A pending
 Bridge, Passenger and Audio consume the same status. Passenger reads the relevant canonical fields without changing the existing visual layout. Audio keys are an ordered list of occurrences for one flight; each occurrence is identified by its flight ID and index. The mute/restart state carries the last skipped index. Recorder streams and checkpoint persistence are independent of this broadcast.
 
 Passenger may also play announcements, and multiple Audio computers can consume the same canonical status independently. Each playback client deduplicates occurrences locally and applies the same mute, cancellation and silent-recovery state. No additional network message or flight authority is introduced. Audio assets remain local; exact audio sample synchronization between computers is not guaranteed.
+
+### Scheduled audio extension
+
+Optional `announcementSchedule` is a sparse table indexed by ledger ordinal, with `name`, absolute `startUtc` and `endUtc` (milliseconds), and optional `music`/`voice` asset descriptors (`bytes`, Adler-32 `checksum`). Core schedules each occurrence once, at least 2 s ahead, with non-overlapping slots and a 500 ms guard; mute/recovery invalidates pending slots without replay. A missing schedule field indicates legacy immediate playback; an absent ordinal in a present schedule means no playback. Clients skip stale/late entries and mismatched manifest assets; a missing manifest uses a bounded default slot. Core never waits for a playback client.

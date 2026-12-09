@@ -31,4 +31,68 @@ function E.audioLedger(m)
  end
  return events
 end
+-- Runtime-only schedule; durable flight milestones are not modified.
+local function asset(a)
+ return type(a)=='table' and type(a.bytes)=='number' and a.bytes>0
+  and a.bytes<=6000000 and a.bytes%1==0 and type(a.checksum)=='string'
+  and #a.checksum<=32 and a.checksum:match('^%d+:%d+)~=nil
+end
+function E.loadAudioManifest()
+ local ok,m=pcall(function()
+  if not fs.exists('/audio/manifest.txt') or fs.getSize('/audio/manifest.txt')>65536 then return end
+  local h=assert(fs.open('/audio/manifest.txt','r'))
+  local raw=h.readAll();h.close()
+  return textutils.unserialize(raw)
+ end)
+ if ok and type(m)=='table' and m.version==1 and asset(m.music) and type(m.voices)=='table' then return m end
+end
+function E.newAudioSchedule(manifest,slot)
+ slot=type(slot)=='number' and slot==slot and slot>=30000 and slot<=300000 and math.floor(slot) or 60000
+ return {manifest=manifest,slot=slot,cursor=0,entries={},tail=0}
+end
+function E.audioSchedule(s,st)
+ local now=st.statusUtc
+ local id=type(st.flightId)=='string' and st.flightId or nil
+ if st.phase=='FAULT' and not st.departurePending then id=nil end
+ local enabled=st.announcementsEnabled~=false and st.audioSilent~=true
+ if not id then
+  s.entries={};s.tail=0
+  if st.audioSilent then s.unknownSilent=true end
+  return {}
+ end
+ local ledger=type(st.announcements)=='table' and st.announcements or {}
+ local count=math.min(#ledger,E.maxAnnouncements)
+ if id~=s.id then
+  s.id=id;s.cursor=0;s.entries={};s.tail=0;s.unknownSilent=false
+ end
+ if s.revision~=st.audioRevision or not enabled or s.enabled==false then
+  s.entries={};s.tail=0
+ end
+ s.revision=st.audioRevision;s.enabled=enabled
+ if st.audioSkipFlightId==id and type(st.audioSkipThrough)=='number' then
+  s.cursor=math.max(s.cursor,math.min(count,st.audioSkipThrough))
+ end
+ if s.unknownSilent or not enabled then s.cursor=math.max(s.cursor,count);s.unknownSilent=false end
+ if enabled then
+  for i=s.cursor+1,count do
+   local name=ledger[i]
+   if E.validName(name) then
+    local start=math.max(now+2000,s.tail)
+    local manifest=s.manifest
+    local voice=manifest and manifest.voices[name]
+    local known=manifest and asset(manifest.music) and asset(voice)
+    local duration=known and (25500+math.ceil(voice.bytes/6)) or s.slot
+    local entry={name=name,startUtc=start,endUtc=start+duration}
+    if known then entry.music=manifest.music;entry.voice=voice end
+    s.entries[i]=entry;s.tail=entry.endUtc+500
+   end
+  end
+ end
+ s.cursor=math.max(s.cursor,count)
+ local out={}
+ for i,entry in pairs(s.entries) do
+  if entry.endUtc<=now then s.entries[i]=nil else out[i]=entry end
+ end
+ return out
+end
 return E
