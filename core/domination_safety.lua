@@ -21,8 +21,15 @@ function S.new() return setmetatable({revision=0},S) end
 local function stopGoal(p)
  return {x=p.x,y=p.y,z=p.z,heading=p.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
 end
-local function recoveryGoal(p,y,limit)
- return {x=p.x,y=y,z=p.z,heading=p.heading,vlimit=limit,climbLimit=limit,descentLimit=0,noTranslate=true,recovery=true}
+local function recoveryGoal(p,ctx)
+ local y=ctx.recovery and ctx.recovery.y or ctx.resumeAltitude or p.y
+ -- The first sample has no verified velocity; never command counterthrust
+ -- from a fabricated derivative. No active braking for a fault or a
+ -- non-authorized/pending plan.
+ if ctx.activeRoute and not ctx.faultLatched and not ctx.holdPending and p.hasPoseInterval~=false then
+  return V.recoveryGoal(p,y)
+ end
+ return {x=p.x,y=math.max(y,p.y),z=p.z,heading=p.heading,climbLimit=0,descentLimit=0,noTranslate=true,recovery=true}
 end
 function S:evaluate(pose,intent,ctx,now)
  self.revision=self.revision+1
@@ -42,12 +49,12 @@ function S:evaluate(pose,intent,ctx,now)
  if intent and (intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil) then reason('NAVIGATION_INTENT_EXPIRED');intent=nil end
  local g=intent and State.copy(intent.goal)
  local usingIntent=g~=nil
- if ctx.recovery then
-  reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx.recovery.y or pose.y,.35);usingIntent=false
- elseif ctx.holdPending then
+ if ctx.holdPending then
   reason('CAPTAIN_HOLD_PENDING');g=stopGoal(pose);usingIntent=false
+ elseif ctx.recovery then
+  reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx);usingIntent=false
  elseif ctx.bootResume then
-  reason('RESTART_OR_REVALIDATION_HOLD');g=recoveryGoal(pose,pose.y,0);usingIntent=false
+  reason('RESTART_OR_REVALIDATION_HOLD');g=recoveryGoal(pose,ctx);usingIntent=false
  elseif ctx.activeRoute and not g then
   reason('NAVIGATION_INTENT_UNAVAILABLE')
   g=stopGoal(pose)
@@ -83,7 +90,7 @@ function S:evaluate(pose,intent,ctx,now)
  local p=d.permissions
  p.stabilize=not h.gyroFault
  local drive=p.stabilize and not h.blockDrive and not (safe and (safe.recovery or safe.seaRecovery))
- p.brake=not not drive
+ p.brake=not not (drive and not (safe and safe.noTranslate))
  p.positionHold=not not (drive and safe and not safe.noTranslate and not safe.brakeOnly and not ctx.movementAuthorized)
  p.translate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.brakeOnly and not safe.radarHold)
  p.rotate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.rotationBlocked)
@@ -126,9 +133,15 @@ function S.valid(d,pose,generation,now,health)
  return true
 end
 function S.gasGoal(pose,intent,ctx,now)
- if not intent or intent.generation~=ctx.generation or now>intent.validUntil
-  or not Estimator.fresh(pose,now) or ctx.recovery or ctx.bootResume or ctx.holdPending
+ if not Estimator.fresh(pose,now) or ctx.holdPending
   or ctx.health.gyroFault or ctx.health.blockDrive then return nil end
+ if ctx.recovery or ctx.bootResume then
+  if ctx.faultLatched then return nil end
+  local g=recoveryGoal(pose,ctx)
+  if not g.recoveryHold then return nil end
+  return V.protect(pose,g)
+ end
+ if not intent or intent.generation~=ctx.generation or now>intent.validUntil then return nil end
  local g=State.copy(intent.goal)
  if g.arrivalAligned and not V.arrivalSafe(pose,g) then return nil end
  local safe=V.protect(pose,g)
@@ -137,6 +150,16 @@ function S.gasGoal(pose,intent,ctx,now)
  return safe
 end
 function S.gasValid(pose,original,latest,g,ctx,now,increasing)
+ -- Recovery gas has no navigation intent; Core's generation lease and
+ -- the current recovery goal are its authority. Recheck before each
+ -- yielding write, and revoke it immediately on HOLD/fault/resume.
+ if g and g.recoveryHold and (ctx.recovery or ctx.bootResume) then
+  local safe=S.gasGoal(pose,nil,ctx,now)
+  if not safe or not safe.recoveryHold then return false end
+  if increasing==false and (pose.vyWorld<-.12 or safe.y>g.y+.1) then return false end
+  if increasing==true and safe.radarClimbBlocked and not g.radarClimbBlocked then return false end
+  return true
+ end
  if not original or not latest or original.generation~=ctx.generation
   or now>original.validUntil then return false end
  local safe=S.gasGoal(pose,latest,ctx,now)

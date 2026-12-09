@@ -15,7 +15,8 @@ function F.new(restored,loadError,savedFault)
   bootResume=restored and restored.dest~=nil or false,
   faultLatched=loadError~=nil or m.phase=='FAULT',
   faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
- -- A durable accepted route remains authorized; boot recovery still fences all motion.
+ -- A durable accepted route remains authorized; boot recovery fences
+ -- route movement, but permits the normal regulator to arrest drift.
  if m.flightId then m.planRevision=m.planRevision or 1 end
  if loadError then m.phase='FAULT';m.message=f.faultReason end
  f.store:publish(m)

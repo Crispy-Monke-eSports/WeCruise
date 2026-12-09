@@ -82,6 +82,16 @@ function V.limits(s,y,arrival)
  if s.tilt>2 or math.abs(s.pitchRate or 0)>1 or math.abs(s.rollRate or 0)>1 then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
 end
+-- Use the ordinary regulator for reacquisition, not a second controller.
+-- No destination movement or descent is granted by this goal. Current
+-- velocity is actively arrested and altitude is held at the first valid
+-- post-gap observation, with the usual radar/sea-floor checks.
+function V.recoveryGoal(s,y)
+ local target=math.max(A.finite(y) and y or s.y,V.floorY(s))
+ local up=V.limits(s,target,false)
+ return {x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,emergencyBrake=true,
+  rotationBlocked=true,recoveryHold=true,alignmentHold=true,climbLimit=up,descentLimit=0}
+end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
  local r=s.radar

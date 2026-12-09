@@ -12,7 +12,33 @@ assert(d.validUntil==1.5 and d.generation==4 and d.sensorRevision==3)
 assert(S.valid(d,pose,4,1.2,{}) and not S.valid(d,pose,5,1.2,{}) and not S.valid(d,pose,4,1.51,{}))
 assert(not S.valid(d,pose,4,1.2,{blockDrive=true}))
 ctx.bootResume=true;ctx.movementAuthorized=false
-g,d=s:evaluate(pose,intent,ctx,1.1);assert(d.mode=='RECOVERY' and not d.permissions.translate and g.noTranslate and g.descentLimit==0)
+g,d=s:evaluate(pose,intent,ctx,1.1)
+assert(d.mode=='RECOVERY' and not d.permissions.translate and not d.permissions.rotate and d.permissions.brake and g.recoveryHold and g.brakeOnly and g.emergencyBrake and g.rotationBlocked and g.descentLimit==0)
+assert(not g.travel and not g.testActuation and g.x==pose.x and g.z==pose.z)
+-- Recovery uses an independent, live gas goal without reviving an old
+-- navigation intent. Its lease expires on invalid pose, HOLD or resume.
+ctx.recovery={y=105};pose.hasPoseInterval=true;pose.vyWorld=-2;pose.vzWorld=4;pose.vxWorld=0;pose.speed=4;pose.yawRate=1
+pose.pitch=0;pose.roll=0;pose.pitchRate=0;pose.rollRate=0;pose.rate=1;pose.dt=.1
+g,d=s:evaluate(pose,intent,ctx,1.1)
+assert(g.y==105 and g.climbLimit>0 and g.descentLimit==0 and d.permissions.brake)
+local F=require('domination_control')
+local out,diag=F.step(F.new(),pose,g,{})
+assert(diag.emergencyBrake and diag.appliedMain*C.forwardSign<0 and out.M1~=out.M2,'recovery actively counterbrakes velocity and yaw')
+local rg=S.gasGoal(pose,nil,ctx,1.1)
+assert(rg and rg.recoveryHold and S.gasValid(pose,nil,nil,rg,ctx,1.1,true))
+assert(not S.gasValid(pose,nil,nil,rg,ctx,1.1,false),'no stale deflation while sinking')
+ctx.holdPending=true
+g,d=s:evaluate(pose,intent,ctx,1.1)
+assert(not g.recoveryHold and not d.permissions.translate and not S.gasGoal(pose,nil,ctx,1.1))
+ctx.holdPending=false;ctx.faultLatched=true
+g,d=s:evaluate(pose,intent,ctx,1.1)
+assert(g.noTranslate and not g.recoveryHold and not S.gasGoal(pose,nil,ctx,1.1))
+ctx.faultLatched=false;pose.hasPoseInterval=false
+g,d=s:evaluate(pose,intent,ctx,1.1)
+assert(g.noTranslate and not g.recoveryHold and not S.gasGoal(pose,nil,ctx,1.1),'first sample cannot brake on unknown velocity')
+pose.hasPoseInterval=true;pose.vyWorld=0;pose.speed=0;pose.vzWorld=0;pose.yawRate=0;pose.rate=0
+ctx.recovery=nil
+assert(S.gasGoal(pose,nil,ctx,1.1),'boot revalidation can still control gas')
 ctx.bootResume=false;ctx.movementAuthorized=true
 intent.goal.arrivalAligned=true;intent.goal.arrivalX=10;intent.goal.arrivalZ=0
 g,d=s:evaluate(pose,intent,ctx,1.1);assert(d.arrivalLost and not g.arrivalAligned and g.descentLimit==0)

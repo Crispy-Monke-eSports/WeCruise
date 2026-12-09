@@ -267,7 +267,7 @@ function T.step(m,s,gas,diag,now)
  if s.time<q.started or s.time-q.started>T.seconds then return abort('TEST_TIME_LIMIT') end
  if q.stage=='REVALIDATE' then
   m.phase='ALT_HOLD'
-  local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true
+  local g=V.recoveryGoal(s,q.y);g.testStage=q.stage;g.testIndex=q.index
   -- No raw actuator override is legal here. Verify fresh observations and
   -- settle before issuing a new stage goal; saturation at the measured
   -- vertical ceiling is not a reason to block the vertical trial forever.

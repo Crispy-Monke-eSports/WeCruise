@@ -9,7 +9,7 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
  local normalTurn=g and (g.avoidance or g.arrivalPrecision or g.searchMovement)
  local testProfile=g and g.testTurn and g.testTurnProfile
  local yawBudget=turn and (testProfile=='LEGACY' and 80 or testProfile=='STANDARD' and 128 or testProfile=='FAST' and 192 or normalTurn and 80 or C.alignYawMax) or C.yawMax
- if g and g.testSettle and g.rotationBlocked and not g.travel then yawBudget=C.alignYawMax end
+ if g and (g.testSettle or g.recoveryHold) and g.rotationBlocked and not g.travel then yawBudget=C.alignYawMax end
  if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
  if g and g.localTranslation then
   yawBudget=strongSide and C.localSideYawMax or math.min(yawBudget,24)
@@ -43,7 +43,7 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
  if not hard and not (g and g.rotationBlocked) and not yawRateLimited
   and (math.abs(yawRaw)<yawMax or yawRaw*err<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-trimCap,trimCap) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
- f.yaw=hard and 0 or clamp(slew(f.yaw,d,turn and C.alignYawSlew or strongSide and C.localSideYawSlew or C.yawSlew,dt),-yawMax,yawMax)
+ f.yaw=hard and 0 or clamp(slew(f.yaw,d,(turn or g and g.recoveryHold) and C.alignYawSlew or strongSide and C.localSideYawSlew or C.yawSlew,dt),-yawMax,yawMax)
  return turn,yawMax,rateGoal,yawRateLimited,yawError,d,{headingP=C.yawKp*err,rateCap=rateCap,stopRate=stopRate,rateBound=rateBound,rateFeedback=C.yawKd*yawError,i=trimUsed,sideFF=sideFF,rawRPM=yawRaw,trimDelta=f.yTrim-trimUsed,allocatedYawRPM=f.yaw}
 end
 return M

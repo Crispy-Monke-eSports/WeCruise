@@ -291,7 +291,7 @@ run(45);check(targets.M1==-256 and targets.M2==-256,'automatic recovery ramps ba
 local function snapshotGas()return table.concat(gas,',')end
 badPose=true;run(1);check(status.phase=='SENSOR_RECOVERY' and not status.leveling and noDrive(),'short sensor failure pauses route');local gasBefore=snapshotGas()
 run(.8);check(snapshotGas()==gasBefore,'gas commands frozen with missing pose')
-badPose=false;run(1.2);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'stable samples required before resuming');check(snapshotGas()==gasBefore,'gas remains frozen through stable dwell')
+badPose=false;run(1.2);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'stable samples required before resuming');check(not status.movementAuthorized or status.phase=='SENSOR_RECOVERY','valid pose permits recovery regulation but not route navigation')
 badPose=true;run(.6);badPose=false;run(1.4);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'repeated invalid pose resets stable dwell')
 run(3);check(not status.recovering and status.flightId==priorId and status.sensorStats.recoveries==2,'transient read failures recover without new clearance')
 run(20);badPose=true;run(10.8);check(status.phase=='FAULT' and not status.leveling and noDrive() and not status.destination and status.sensorStats.timeouts==1,'persistent sensor failure latches fault')

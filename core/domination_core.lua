@@ -43,6 +43,7 @@ local orderBusy=false
 local audioSkipFlightId=flight:view().flightId
 local audioSkipThrough=#Events.audioLedger(flight:view())
 local recovery=nil
+local resumeAltitude
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=B.commandVersion;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.statusUtc=os.epoch('utc');st.coreId=os.getComputerID()
@@ -127,7 +128,7 @@ local function sensorBad(reason,now)
   sensorStats.interruptions=sensorStats.interruptions+1
   flight:beginRecovery();E.controller.desiredV=0;E.controller.yTrim=0
  end
- recovery.reason=reason;recovery.stableSince=nil;recovery.y=nil;persist()
+ recovery.reason=reason;recovery.stableSince=nil;recovery.y=nil;resumeAltitude=nil;persist()
 end
 local function recoveryTimeout(now)
  if recovery and not recovery.timedOut and now-recovery.started>=C.sensorRecoveryTimeout then
@@ -181,14 +182,17 @@ local function recoveryGood(s)
  local duration=now-recovery.started
  sensorStats.lastSeconds=duration;sensorStats.totalSeconds=sensorStats.totalSeconds+duration
  if not flight.faultLatched and not recovery.timedOut then sensorStats.recoveries=sensorStats.recoveries+1 end
+ resumeAltitude=flight.bootResume and recovery.y or nil
  Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;flight:recover(s)
- E.controller.holdHeading=s.heading;E.controller.limit=0;E.controller.stable=0;E.controller.desiredV=0;E.controller.precisionLimit=0
+ -- Keep the live regulator's accumulated state; recovery has already
+ -- been braking and stabilizing using that very controller.
+ E.controller.holdHeading=s.heading
  persist()
 end
 local function safetyContext(s,g)
  local contract=flight:contract()
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
-  bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
+  bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,resumeAltitude=resumeAltitude,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
@@ -228,7 +232,7 @@ local function stabilize()
    -- The first accepted non-recovery maneuver is the recording boundary.
    -- Planning/clearance by themselves cannot replace a completed flight.
    local m=flight:view();local p=decision.permissions
-   local maneuver=g and not recovery and not g.seaRecovery and not g.recovery and flight:contract().movementAuthorized and
+   local maneuver=g and not recovery and not g.seaRecovery and not g.recovery and not g.recoveryHold and flight:contract().movementAuthorized and
     ((p.climb and V.goal(s,g)>.01) or (p.descend and V.goal(s,g)<-.01)
       or (p.translate and A.norm(g.x-s.x,g.z-s.z)>.1)
       or (p.rotate and math.abs(A.angle(g.heading,s.heading))>2))
@@ -275,23 +279,23 @@ local function navigate()
  while true do
   local cycleStarted=os.clock()
   local s=sample;local gen=flight.generation
-  if not directPending and not recovery and poseFresh(s) then
+  if not directPending and poseFresh(s) and s.hasPoseInterval~=false then
    local started=os.clock();local ok,result=pcall(R.sample,s);local finished=os.clock()
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
    local accepted,discardReason
    if directPending then accepted=false;discardReason='APPROVAL_PENDING'
-   elseif recovery then accepted=false;discardReason='RECOVERY_ACTIVE'
+   elseif not poseFresh(sample) then accepted=false;discardReason='POSE_INVALIDATED'
    else accepted,discardReason=estimator:publishRadar(scan,s,gen,flight.generation,started,finished) end
    Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,discardReason=discardReason,error=not ok and tostring(result) or nil})
    if accepted then
     sample=estimator:view();local current=sample;radar=current and current.radar
-    if poseFresh(current) then
+    if poseFresh(current) and not recovery then
      if flight.bootResume and flight:view().dest then
       if not resumeConditions() then
        flight:dropIntent()
       else
        local called,resumed,why=pcall(flight.resume,flight,current)
-       if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;persist() end
+       if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;resumeAltitude=nil;persist() end
       end
      end
      local passed,g=true,nil;local navigationInput
@@ -576,7 +580,7 @@ local function status()
   st.sensorReason=recovery.reason;st.sensorElapsed=os.clock()-recovery.started
   st.sensorStable=recovery.stableSince and math.max(0,os.clock()-recovery.stableSince) or 0
   st.sensorStableRequired=C.sensorRecoveryStable
-  st.resumePhase=flight:view().phase;st.arrivalAligned=false;st.etaSeconds=nil;st.radarReady=false
+  st.resumePhase=flight:view().phase;st.arrivalAligned=false;st.etaSeconds=nil
   if not flight.faultLatched then st.phase='SENSOR_RECOVERY';st.message=recovery.reason end
  end
  local contract=flight:contract();st.flightState=contract;st.planRevision=contract.planRevision
