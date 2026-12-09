@@ -161,7 +161,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
  local sink=math.max(0,-s.vyWorld)
  local permitted=math.max(0,-desired)
- local verticalBrake=sink>.12 and (sink>permitted+.15 or g.radarDescentBlocked or g.arrivalBraking or V.seaSinkLimit(s)==0 or (g.arrivalAligned and projected<=g.y))
+ local verticalBrake=sink>.12 and (sink>math.max(.5,permitted+.15) or g.radarDescentBlocked or g.arrivalBraking or V.seaSinkLimit(s)==0 or (g.arrivalAligned and projected<=g.y))
  if waitFastRamp or verticalBrake then step=math.max(0,step) end
  -- Reinflate before the altitude target is reached. A high collective or
  -- actual overspeed is evidence of missing lift, even if the commanded

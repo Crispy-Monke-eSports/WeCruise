@@ -112,7 +112,7 @@ function G.navigate(M,m,s,gas)
   elseif math.abs(s.vyWorld)>0.25 then blocker='VERTICAL_SPEED'
   elseif s.tilt>=2 then blocker='TILT'
   elseif math.abs(s.yawRate)>0.5 then blocker='YAW_RATE'
-  elseif math.abs(A.angle(m.departTurnHeading or m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
+  elseif not m.departTurnHeading and math.abs(A.angle(m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
   elseif s.speed>0.3 then blocker='HORIZONTAL_SPEED'
   elseif not gas or not gas.ready then blocker='GAS'
   elseif not m.reserveReady then blocker='LIFT_RESERVE' end

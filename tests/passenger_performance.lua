@@ -31,4 +31,11 @@ local state={totalTarget=9000,zones={}}
 for _,key in ipairs(Z.order)do local amount=9000*Z.zones[key].capacity/Z.capacity;state.zones[key]={volume=amount,commanded=amount}end
 local _,plan=Z.plan(state,s,{x=0,z=0,y=100,heading=0,descentLimit=1.5,climbLimit=.35},{collective=56,saturated=false},nil,1)
 assert(plan.verticalBrake and plan.gasRiseLimit==C.gasBrakeRise and plan.total>state.totalTarget,'overspeed sink restores lift before arrival')
+-- Speed overshoot must remove positive power without erasing a learned
+-- drag bias; the next acceleration can resume smoothly.
+s.y=185;s.vyWorld=0;s.speed=4;s.vzWorld=4;H.scan(s,70)
+local cruise={x=0,z=1000,y=185,heading=0,travel=true,fullCruise=true,speedLimit=4}
+local ctrl=F.new();ctrl.limit=256;ctrl.stable=100;ctrl.cruiseBias=100
+local _,d2=F.step(ctrl,s,cruise,{})
+assert(d2.cruiseBias>0 and d2.appliedMain*C.forwardSign<=0,'protected overspeed retains drag estimate without forward thrust')
 print('PASS: passenger low altitude, turn corridor, cruise stability and predictive gas braking')

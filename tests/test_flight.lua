@@ -76,7 +76,7 @@ for i=1,4 do
  step();m.testFlight.capSince=s.time-8;g=step();assert(m.testFlight.stage=='BRAKE' and (i<=2)==(g.emergencyBrake==true))
  s.speed,s.vxWorld,s.vzWorld=0,0,0;step()
  assert(#m.testFlight.results==i and T.valid(m.testFlight))
- for j=1,20 do step() end
+ for j=1,20 do if m.testFlight.stage~='SETTLE' then break end;step() end
  assert(m.testFlight.stage==(i==4 and 'NAV_PREP' or 'TURN'))
 end
 step();assert(m.testFlight.stage=='NAV_CRAB');g=step();assert(g.localTranslation)

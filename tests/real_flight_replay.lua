@@ -33,7 +33,7 @@ local d=decode(cases.departure);local m=M.new()
 assert(M.start(m,dest,d) and m.localManeuver and m.departY<97,'recorded short flight should not climb to 185')
 local turn=decode(cases.rate_limited_turn);local f=F.new()
 local heading=math.deg(math.atan2(-turn.x,-turn.z));f.yawHeading=heading;f.yTrim=cases.rate_limited_turn.old[3]
-local _,diag=F.step(f,turn,{x=turn.x,z=turn.z,y=185,heading=heading,alignTurn=true,brakeOnly=true})
+local _,diag=F.step(f,turn,{x=turn.x,z=turn.z,y=185,heading=heading,alignTurn=true,brakeOnly=true,testTurn=true,testTurnProfile='LEGACY'})
 assert(diag.yawRateLimited and math.abs(f.yTrim)<12,'recorded rate-limited yaw releases integral')
 for _,name in ipairs({'first_descent','max_sink','terrain_high','terrain_low','last'}) do
  local s=decode(cases[name]);local a=L.assess(s,dest,0,s.time)

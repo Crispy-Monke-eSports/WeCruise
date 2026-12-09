@@ -50,6 +50,11 @@ function K.protect(s,g)
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
  local radius=gaps.radius or 80
  local limit=10+brake(speed,P.brake(s,true),C.brakeDelay)
+ -- A moving ship has unknown relative velocity: never use the more
+ -- aggressive static-terrain emergency envelope for its clearance.
+ for n,hit in pairs(r and r.hits or {}) do
+  if G.group(n)=='fore' and hit.kind=='ship' then limit=math.max(limit,radius+25+brake(speed,P.brake(s),C.brakeDelay)) end
+ end
  local hullLow=G.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then
