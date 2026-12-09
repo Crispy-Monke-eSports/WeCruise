@@ -28,11 +28,13 @@ function G.dynamicAltitude(s,d)
  if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
  -- Project the destination onto the currently observed body axes; require
  -- extra space for the entire hull/turn and a conservative braking reserve.
+ -- Longer legs revalidate a rolling corridor instead of pretending that the
+ -- finite scan covers the entire destination.
  local h=math.rad(s.heading);local dx,dz=d.x-s.x,d.z-s.z
  local along=dx*math.sin(h)+dz*math.cos(h);local side=dx*math.cos(h)-dz*math.sin(h)
  local margin=gaps.radius+15
  for n,need in pairs({fore=math.max(0,along),aft=math.max(0,-along),port=math.max(0,side),starboard=math.max(0,-side)}) do
-  if not finite(gaps[n]) or gaps[n]<need+margin then return nil end
+  if not finite(gaps[n]) or gaps[n]<math.min(need,C.dynamicCruiseLookahead)+margin then return nil end
  end
  local target=math.max(C.dynamicCruiseMinY,s.y,s.radar.surfaceRefY+C.dynamicCruiseBuffer,V.floorY(s)+C.dynamicCruiseBuffer)
  if target>=C.cruiseY or gaps.up<target-s.y+10 then return nil end

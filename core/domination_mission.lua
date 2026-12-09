@@ -151,11 +151,12 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.dynamicCruise and not m.testFlight and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then
   local gaps=R.clearances(s);local terrain=false
   for n,h in pairs(s.radar and s.radar.hits or {}) do if n:match('^fore_') and h.kind=='terrain' then terrain=true end end
-  if terrain and gaps.ready and finite(gaps.fore) and finite(gaps.up)
-   and gaps.fore<(gaps.radius or 80)+25+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
-   and gaps.up>C.cruiseY-s.y+10 then
-   m.dynamicCruise=nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.effectiveCruiseY=C.cruiseY
-   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.max(s.y,C.cruiseY)
+  local raised=Guidance.terrain(s) and math.min(C.cruiseY,s.radar.surfaceRefY+C.dynamicCruiseBuffer) or P.cruise(m)
+  local blocked=terrain and gaps.ready and finite(gaps.fore) and gaps.fore<(gaps.radius or 80)+25+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
+  local nextY=blocked and C.cruiseY or raised
+  if nextY>P.cruise(m)+2 and gaps.ready and finite(gaps.up) and gaps.up>nextY-s.y+10 then
+   m.dynamicCruise=nextY<C.cruiseY or nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY
+   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.max(s.y,nextY)
    m.departSettled=nil;m.phase='DEPART';m.reserveSince=nil;m.reserveReady=nil;D.reset(m)
   end
  end
