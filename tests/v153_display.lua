@@ -145,3 +145,35 @@ end
 check(journey(18,11)==1589160743,'small monitor preserves exact frames and touch targets')
 check(journey(82,37)==1391255066,'large monitor preserves exact frames, touch targets, branding and slideshow')
 print('PASS: '..count..' passenger display encoding, phase, coordinates, zone, menu and live-view assertions')
+
+-- Actual Passenger controller uses the same accepted status for display and audio.
+local threads={};local now=100;local seq=0;local played,stopped=0,0
+os.clock=function()return now end
+os.getComputerID=function()return 3 end
+os.queueEvent=function()end
+rednet={receive=function()return coroutine.yield('packet')end}
+os.pullEvent=function(filter)return coroutine.yield(filter)end
+local speaker={playAudio=function()return true end,stop=function()stopped=stopped+1 end}
+peripheral.getType=function(name)return name=='back' and 'speaker' or nil end
+peripheral.wrap=function(name)return name=='back' and speaker or nil end
+fs={exists=function()return true end,isDir=function()return false end,getSize=function()return 1 end}
+local player=require('domination_audio_player')
+player.play=function(s,music,voice,cancel)
+ check(s==speaker and voice=='/audio/announcements/custom_voice.dfpwm','Passenger plays same Core sound key')
+ played=played+1;coroutine.yield('playing');return not cancel()
+end
+parallel.waitForAny=function(...)for i,fn in ipairs({...})do threads[i]=coroutine.create(fn)end end
+mon=monitor(82,37);assert(loadfile('passenger/domination_display.lua'))()
+local function step(i,...)local ok,v=coroutine.resume(threads[i],...);check(ok,v);return v end
+for i=1,4 do step(i) end
+local function send(events,enabled,revision,id)
+ seq=seq+1;now=now+.5
+ step(1,2,B.packet('status',{commandVersion=B.commandVersion,coreId=2,coreSession='audio-test',sessionStartedUtc=1000,statusUtc=1000+math.floor(now*1000),statusSequence=seq,orderRevision=0,
+  phase='CRUISE',flightId=id,announcements=events,announcementsEnabled=enabled,audioRevision=revision}))
+ step(2)
+end
+send({},true,0,nil)
+send({'custom_voice'},true,0,'flight');check(step(4)=='playing' and played==1,'Passenger starts accepted live announcement')
+send({'custom_voice'},false,1,'flight');check(stopped==1,'Passenger stops on Core mute')
+step(4);check(coroutine.status(threads[2])=='suspended' and coroutine.status(threads[3])=='suspended','display and touch stay alive during audio')
+print('PASS: Passenger audio integration; UI remains independent')

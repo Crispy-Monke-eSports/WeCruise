@@ -74,5 +74,5 @@ resume(2);local played=starts
 modern('new-boot',3000,3,true,'next-flight',{'missing_voice','custom_voice','custom_voice'})
 resume(2);check(starts==played,'repeated snapshot cannot replay either occurrence')
 modern('new-boot',3000,4,true,nil,{})
-check(stops==prior+2,'clearing flight stops previously buffered sound')
+check(stops==prior+1,'clearing flight stops previously buffered sound without stopping an idle speaker')
 print('PASS: '..count..' audio listener/speaker switch assertions.')

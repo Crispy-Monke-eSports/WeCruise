@@ -40,17 +40,20 @@ function S.new(role,legacy)
  return setmetatable({role=role,legacy=legacy,state=A.new(),active={}},S)
 end
 function S:stop()
- for _,s in ipairs(self.active) do
+ local active=self.active;self.active={}
+ self.stopping=(self.stopping or 0)+1
+ for _,s in ipairs(active) do
   if s.stop then pcall(s.stop) end
  end
- self.active={}
+ self.stopping=self.stopping-1
 end
 function S:sync(status)
  if A.sync(self.state,status) then self:stop() end
- os.queueEvent('wecruise_audio_update')
+ if #self.state.queue>0 then os.queueEvent('wecruise_audio_update') end
 end
 function S:run()
  while true do
+  if (self.stopping or 0)>0 then sleep(.05) else
   local job=A.pop(self.state)
   if not job then os.pullEvent('wecruise_audio_update')
   elseif A.current(self.state,job) then
@@ -73,6 +76,7 @@ function S:run()
     if why=='Terminated' then error(why,0) end
     print('Audio error: '..tostring(why))
    end
+  end
   end
  end
 end

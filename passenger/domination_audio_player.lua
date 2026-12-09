@@ -1,9 +1,9 @@
 -- WeCruise Passenger Audio System - 10 second music holds
 -- Usage: wecruise_announcement <music.dfpwm> <voice.dfpwm> [speaker_name]
 -- Both inputs: raw DFPWM, mono, 48000 Hz.
-local dfpwm = require('cc.audio.dfpwm')
 local P={}
 function P.play(speaker,musicPath,voicePath,cancel)
+    local dfpwm = require('cc.audio.dfpwm')
     cancel=cancel or function() return false end
     local targets=speaker and speaker.playAudio and {speaker} or speaker
     assert(type(targets)=='table' and #targets>0, 'Ingen hogtalare hittades')
@@ -125,6 +125,11 @@ end
 local ok, err = pcall(run)
 if music then pcall(music.close) end
 if voice then pcall(voice.close) end
+-- A mute may arrive while a peripheral call is yielding. Stop any
+-- samples accepted during that call as well as the earlier buffered audio.
+if not ok or not err then
+    for _,s in ipairs(live) do if s.stop then pcall(s.stop) end end
+end
 if not ok then error(err, 0) end
 return err
 end
