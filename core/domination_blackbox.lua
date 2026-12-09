@@ -144,14 +144,32 @@ function X.load()
  if not ok then return nil,nil,tostring(d) end
  return d,m,nil
 end
+-- CraftOS rejects repeated table identities even when there is no cycle.
+-- Checkpoints represent values, not identity. Expand harmless aliases into
+-- independent values, but reject cycles and unsupported table keys.
+local function serializable(v,ancestors)
+ if type(v)~='table' then return v end
+ ancestors=ancestors or {}
+ assert(not ancestors[v],'Cyclic checkpoint table')
+ ancestors[v]=true
+ local out={}
+ for k,value in pairs(v) do
+  assert(type(k)=='string' or type(k)=='number' or type(k)=='boolean','Unsupported checkpoint key')
+  out[k]=serializable(value,ancestors)
+ end
+ ancestors[v]=nil
+ return out
+end
 function X.save(d,confirm)
  local ok,result=pcall(function()
   local m,invalid=valid(d);assert(m,'Refusing invalid checkpoint: '..tostring(invalid))
+  local encoded=textutils.serialize(serializable(d))
+  assert(#encoded<=32768,'Invalid checkpoint length')
   fs.makeDir('/data')
   local tmp,bak=X.path..'.tmp',X.path..'.bak'
   local mark=assert(fs.open(X.path..'.pending','w'),'Cannot mark checkpoint update');mark.write('Update in progress');mark.close()
   if fs.exists(tmp) then fs.delete(tmp) end
-  local f=assert(fs.open(tmp,'w'),'Cannot write blackbox');f.write(textutils.serialize(d));f.close();read(tmp)
+  local f=assert(fs.open(tmp,'w'),'Cannot write blackbox');f.write(encoded);f.close();read(tmp)
   if fs.exists(bak) then fs.delete(bak) end
   if fs.exists(X.path) then fs.move(X.path,bak) end
   fs.move(tmp,X.path)

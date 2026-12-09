@@ -1,8 +1,9 @@
 -- In-memory filesystem and a serializer for test fixtures, not production.
 local F={files={},writes=0,history={}}
-local function ser(v)
+local function ser(v,seen)
  local t=type(v)
- if t=='table' then local a={'{'};for k,x in pairs(v)do a[#a+1]='['..ser(k)..']='..ser(x)..',' end;a[#a+1]='}';return table.concat(a)
+ seen=seen or {}
+ if t=='table' then assert(not seen[v],'Cannot serialize table with repeated entries');seen[v]=true;local a={'{'};for k,x in pairs(v)do a[#a+1]='['..ser(k,seen)..']='..ser(x,seen)..',' end;a[#a+1]='}';return table.concat(a)
  elseif t=='string' then return string.format('%q',v)
  elseif t=='number' or t=='boolean' or t=='nil' then return tostring(v) end
  error('unsupported fixture type')

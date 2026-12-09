@@ -324,7 +324,8 @@ function T.step(m,s,gas,diag,now)
   if s.speed<=.15 then
    q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or q.peak,seconds=elapsed,distance=distance,
     accel=q.accelResult,turn=q.turnResult,brakeMethod=method.brake,peakTilt=q.brakePeakTilt,fallback=q.brakeFallback,measurement=q.brakeMeasured}
-   q.brakeMeasured=nil;stage(q,s,'SETTLE')
+   -- Transfer ownership of the completed measurements to the result.
+   q.accelResult=nil;q.turnResult=nil;q.brakeMeasured=nil;stage(q,s,'SETTLE')
   end
  elseif q.stage=='SETTLE' then
   m.phase='ALT_HOLD'

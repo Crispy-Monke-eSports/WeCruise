@@ -67,3 +67,7 @@ En engångsmigrering flyttar äldre checkpoint- och loggfiler och befintliga egn
 ## Uppdatering under testflygning
 
 När skeppet befinner sig stabilt i ett vanligt testmoment (exempelvis en höjdplatå i `UP`), avbryt Core-programmet med Ctrl+T och kör `wecruise_boot` igen. Bootloadern hämtar senaste main. Ingen ny testorder eller HÅLL behövs; samma flyg-ID och Recorder behålls och testfasen återvalideras. Uppdateringen är inte en avbrottsfri hot swap: nivåregleringen är pausad medan programmet inte kör. Kör inte detta under en destruktiv motorpuls eller ett kraftbortfallsprov. Ett explicit HÅLL avbryter testet. Vid misslyckad återvalidering återgår testet till normal avbrottshantering.
+
+### Blackbox: Cannot serialize table with repeated entries
+
+Fixed by storing completed test measurements in one owner and serializing independent checkpoint values (cycles remain invalid). If an older Core has already failed, do not remove only the transaction marker: the previous checkpoint may contain stale flight authority. With Core stopped and the ship stationary, archive `/data/blackbox.txt` and any `.pending`, `.tmp`, `.bak`, `.invalid` variants together, outside the active names, then run `wecruise_boot`. This starts without the old flight authorization. Do not remove Recorder directories. The archived checkpoint is diagnostic evidence; no automatic recovery of the interrupted mission is assumed.

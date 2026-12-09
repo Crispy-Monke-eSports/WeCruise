@@ -55,4 +55,17 @@ repeated.announcements[3]='../music'
 check(not X.save(repeated),'invalid sound path rejected')
 repeated.announcements[3]=nil
 check(not X.save(repeated),'non-contiguous ledger rejected')
+-- CraftOS rejects aliases in a value graph; the checkpoint writer must
+-- detach them without losing either completed result or route authority.
+disk.files={}
+local alias=X.snapshot(m,true,false,nil,200)
+alias.originalTarget=alias.destination
+check(not pcall(textutils.serialize,alias),'fixture reproduces CraftOS repeated-entry error')
+check(X.save(alias),'shared checkpoint table serializes as independent values')
+raw,loaded,err=X.load()
+check(not err and loaded.dest and loaded.originalTarget.x==loaded.dest.x and raw.originalTarget~=raw.destination,'aliased route roundtrip preserves values and authority')
+alias.destination.cycle=alias.destination
+check(not X.save(alias),'cycle rejected instead of infinite recursion')
+raw,loaded,err=X.load();check(err and not loaded,'failed cyclic save remains fail closed')
+alias.destination.cycle=nil
 print('PASS: '..n..' blackbox validation, schema migration, durability and re-acquisition assertions.')
