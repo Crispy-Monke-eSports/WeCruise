@@ -55,6 +55,10 @@ class TestRecording(unittest.TestCase):
         expand_exact_aliases("safety", data)
         self.assertEqual(data["goal"], goal)
         self.assertEqual(data["decision"]["requestedGoal"], goal)
+        self.assertIsNot(data["goal"], data["decision"]["goal"])
+        empty = {"snapshot": {"readings": []}}
+        expand_exact_aliases("radar", empty)
+        self.assertEqual(empty, {"snapshot": {"readings": []}})
 
     def test_valid(self):
         report = analyze(Recording(self.path))

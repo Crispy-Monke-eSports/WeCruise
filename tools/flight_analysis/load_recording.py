@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from copy import deepcopy
 import json
 import math
 from pathlib import Path, PurePosixPath
@@ -29,22 +30,23 @@ def expand_exact_aliases(stream, data):
         scan = data["snapshot"]
         readings = scan.get("readings", {})
         if scan.pop("obstaclesFromGroups", False):
-            scan["obstacles"] = {k: v for k, v in scan["groups"].items() if k != "down"}
+            scan["obstacles"] = {k: deepcopy(v) for k, v in scan["groups"].items() if k != "down"}
         if scan.pop("downReadingsFromRows", False):
             scan["downReadings"] = {
                 n: {k: row[k] for k in ("kind", "raw", "clearance", "localClearance") if k in row}
                 for n, row in readings.items() if n.startswith("down_") and "raw" in row
             }
-        for row in readings.values():
+        # CraftOS may encode an empty Lua table as a JSON array.
+        for row in (readings.values() if isinstance(readings, dict) else ()):
             if row.pop("sameAcquisitionTime", False):
                 for key in ("finished", "rangeStarted", "rangeFinished", "contactStarted", "contactFinished"):
                     row[key] = row["started"]
     if stream == "safety" and isinstance(data.get("decision"), dict):
         decision = data["decision"]
         if data.pop("goalFromDecision", False):
-            data["goal"] = decision["goal"]
+            data["goal"] = deepcopy(decision["goal"])
         if decision.pop("requestedGoalFromIntent", False):
-            decision["requestedGoal"] = data["replay"]["intent"]["goal"]
+            decision["requestedGoal"] = deepcopy(data["replay"]["intent"]["goal"])
 
 
 class Recording:
