@@ -68,6 +68,9 @@ local function valid(d)
    if d.testElapsed~=nil then
     if not A.finite(d.testElapsed) or d.testElapsed<0 then return nil,'Invalid test elapsed time' end
     m.savedTestElapsed=d.testElapsed
+   else
+    -- Older checkpoints contain old-boot monotonic stage timestamps only.
+    m.savedTestElapsed=math.max(0,d.testFlight.stageSince-d.testFlight.started)
    end
   end
   if d.recordingStarted~=nil and type(d.recordingStarted)~='boolean' then return nil,'Invalid recording start state' end
