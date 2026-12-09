@@ -26,6 +26,7 @@ for _,size in ipairs({{26,20},{25,18},{51,19}})do
  assert(has(b,'mode_wait') and has(b,'mode_direct'))
  assert(has(b,'confirm') and has(b,'confirm').y==h-4,'confirmation always visible')
  local copy=table.concat(t.lines,'\n');assert(not copy:find('GRANSKA FLYGPLAN',1,true) and not copy:find('Core till',1,true),'no redundant eyebrow or filler')
+ assert(copy:find('klartecken',1,true),'full wait option visible')
  m.offset=100;local endButtons=V.draw(t,m);assert(has(endButtons,'confirm'))
  m.fresh=false;assert(not has(V.draw(t,m),'confirm'))
  m.fresh=true;s.directDepartureAvailable=false;m.offset=0;assert(not has(V.draw(t,m),'mode_direct'))
@@ -39,4 +40,6 @@ m.fresh=true;s.phase='FAULT';s.faultReason='motor failure';s.returning=true;s.te
 V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('Systemfel',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
 m.notice='REJECTED: Long core reason';local b=V.draw(display,m);assert(has(b,'detail:notice'),'full message accessible')
 m.page='more';m.computer=6;assert(not has(V.draw(screen(26,20),m),'hold'))
+m.computer=5;m.fresh=nil;s.phase='STANDBY';s.armed=false;s.faultReason=nil;s.returning=nil;s.testFlight=nil
+m.page='plan';assert(not has(V.draw(screen(26,20),m),'plan'),'lost freshness cannot enable action')
 print('PASS: Pocket renderer bounds, bottom tabs, direct approval and observer controls')

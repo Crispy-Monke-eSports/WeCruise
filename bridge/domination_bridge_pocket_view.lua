@@ -42,7 +42,7 @@ function V.draw(t,m)
  if w<20 or h<12 then paint(1,1,w,1,'Skärm för liten',C.amber);return buttons,0 end
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
  local cap=m.session~=nil and s.commandVersion==3 and s.captainId==m.computer
- local allow=cap and m.fresh and not m.busy
+ local allow=not not (cap and m.fresh and not m.busy)
  local plan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=cap and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
@@ -73,6 +73,9 @@ function V.draw(t,m)
    row(txt:sub(1,width-#suffix)..string.rep(' ',math.max(0,width-#txt-#suffix))..suffix,enabled==false and C.muted or C.white,nil,enabled~=false and id or nil)
   end
  end
+ local function choice(label,id,selected,enabled)
+  row((selected and '(x) ' or '( ) ')..label,enabled==false and C.muted or C.white,nil,enabled~=false and id or nil)
+ end
  local function target(label,q)
   if not q then return end
   if label then title(label) end
@@ -89,6 +92,7 @@ function V.draw(t,m)
   elseif s.siteSearch and s.siteSearch.stage=='EXHAUSTED' then heading='Sökning avslutad'
   elseif s.testFlight and s.testFlight.stage then heading='Testflygning' end
  end
+ if critical and s.phase~='ESTOP' then heading='Systemfel' end
  local phaseColor=critical and C.red or (not m.fresh or s.recovering or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.white
  -- The selected bottom tab already identifies the page. Only subviews need
  -- a distinct title. Exceptional status is visible from every page.
@@ -97,8 +101,8 @@ function V.draw(t,m)
  paint(1,1,w,1,' '..header,C.white,C.head)
  local linkText,linkColor
  if not m.fresh then linkText=m.age and 'Gamla data' or 'Ingen anslutning';linkColor=C.amber
- elseif critical then linkText='Systemfel - se Mer';linkColor=C.red
- elseif s.recovering then linkText='Sensoråterhämtning';linkColor=C.amber
+ elseif critical and (d or (page~='home' and page~='plan')) then linkText='Systemfel';linkColor=C.red
+ elseif s.recovering and (d or (page~='home' and page~='plan')) then linkText='Sensoråterhämtning';linkColor=C.amber
  elseif s.poseValid==false then linkText='Position saknas';linkColor=C.amber
  elseif not m.session or s.commandVersion~=3 then linkText='Inkompatibel version';linkColor=C.amber
  elseif not cap then linkText='Observatör';linkColor=C.amber end
@@ -115,9 +119,9 @@ function V.draw(t,m)
    confirmEnabled=true;secondary=d.index and d.index>1 and 'prevfield' or nil
   elseif d.kind=='plan' then
    target(nil,d.destination);row('')
-   action((d.mode=='wait' and '(x) ' or '( ) ')..'Vänta på klartecken','mode_wait')
-   action((d.mode=='direct' and '(x) ' or '( ) ')..'Avgå direkt','mode_direct',s.directDepartureAvailable==true)
-   if s.directDepartureAvailable~=true then wrap('Direktavgång ej tillgänglig.',C.muted) end
+   choice(width>=23 and 'Vänta på klartecken' or 'Vänta','mode_wait',d.mode=='wait',true)
+   choice('Avgå direkt','mode_direct',d.mode=='direct',s.directDepartureAvailable==true)
+   if s.directDepartureAvailable~=true then wrap('Direktavgång saknas.',C.muted) end
    confirm=d.mode=='direct' and 'Godkänn avgång' or 'Spara flygplan'
    confirmEnabled=plan and (d.mode~='direct' or s.directDepartureAvailable==true);secondary='editplan'
   elseif d.kind=='arrival' then
@@ -125,12 +129,14 @@ function V.draw(t,m)
    line('Begärd Y',num(a.requestedArrivalY,2));line('Minsta säkra Y',num(a.minimumSafeY,2))
    action('Sök annan plats','search',allow and not s.recovering and s.phase=='WAIT_CAPTAIN_DECISION' and d.searchLimits~=nil,true)
    action('Ändra markfrigång','height',allow and not s.recovering and s.phase=='WAIT_CAPTAIN_DECISION')
-   row('');wrap(a.reason or s.arrivalBlocker or 'Bedömning saknas',C.amber)
+   row('')
+   local reasons={HULL_OR_OBSTACLE_CLEARANCE='Otillräcklig frigång',OBSTACLE_CLEARANCE='Hinder i vägen',ALTITUDE_LIMIT='Höjdgräns nådd',CENTER_RADAR_UNKNOWN='Marknivå okänd',RADAR_UNKNOWN='Radar saknas',RADAR_INCOMPLETE='Ofullständig radarbild',GEOMETRY_OR_RADAR_STALE='Radarbilden är för gammal',PHYSICS_UNAVAILABLE='Fysikdata saknas',POSITION_OR_HEADING_UNSETTLED='Skeppet är inte stabilt',RADAR_SOURCE_POSE_UNKNOWN='Position saknas',RADAR_SOURCE_POSE_UNSETTLED='Skeppet är inte stabilt',TERRAIN_ASSESSMENT_UNSETTLED='Skeppet är inte stabilt'}
+   wrap(reasons[a.reason] or 'Ankomst inte möjlig',C.amber)
    action('Tillbaka','cancel')
   elseif d.kind=='search_confirm' then
    local q=d.searchLimits or {}
-   line('Radie (b)',q.radius);line('Max tid',duration(q.seconds));line('Max försök',q.attempts)
-   row('');wrap('Sök och anländ på annan plats.')
+   line('Radie (b)',q.radius);line('Max tid',duration(q.seconds))
+   row('');wrap('Sök och anländ automatiskt.')
    confirm='Godkänn sökning';confirmEnabled=allow and not s.recovering and s.phase=='WAIT_CAPTAIN_DECISION'
   elseif d.kind=='height_confirm' then
    line('Ny mittfrigång (b)',d.clearance)
@@ -141,7 +147,7 @@ function V.draw(t,m)
    confirmEnabled=allow and not s.recovering and (d.kind=='resume' and s.resumePending and s.resumeReady or d.kind=='depart' and s.departurePending)
   elseif d.kind=='test_confirm' then
    wrap('Fyra fart- och bromsprov. Automatisk retur till bas.')
-   confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable
+   confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable==true
   else action('Tillbaka','cancel') end
  elseif page=='home' then
   row(heading,phaseColor)
@@ -158,13 +164,13 @@ function V.draw(t,m)
   if poseOK and s.armed and type(s.progress)=='number' and s.progress==s.progress then line('Färd',num(math.max(0,math.min(1,s.progress))*100,0)..'%') end
  elseif page=='plan' then
   row(heading,phaseColor)
-  if s.armed or s.departurePending then action('Avbryt / håll','hold',hold) end
+  if s.armed or s.departurePending then action('Avbryt färd / håll','hold',hold) end
   if s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
-  elseif s.departurePending or s.resumePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
+  elseif s.departurePending or s.resumePending then action(s.resumePending and 'Återuppta färd' or 'Ge klartecken','depart',allow and not s.recovering and (not s.resumePending or s.resumeReady==true),true) end
   if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and not s.resumePending and s.phase~='WAIT_CAPTAIN_DECISION') end
   if s.destination then row('');target(nil,s.destination) end
   if s.siteSearch then
-   line('Sökstatus',s.siteSearch.stage);line('Försök',val(s.siteSearch.index)..'/'..val(s.siteSearch.attempts))
+   line('Försök',val(s.siteSearch.index)..'/'..val(s.siteSearch.attempts))
    target('Ursprung',s.originalTarget);target('Effektivt mål',s.effectiveTarget);target('Kandidat',s.candidateTarget)
   end
  elseif page=='nav' then
@@ -177,12 +183,12 @@ function V.draw(t,m)
    action('Avbryt färd / håll','hold',hold)
    action('Utrop '..(s.announcementsEnabled==true and 'på' or s.announcementsEnabled==false and 'av' or '--'),'audio',allow and type(s.announcementsEnabled)=='boolean')
    action('Motorer & system','detail:system');action('Ballonger & radar','detail:hardware');action('Färdregistrering','detail:recorder');action('Diagnostik','detail:diagnostic');action('Anslutning','detail:link')
-   action('Testflygning','test',plan and not s.departurePending and s.testFlightAvailable)
+   action('Testflygning','test',plan and not s.departurePending and s.testFlightAvailable==true)
    action('Stäng app','quit')
   else
    action('Tillbaka','back')
    if m.detail=='system' then
-    line('Gyro',s.leveling==nil and '--' or s.leveling and 'OK' or 'WAIT');line('Hz',num(s.regHz,1));line('Drive limit',num(s.driveLimit,0));line('Collective',num(s.collective,1));line('Massa',num(s.mass,0));line('Bromsaccel',num(s.brakeAccel,3));line('Lyftreserv',s.reserveReason);line('Avgångsspärr',s.departBlocker);row('');title('Motorbörvärden (RPM)')
+    line('Gyro',s.leveling==nil and '--' or s.leveling and 'OK' or 'Väntar');line('Reglering (Hz)',num(s.regHz,1));line('Drivgräns (RPM)',num(s.driveLimit,0));line('Lyftkommando',num(s.collective,1));line('Massa',num(s.mass,0));line('Bromsaccel',num(s.brakeAccel,3));line('Lyftreserv',s.reserveReason);line('Avgångsspärr',s.departBlocker);row('');title('Motorbörvärden (RPM)')
     for _,k in ipairs({'M1','M2','T1','S1','S2','S3','S4'}) do line(k,num(s.motors and s.motors[k],0)) end
    elseif m.detail=='hardware' then
     line('Total gas',num(s.gasVolume,0));line('Brännare',s.burnerCount)
@@ -196,7 +202,8 @@ function V.draw(t,m)
    elseif m.detail=='diagnostic' then
     wrap(diagnostic or 'Inget aktivt fel',warning and C.amber or C.white);line('Fas',s.phase);line('Säkerhetsläge',s.safetyMode);line('Systemläge',s.systemMode)
     line('Önskad kryss Y',num(s.requestedCruiseY));line('Lokal skrovfrigång',num(s.localHullClearance));line('Boxfrigång',num(s.groundClearance))
-    if s.arrivalAssessment then wrap(table.concat(s.arrivalAssessment.limitingSensors or {},', '),C.muted) end
+    if s.arrivalAssessment then line('Ankomstorsak',s.arrivalAssessment.reason);wrap(table.concat(s.arrivalAssessment.limitingSensors or {},', '),C.muted) end
+    if s.siteSearch then line('Sökstatus',s.siteSearch.stage) end
     local sd=s.safetyDecision or {};for _,r in ipairs(sd.reasons or {}) do wrap(r) end
     local a=s.sensorStats or {};line('Avbrott',a.interruptions);line('Återhämtning',a.recoveries);line('Timeout',a.timeouts);line('Senaste (s)',num(a.lastSeconds));line('Totalt (s)',num(a.totalSeconds))
     row('');title('Senaste ordersvar');wrap(m.notice or '--')

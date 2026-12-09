@@ -38,7 +38,7 @@ local fields={
  {label='Slutkurs',hint='N/S/V/Ö eller grader; tom=auto'},
 }
 local function newFlight()
- if not fresh() or not commands.session or status.captainId~=os.getComputerID() then notice='Ingen aktiv kaptenlänk';return end
+ if not fresh() or not commands.session or status.captainId~=os.getComputerID() then notice='Kaptenlänk saknas';return end
  if status.recovering then notice='Sensoråterhämtning pågår';return end
  page='plan';offset=0;dialog=draft or {kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label};draft=nil
 end
