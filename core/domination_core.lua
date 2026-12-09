@@ -42,13 +42,14 @@ local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc or
 local gateway=require('domination_communication').new(audioBoot)
 local statusSequence=0
 local orderRevision=0
+local orderBusy=false
 local audioSkipFlightId,audioSkipEvents=flight:view().flightId,{}
 for i,e in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
- st.multiBridge=true;st.orderRevision=orderRevision;st.directDepartureAvailable=true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
+ st.multiBridge=true;st.orderRevision=orderRevision;st.orderBusy=orderBusy or flight.holdPending==true;st.directDepartureAvailable=true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
@@ -414,9 +415,8 @@ local function executeCommand(cmd)
    Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,ok=false,message='Order state changed',orderRevision=orderRevision})
    return false,'Order state changed; refresh flight plan'
   end
-  -- Reserve the revision before a possibly yielding checkpoint. Every
-  -- subsequent request must be based on the authoritative Core state.
-  orderRevision=orderRevision+1
+  -- Keep the previous revision until the entire order, including persistence,
+  -- finishes. A yielding write must not advertise a new revision with old state.
  end
  if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
  elseif cmd.command=='set_announcements' then
@@ -477,7 +477,14 @@ local function commandLoop()
  while true do
   local started=os.clock();local cmd=gateway:take(commandUtc())
   if cmd then
+   local changing=cmd.command~='ping' and cmd.command~='hold' and cmd.command~='stop'
+   local advances=changing and (not cmd.multiBridge or cmd.orderRevision==orderRevision)
+   orderBusy=true
    local called,ok,msg=pcall(executeCommand,cmd)
+   -- HOLD receipt already advances the fence. Advance again on completion
+   -- so a status observed during a HOLD cannot authorize a queued departure.
+   if advances or cmd.command=='hold' or cmd.command=='stop' or not called then orderRevision=orderRevision+1 end
+   orderBusy=false
    if not called then
     fault('Command execution error: '..tostring(ok))
     gateway:complete(cmd,false,'Command failed; route authority revoked')

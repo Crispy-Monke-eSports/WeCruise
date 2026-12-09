@@ -42,7 +42,7 @@ function V.draw(t,m)
  if w<20 or h<12 then paint(1,1,w,1,'Skärm för liten',C.amber);return buttons,0 end
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
  local cap=m.session~=nil and s.commandVersion==3 and (s.multiBridge==true or s.captainId==m.computer)
- local allow=not not (cap and m.fresh and not m.busy)
+ local allow=not not (cap and m.fresh and not m.busy and not s.orderBusy)
  local plan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=cap and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
@@ -105,7 +105,8 @@ function V.draw(t,m)
  elseif s.recovering and (d or (page~='home' and page~='plan')) then linkText='Sensoråterhämtning';linkColor=C.amber
  elseif s.poseValid==false then linkText='Position saknas';linkColor=C.amber
  elseif not m.session or s.commandVersion~=3 then linkText='Inkompatibel version';linkColor=C.amber
- elseif not cap then linkText='Observatör';linkColor=C.amber end
+ elseif not cap then linkText='Observatör';linkColor=C.amber
+ elseif s.orderBusy then linkText='Behandlar order';linkColor=C.muted end
  if linkText then paint(1,2,w,1,' '..linkText,linkColor,C.navy) end
  if d then
   if d.kind=='input' or d.kind=='height' then
