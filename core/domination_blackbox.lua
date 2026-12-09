@@ -34,7 +34,9 @@ local function valid(d)
  if type(d)~='table' or d.schema~=X.version or not phases[d.resumePhase] or (d.phase~=d.resumePhase and d.phase~='SENSOR_RECOVERY') then return nil,'Invalid blackbox schema or phase' end
  if type(d.authorized)~='boolean' then return nil,'Invalid authorization flag' end
  if type(d.announcementsEnabled)~='boolean' or type(d.announcements)~='table' then return nil,'Invalid blackbox audio state' end
- local p=d.resumePhase;local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
+ local p=d.resumePhase
+ if d.departureMode~=nil and (d.departureMode~='direct' or not active[p]) then return nil,'Invalid departure mode' end
+ local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
  if d.hold~=nil then m.hold=pose(d.hold);if not m.hold then return nil,'Invalid hold pose' end end
  if d.pending~=nil then m.pending=M.validate(d.pending);if not m.pending or (p~='WAIT_CLEARANCE' and p~='FAULT') then return nil,'Invalid pending plan' end end
  if p=='WAIT_CLEARANCE' and not m.pending then return nil,'Pending plan missing' end
@@ -81,6 +83,10 @@ local function valid(d)
     if d.recorderFlightId~=nil then return nil,'Recorder assigned before start' end
    elseif d.recorderFlightId~=d.flightId then return nil,'Recorder flight identity mismatch' end
   end
+  if d.departureMode~=nil then
+   if d.departureMode~='direct' or not m.dest then return nil,'Invalid departure mode' end
+   m.departureMode=d.departureMode
+  end
   m.flightId=d.flightId;m.planRevision=d.planRevision;m.announcements={};local seen={}
   for _,e in ipairs(d.announcements) do if not allowed[e] or seen[e] then return nil,'Invalid announcement ledger' end;seen[e]=true;m.announcements[#m.announcements+1]=e end
   if not seen.before_departure then return nil,'Missing plan event' end
@@ -98,7 +104,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
   testFlight=m.dest and m.testFlight or nil,siteSearch=m.dest and m.siteSearch or nil,originalTarget=(m.dest or m.pending) and (m.originalTarget or m.dest or m.pending) or nil,
   recorderFlightId=m.dest and m.recordingStarted~=false and m.flightId or nil,arrivalDecisionId=m.arrivalDecisionId,arrivalDecisionSerial=m.arrivalDecisionSerial,
   recordingStarted=m.dest and m.recordingStarted==true or nil,recordingPending=m.dest~=nil and m.recordingStarted==false or nil,
-  destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
+  departureMode=m.dest and m.departureMode or nil,destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
   localManeuver=m.dest and m.localManeuver or nil,effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
   hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
@@ -106,7 +112,7 @@ function X.snapshot(m,enabled,recovering,fault,now)
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

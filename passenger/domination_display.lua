@@ -1,5 +1,5 @@
 -- WeCruise Passenger Information System 0.3.6. Read-only Rednet telemetry.
--- Display-focused revision: cleaner branding, destination-first layout and rotating journey slides.
+-- Destination-first passenger display with phase-dependent journey slides.
 local B=require('domination_bus')
 local Pages=require('domination_display_pages')
 local args={...}; local core=tonumber(args[1])
@@ -380,6 +380,12 @@ local motorNames={
 local function motorSlide(x,y,w,h,s)
  rect(x,y,w,h,C.panel)
  local motors=type(s.motors)=='table' and s.motors or {}
+ if h<6 then
+  local m=motorNames[math.floor(os.clock()/5)%#motorNames+1]
+  if h>=2 then nativeText(x,y,w,1,m[1]..' RPM',C.muted,C.panel);big(x,y+1,w,h-1,rpm(motors[m[1]]),C.white,C.panel,1)
+  else nativeText(x,y,w,h,m[1]..' '..rpm(motors[m[1]]),C.white,C.panel) end
+  return
+ end
  -- Schematic view: bow at top, port on left, starboard on right.
  local th=3
  if not big(x+1,y+1,w-2,th,'MOTORVARV/MIN - KOMMANDO',C.muted,C.panel,1,true) then big(x+1,y+1,w-2,th,'MOTORER VARV/MIN',C.muted,C.panel,1,true) end
@@ -387,7 +393,7 @@ local function motorSlide(x,y,w,h,s)
  if w<42 or rh<11 then
   local half=math.floor((w-3)/2);local step=math.floor(rh/4)
   if step<2 or half<13 then
-   local m=motorNames[math.floor(os.clock()/5/7)%#motorNames+1]
+   local m=motorNames[math.floor(os.clock()/5)%#motorNames+1]
    big(x+1,ry,w-2,math.max(1,math.floor(rh/2)),m[2]..' '..m[1],C.muted,C.panel,1,true)
    big(x+1,ry+math.max(1,math.floor(rh/2)),w-2,math.max(0,rh-math.max(1,math.floor(rh/2))),rpm(motors[m[1]]),C.white,C.panel,2,true)
    return
@@ -527,7 +533,7 @@ local function menu(x,y,w,h)
  local cols=w>=34 and 2 or 1;local rowH=h>=15 and 4 or 3
  local rows=math.max(1,math.floor((h-3)/rowH));local count=cols*rows
  local maxPage=math.ceil(#Pages.manual/count);menuIndex=clamp(menuIndex,1,maxPage)
- big(x,y,w,2,'VÄLJ VISNING '..menuIndex..'/'..maxPage,C.accent,C.navy,1,true)
+ if maxPage>1 then nativeText(x,y,w,2,menuIndex..'/'..maxPage,C.muted,C.navy) end
  local cw=math.floor((w-(cols-1))/cols)
  -- Select ONE font for the whole grid, not a different font per button.
  local useBitmap=(rowH-1)*3>=9
@@ -543,7 +549,7 @@ local function menu(x,y,w,h)
  if maxPage>1 then
   local half=math.floor((w-1)/2)
   button(x,y+h-1,half,1,'BAKÅT','prev');button(x+half+1,y+h-1,w-half-1,1,'NÄSTA','next')
- else big(x,y+h-1,w,1,'WE / BILDSPEL',C.muted,C.navy,1,true) end
+ else button(x,y+h-1,w,1,'Bildspel','auto',false) end
 end
 local function draw()
  local w,h=mon.getSize();if not screen or w~=W or h~=H then W,H=w,h;screen=window.create(mon,1,1,W,H,false)end
@@ -555,11 +561,10 @@ local function draw()
  local phase=names[s.phase] or 'OKÄND STATUS'
  if s.phase=='SEARCH_SITE' and s.siteSearch and s.siteSearch.stage=='EXHAUSTED' then phase='HÅLLER POSITION' end
  local progress=s.phase=='ARRIVED' and 1 or (d and finite(s.progress) and clamp(s.progress,0,1) or 0)
- local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'DESTINATION' or (fresh and 'INVÄNTAR MÅL' or 'ANSLUTNING SAKNAS'))
- if d and s.departurePending then dest='NÄSTA: '..dest end
- local arrival=heading(s.arrivalHeading)
- if s.departurePending and s.phase~='FAULT' and not s.recovering then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
- if s.returning and s.phase~='FAULT' and not s.recovering then phase='ÅTERTAR POSITION' end
+ local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'Destination' or (fresh and 'Ingen destination' or ''))
+ -- Pending clearance is already visible in the phase; don't label the destination twice.
+ if s.departurePending and s.phase~='FAULT' and s.phase~='ESTOP' and not s.recovering then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
+ if s.returning and s.phase~='FAULT' and s.phase~='ESTOP' and not s.recovering then phase='ÅTERTAR POSITION' end
  local statusText=phase
  if Pages.progress(s) then statusText=phase..' / '..math.floor(progress*100+0.5)..'%' end
  if H<15 or W<20 then
@@ -570,23 +575,26 @@ local function draw()
   elseif mode=='menu' then big(1,2,W,H-1,'STÖRRE SKÄRM KRÄVS',C.amber,C.navy,1,true)
   elseif mode=='manual' and manualPage=='coordinates' then coordinateSlide(1,2,W,H-1,s)
   elseif mode=='manual' and manualPage=='balloon' then balloonSlide(1,2,W,H-1,s)
+  elseif mode=='manual' and manualPage=='motors' then motorSlide(1,2,W,H-1,s)
   elseif mode=='manual' then
    local val=({x=grouped(s.x,1),z=grouped(s.z,1),altitude=number(s.y,1),clearance=number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),speed=number(s.speed,2),heading=heading(s.heading) or '--',distance=grouped(s.distanceRemaining,0),eta=eta(s.etaSeconds),elapsed=eta(s.elapsed),balloon=grouped(s.gasVolume,0),motors=rpm((s.motors or {}).M1)})[manualPage]
    metricSlide(1,2,W,H-1,Pages.labels[manualPage],val or '--',nil)
   else
-   big(1,2,W,math.max(1,math.floor((H-1)/2)),dest,C.white,C.navy,2)
-   local yy=2+math.max(1,math.floor((H-1)/2));big(1,yy,W,H-yy+1,phase,phaseColor(s.phase),C.navy,1)
+   if d then
+    local dh=math.floor((H-1)/2);big(1,2,W,dh,dest,C.white,C.navy,2)
+    big(1,2+dh,W,H-1-dh,phase,phaseColor(s.phase),C.navy,1)
+   else big(1,2,W,H-1,phase,phaseColor(s.phase),C.navy,1) end
   end
   screen.setVisible(true);return
  end
  local hh=math.min(9,math.max(H>=34 and 7 or H>=30 and 6 or 5,math.floor(H*.17)))
- local dh=math.min(7,math.max(3,math.floor(H*.14)))
+ local dh=d and math.min(7,math.max(3,math.floor(H*.14))) or 0
  local sh=math.min(5,math.max(4,math.floor(H*.10)))
  local gap=H>=27 and 1 or 0
- if H-hh-dh-sh-3*gap<7 then hh=4;dh=3;sh=2;gap=0 end
+ if H-hh-dh-sh-3*gap<7 then hh=4;dh=d and 3 or 0;sh=2;gap=0 end
  header(hh)
- local dy=hh+gap+1;local sy=dy+dh+gap
- if not big(2,dy,W-2,dh,dest,C.white,C.navy,4) then
+ local dy=hh+gap+1;local sy=dy+dh+(dh>0 and gap or 0)
+ if dh>0 and not big(2,dy,W-2,dh,dest,C.white,C.navy,4) then
   -- Page long destination names rather than letting them overlap status.
   local t=tokens(dest);local size=math.max(1,math.floor((W*2-6)/6));local start=1+(math.floor(os.clock()/3)%math.ceil(#t/size))*size
   big(2,dy,W-2,dh,t:sub(start,start+size-1):gsub('a','Å'):gsub('b','Ä'):gsub('c','Ö'),C.white,C.navy,2)
@@ -598,25 +606,25 @@ local function draw()
  if mode=='menu' then menu(2,slideY,W-2,slideH);screen.setVisible(true);return end
  local auto=Pages.auto(s);local id=mode=='manual' and manualPage or auto[math.floor((os.clock()-phaseStart)/5)%#auto+1]
  if mode=='manual' and slideH>=8 then
-  big(2,slideY+slideH-1,W-2,1,'MANUELL VISNING / WE FÖR BILDSPEL',C.muted,C.navy,1,true);slideH=slideH-1
+  button(2,slideY+slideH-1,W-2,1,'Bildspel','auto',false);slideH=slideH-1
  end
  local targetY=s.departureY or s.cruiseY
  local slides={
-  distance={'BLOCK KVAR',grouped(s.distanceRemaining,0),arrival and ('SLUTKURS '..arrival) or nil},
-  speed={'FART',number(s.speed,2),'BLOCK/S'},
-  altitude={'HÖJD Y',number(s.y,1),finite(targetY) and ('MÅLHÖJD '..number(targetY,0)) or nil},
-  clearance={'MARKFRIGÅNG',number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),d and finite(d.clearance) and ('ANKOMSTMÅL '..number(d.clearance,1)) or 'BLOCK ÖVER MARK'},
-  eta={'TID TILL MÅL',eta(s.etaSeconds),'UPPSKATTAD FÄRDTID'},
-  elapsed={'FÄRDTID',eta(s.elapsed),s.phase=='ARRIVED' and 'GENOMFÖRD RESA' or 'SEDAN AVGÅNG'},
-  heading={'AKTUELL KURS',heading(s.heading) or '--',arrival and ('SLUTKURS '..arrival) or nil},
-  climb={'STIGNING KVAR',finite(targetY) and finite(s.y) and number(math.max(0,targetY-s.y),1) or '--','BLOCK TILL KRYSSHÖJD'},
-  arrival={'ANKOMST','FRAMME','TACK FÖR ATT NI RESER MED OSS'},
-  overview={'FLYGSTATUS',phase,s.departurePending and 'AVGÅNG EJ GODKÄND' or (s.siteSearch and s.siteSearch.stage~='COMPLETE' and ('SÖKNING '..s.siteSearch.index..'/'..s.siteSearch.attempts) or nil)},
+  distance={'Avstånd kvar',grouped(s.distanceRemaining,0),'block'},
+  speed={'Fart',number(s.speed,2),'block/s'},
+  altitude={'Höjd Y',number(s.y,1)},
+  clearance={'Markfrigång',number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),'block'},
+  eta={'Beräknad tid kvar',eta(s.etaSeconds)},
+  elapsed={'Färdtid',eta(s.elapsed)},
+  heading={'Kurs',heading(s.heading) or '--'},
+  climb={'Stigning kvar',finite(targetY) and finite(s.y) and number(math.max(0,targetY-s.y),1) or '--','block'},
+  arrival={'Färdtid',eta(s.elapsed)},
+  overview={'',phase},
  }
  if id=='balloon' then balloonSlide(2,slideY,W-2,slideH,s)
  elseif id=='coordinates' then coordinateSlide(2,slideY,W-2,slideH,s)
  elseif id=='motors' then motorSlide(2,slideY,W-2,slideH,s)
- else local p=slides[id] or slides.overview;metricSlide(2,slideY,W-2,slideH,p[1],p[2],p[3]) end
+ elseif id~='overview' then local p=slides[id];if p then metricSlide(2,slideY,W-2,slideH,p[1],p[2],p[3]) end end
  screen.setVisible(true)
 end
 mon.setTextScale(0.5)
@@ -637,9 +645,10 @@ local function touch()
    if hit(logoHit,x,y) then
     if mode=='auto' then mode='menu';menuIndex=1 else mode='auto';manualPage=nil;phaseStart=os.clock() end
     dirty=true
-   elseif mode=='menu' then
+   elseif mode=='menu' or mode=='manual' then
     for _,b in ipairs(buttons) do if hit(b,x,y) then
-     if b.action=='prev' then menuIndex=menuIndex-1 elseif b.action=='next' then menuIndex=menuIndex+1
+     if b.action=='auto' then mode='auto';manualPage=nil;phaseStart=os.clock()
+     elseif b.action=='prev' then menuIndex=menuIndex-1 elseif b.action=='next' then menuIndex=menuIndex+1
      else mode='manual';manualPage=b.action end
      dirty=true;break
     end end
@@ -655,7 +664,7 @@ local function ui()
    dirty=false;draw();lastFull=now
    if not bootReady then bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end end
   elseif brandView then
-   -- Update just the heading, at 10 fps; journey metrics retain 2 Hz.
+   -- Keep the requested branding animation independent of journey metrics.
    drawBrand(now)
   end
   sleep(0.1)

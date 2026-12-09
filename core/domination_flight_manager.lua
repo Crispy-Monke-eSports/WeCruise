@@ -79,6 +79,22 @@ function F:abortTest(pose,reason)
  local m=self.store:snapshot();if not m.testFlight or m.testFlight.stage=='ABORT' or m.testFlight.stage=='RETURN' then return false end
  require('domination_test_flight').abort(m,pose,reason);self:clearIntent();self.store:publish(m);return true
 end
+-- Prepare on a private copy. Core persists this draft before publication.
+function F:prepareDirect(data,pose,id)
+ if self.bootResume or self.holdPending then return nil,'Flight authority unavailable' end
+ local m=self.store:snapshot()
+ local ok,msg=M.plan(m,data,pose,id)
+ if not ok then return nil,msg end
+ ok,msg=M.clearance(m,id,pose)
+ if not ok then return nil,msg end
+ m.planRevision=1;m.departureMode='direct'
+ return m
+end
+function F:commitDirect(m,generation)
+ if self.generation~=generation or self.holdPending or self.bootResume then return false end
+ self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m)
+ return true
+end
 function F:matches(data)
  local m=self:view()
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision

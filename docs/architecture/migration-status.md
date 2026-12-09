@@ -171,3 +171,7 @@ Per-session configuration, hardware and schema metadata are now explicitly refer
 ### A/B bootstrap updates
 
 The stable root boot entry now selects two side-by-side bootloader slots, staged from the exact selected application commit. Pending/trying/ready markers permit one trial and preserve the previous confirmed loader; no automatic rewrite of startup.lua or root. App readiness confirms the trial; no second application after crossing the launch boundary. No additional Core reboot. One final manual root installation enables the feature on existing computers. Bootloader API/revision metadata is explicit and must advance on future loader changes. Separate bounded check is best effort, and permanent flight data is untouched. Mock tests cover staging, offline confirmation and interrupted trials.
+
+### Bridge Pocket och direkt avgångsbehörighet
+
+Pocket-first Bridge använder Hem/Plan/Nav/Mer i en fast bottenrad, samma kommandokö och statuskontrakt. Ett explicit nytt `plan_and_depart` går via Flight Manager och en privat, beständigt sparad draft; vanliga `plan`/`depart` är oförändrade. Föravgångsutrop filtreras för direktval, senare utrop behålls. Ingen förändring av fysik, PID, radar, site-search eller recorder-startgräns. Se bridge-pocket-migration.md, command-v3.md och boot/README.md. Main-diagnostik och installation på verklig Pocket återstår.

@@ -2,6 +2,12 @@
 
 Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real World Test v1.5.1 (PR #3, commit `94af58c5865ce60720eaa16b1b45b43ee46eeac1`). v1.5.2 och v1.5.3 ingår inte i PR #3 och är lokala testversioner. Separat avgångsklartecken och passagerarutrop behålls. Nytt: vertikal stigning före kursändring, fasberoende bildspel, manuella touchvyer och grafisk brygga.
 
+## Bridge på Advanced Pocket Computer
+
+Bridge har nu mobilanpassat gränssnitt med fasta flikar **Hem / Plan / Nav / Mer**, även på den tidigare stationära datorn. HÅLL finns under Plan (aktiv/väntande färd) och Mer, inte som en röd huvudknapp. På Plan granskas destination, X/Z, markfrigång och slutkurs innan kaptenen väljer **Vänta på klartecken** (standard, föravgångsutrop) eller **Godkänn direkt** (ett uttryckligt klartecken, inget föravgångsutrop). Core genomför samma säkerhetskontroller och startar färdregistrering vid första tillåtna manöver, inte vid enbart planering eller klartecken. Befintliga godkända färder återvalideras efter Core-omstart.
+
+Se [UI-riktlinjer](docs/architecture/ui-guidelines.md) och [Pocket-installation](boot/README.md#advanced-pocket-computer-som-bridge) för modem, startup och byte från kapten-ID 0 till Pocket-datorns faktiska ID. Core #2, Passenger och Audio behålls. Testning sker på `main`. Äldre avsnitt nedan beskriver tidigare Bridge-versioner och tvåstegsavgång.
+
 ## Nytt i v1.6.1
 
 Automatisk lokal hinderundvikning med begränsade, lågfarstbaserade delmål. Hinder framför skeppet medför tidig bromsning, sidval, sväng och försök till återgång mot originaldestinationen. Misslyckad undanmanöver spärras, rutten bevaras. Se SUBLEVEL_BUILD_ADAPTATION.md för detaljer och begränsningar.
@@ -70,7 +76,7 @@ Uppdatera samtliga fyra datorer enligt installationsavsnittet. Inga ändringar p
 ## Nytt i v1.5.1 (bibehållet)
 
 - Under DEPART håller Core avgångspositionen och den ursprungliga kursen. Skeppet stiger till `cruiseY` (226 i befintlig konfiguration); om det redan är högre används avgångshöjden, begränsad av höjdvakten. Radar-/gasvillkor kvarstår. Kursändring tillåts först inom 1 block från målhöjden, med |vy| högst 0,25 block/s, horisontell fart högst 0,3 block/s, tilt under 2 grader, yaw rate högst 0,5 grader/s och kurshållning inom 5 grader i minst 2 sekunder. Avbrott i villkoren nollställer väntetiden. Små stabiliserings- och positionskorrigeringar får fortfarande göras under stigningen. Om radarn försvinner hålls höjden och kursändringen spärras.
-- Passagerarskärmen visar varumärket `En del av WeAB Group` och anpassar bildspelet efter flygfas. Procent visas bara under kryssning; vid ankomst visas istället FRAMME, färdtid, markfrigång och kurs. Färdtid fryses vid första bekräftade ankomst.
+- Passagerarskärmen har den roterande varumärkesrubriken WeCruise, En del av WeAB Group och LZ 01 Domination. Destination och flygfas visas separat. Bildspelet anpassas efter flygfas. Procent visas bara under kryssning; vid ankomst visas istället FRAMME, färdtid, markfrigång och kurs. Färdtid fryses vid första bekräftade ankomst.
 - Tryck på WE-logotypen för att öppna statistikmenyn. Välj koordinater (X och Z), höjd, markfrigång, fart, kurs, avstånd, ETA, färdtid, ballongstatistik eller motorvarv. Vyerna uppdateras kontinuerligt utan att rotera. Ballongvyn visar fyllnadsgrad per zon i fysisk ordning; motorvarv är kommenderad RPM, inte separat uppmätt propellerhastighet. På mindre monitorer delas menyn upp i sidor. Tryck på WE igen för att återgå till bildspelet. På mycket små monitorer kan detaljer behöva visas förenklat; använd helst en större avancerad monitor.
 - Bridge körs enbart på den avancerade datorns inbyggda skärm (51x19 teckenceller). Ingen extern monitor behövs eller används. Gränssnittet har WE-logotyp, samma färgpalett och klickbara knappar. Alla menyval, bekräftelser och avbrott sker med vänster musklick. Tangentbordet används enbart för att skriva flygdata, redigera formulärfält och slutföra dem med Enter. Formuläret visas i samma grafiska gränssnitt. Klicka SPARA eller AVBRYT efter inmatning. Avgångsklartecken ges separat (AVGÅ eller AVBRYT). HÅLL är fortfarande omedelbart. DATA visar kompletterande flygtelemetri. Bekräftelseytor spärras vid länkförlust och avgångsorder binds till exakt plan-ID.
 
