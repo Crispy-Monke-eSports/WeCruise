@@ -141,15 +141,26 @@ local function hardwareReady(now)
   and E.gas.time and now-E.gas.time<=math.max(4,C.gasInterval*4) and not E.gas.fault
 end
 -- Acknowledgement never grants movement authority.
-local function faultAckReady()
- if not flight.faultLatched then return false,'Inget fel att kvittera' end
+local function faultHealthReady(reason)
  if checkpointError then return false,'Blackbox unavailable; repair file and restart' end
  if recovery or flight.bootResume or not poseFresh(sample) then return false,'Sensoråterhämtning pågår' end
  if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
  if not hardwareReady(os.clock()) or E.health.degraded then return false,'Motorer eller brännare inte klara' end
+ -- An idle propulsion motor no longer trips the loaded-drive watchdog.
+ -- If this exact fault was loss of source, verify the failed motor actually
+ -- regained a source, rather than treating the commanded zero as recovery.
+ local motor=type(reason)=='string' and reason:match('([MST]%d): [^\n]*no kinetic drive')
+ if motor then
+  local h=E.health.motors and E.health.motors[motor]
+  if not h or h.hasSource~=true then return false,motor..': drivning saknas' end
+ end
  if not E.lastMotorOK or issues.Level then return false,'Nivåreglering inte klar' end
  if issues.Hardware or issues.Gas or issues.Drive then return false,'Systemfel kvarstår' end
  return true
+end
+local function faultAckReady()
+ if not flight.faultLatched then return false,'Inget fel att kvittera' end
+ return faultHealthReady(flight.faultReason)
 end
 local function resumeConditions()
  local now=os.clock()
@@ -414,7 +425,7 @@ local function approveDirect(cmd)
  return true,'Flight planned and departure cleared'
 end
 local function executeCommand(cmd)
- local ok,msg
+ local ok,msg,ackReason
  local hold=cmd.command=='hold'
  if not hold and cmd.command~='ping' then
   if cmd.orderRevision~=orderRevision then
@@ -444,7 +455,7 @@ local function executeCommand(cmd)
  elseif cmd.command=='ack_fault' then
   ok,msg=faultAckReady()
   if ok then
-   E.controller.holdHeading=sample.heading
+   ackReason=flight.faultReason;E.controller.holdHeading=sample.heading
    ok,msg=flight:ackFault(sample)
   end
  elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
@@ -481,9 +492,9 @@ local function executeCommand(cmd)
   if cmd.command=='hold' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
   else ok,msg=false,'Blackbox write failed; flight inhibited' end
  end
- if ok and cmd.command=='ack_fault' and not flight.holdPending
-  and (recovery or not poseFresh(sample) or not hardwareReady(os.clock()) or E.health.degraded or not E.lastMotorOK or issues.Level or issues.Hardware or issues.Gas or issues.Drive) then
-  fault('Health changed during fault acknowledgement');ok,msg=false,'Felet kvarstår'
+ if ok and cmd.command=='ack_fault' and not flight.holdPending then
+  local ready,why=faultHealthReady(ackReason)
+  if not ready then fault(ackReason or why);ok,msg=false,why end
  end
  if ok and not hold and cmd.command~='ping' and flight.holdPending then ok,msg=false,'Order superseded by HOLD' end
  Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,data=cmd.data,ok=ok,message=msg,orderRevision=orderRevision})

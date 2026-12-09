@@ -17,6 +17,9 @@ function E.advance(m,s)
  if m.dest and m.flightId and not m.returning and not m.savedArrived then
   -- Announce departure only once the authorized departure procedure can run.
   if m.phase~='DEPART' or not C.requireRadarDeparture or (s.radar and s.radar.ready) then E.emit(m,'departure') end
+  -- Arrival at the test area is only an intermediate stop; announce final
+  -- approach/descent on return (or ordinary arrival after an aborted test).
+  if m.testFlight and m.testFlight.stage=='TRANSIT' then return end
   local remaining=A.norm(m.dest.x-s.x,m.dest.z-s.z)
   if not m.avoid and not m.avoidBlocked and m.distanceTotal>2000 and remaining<=1000 and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN') then E.emit(m,'before_arrival') end
   if m.phase=='DESCEND' then E.emit(m,'descent') end

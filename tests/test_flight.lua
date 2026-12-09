@@ -32,6 +32,27 @@ s.x,s.z,s.y,s.heading=433,63,100,0;s.time=s.time+1;scan()
 local _,centerY=Geo.centerReference(s)
 s.radar.hits.down_0.y=centerY-1
 assert(math.abs(R.hoverClearance(s)-1)<1e-8)
+-- Isolate the ordinary arrival boundary: the same Flight Manager executes
+-- the real post-arrival transition without a second plan or authorization.
+local Guidance=require('domination_guidance')
+local V=require('domination_vertical')
+local nav,protect=Guidance.navigate,V.protect
+local arrived=false
+Guidance.navigate=function(_,mission,pose)
+ if arrived then mission.phase='ARRIVED';return {x=pose.x,y=pose.y,z=pose.z,heading=0,arrivalAligned=true} end
+ return {x=mission.dest.x,z=mission.dest.z,y=pose.y,heading=0,travel=true}
+end
+V.protect=function(_,goal)return goal end
+assert(away:markRecordingStarted())
+local transitStart=away:view().started
+away:step(s,gas,diag,s.time)
+assert(away:view().testFlight.stage=='TRANSIT','ordinary navigation before verified arrival')
+arrived=true
+away:step(s,gas,diag,s.time)
+local after=away:view()
+assert(after.testFlight.stage=='CLIMB' and after.phase=='DEPART' and not after.arrivedAt and after.flightId=='transit' and after.recordingStarted and after.started==transitStart,'verified arrival starts experiment without new authority or recorder reset')
+for _,name in ipairs(after.announcements)do assert(name~='arrival','no intermediate final arrival event')end
+Guidance.navigate,V.protect=nav,protect
 assert(f:startTest(s,'base-test'))
 assert(f:contract().movementAuthorized and f:view().recordingStarted==false and f:view().testFlight.stage=='CLIMB')
 assert(not f:startTest(s,'duplicate'))
