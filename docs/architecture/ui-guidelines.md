@@ -7,7 +7,7 @@ WeCruise är ett operativt system, inte en landningssida eller en demonstrations
 - Ta bort eyebrows, overlines och rubriker som upprepar fliknamnet eller nästa rubrik. En rubrik ska identifiera något användaren inte redan ser.
 - Ta bort överförklarande mikrocopy, generiska instruktioner, slogans och beskrivningar av implementationen. Om en knapp behöver en instruktion för att förstås, förbättra knappens namn.
 - Visa bara information som behövs i den aktuella uppgiften. Lägg protokoll, ID:n, revisioner, råa felkoder och detaljerade sensormätningar i diagnostik, inte i normala flygvyer.
-- Använd en tydlig huvudåtgärd i varje situation; alternativ är enklare textåtgärder. Inga dekorativa badges, staplade kort, upprepade bakgrundsytor eller onödiga animeringar.
+- Använd en tydlig huvudåtgärd i varje situation; alternativ är enklare textåtgärder. Inga dekorativa badges, staplade kort, upprepade bakgrundsytor eller onödiga animeringar. Uttryckligen önskade visuella funktioner ska bevaras; ta inte bort dem med hänvisning till generella designregler.
 - Visa data med enheter och relevant precision. Ingen falsk noggrannhet eller utfyllnad. Saknade eller gamla data är inte aktuella värden.
 - Skriv kort, konsekvent svenska. Beskriv konsekvensen av betydelsefulla order, inte intern kod. Säkerhetsrelaterad information, sökgränser, fel, orderutfall och faktiska mätvärden får inte döljas bara för att vyn ska se ren ut.
 - Låt navigationsflikar, knappar och statusmeddelanden behålla sitt faktiska beteende. Kontrollera klickytor, långa namn, små terminaler, frånkoppling, fel, väntande beslut och bekräftelser. Inget klickbart utseende utan funktion.
@@ -17,7 +17,7 @@ WeCruise är ett operativt system, inte en landningssida eller en demonstrations
 
 Bridge: snabb åtkomst till flygplan, avgång, ankomstbeslut och HÅLL utan permanent röd huvudknapp. Diagnostik under Mer.
 
-Passenger: destination, fas och relevanta resmått. Ingen upprepning av fasen som separat bildspelssida och ingen roterande marknadsföring. Behåll skeppets identitet, läsbara mätvärden och manuella vyer.
+Passenger: destination, fas och relevanta resmått. Ingen upprepning av fasen som separat bildspelssida. Behåll den uttryckligen önskade roterande varumärkesrubriken (WeCruise, En del av WeAB Group, LZ 01 Domination), fasberoende bildspel, läsbara mätvärden och manuella vyer.
 
 Core/Audio: teknisk driftinformation är relevant här. Prioritera felorsaker och kompakta statusrader framför varumärkesrubriker. Bevara diagnostik som behövs för felsökning.
 

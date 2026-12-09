@@ -239,9 +239,96 @@ local function heading(n)
  local k=math.floor(n/90+0.5);if math.abs(n-k*90)<0.01 then return labels[k%4+1] end
  return number(n,0)..' GRADER'
 end
+-- Branding carousel. The logo and the horizontal separator are outside the
+-- animated viewport. All three messages use the same bitmap font as the slides.
+local brandTitles={'WeCruise','En del av WeAB Group','LZ 01 Domination'}
+local brandHold,brandTransition=3,0.8
+local brandStart=os.clock()
+local brandView,brandCache
 local mode,manualPage,menuIndex="auto",nil,1
 local logoHit,buttons={},{}
 local phaseKey,phaseStart=nil,0
+local function brandBitmap(title,w,h)
+ local t=tokens(title)
+ local function layout(lines,renderer,scale)
+  local result={};local pw,ph=0,0
+  for _,line in ipairs(lines) do
+   local rows,lw,lh=renderer(line)
+   result[#result+1]={rows=rows,w=lw,h=lh}
+   pw=math.max(pw,lw);ph=ph+lh
+  end
+  ph=ph+#result-1
+  if pw*scale>w-2 or ph*scale>h-2 then return nil end
+  local rows={}
+  for i,line in ipairs(result) do
+   if i>1 then rows[#rows+1]=string.rep('0',pw) end
+   local left=math.floor((pw-line.w)/2)
+   for _,r in ipairs(line.rows) do rows[#rows+1]=string.rep('0',left)..r..string.rep('0',pw-line.w-left) end
+  end
+  return {rows=rows,w=pw*scale,h=ph*scale,scale=scale}
+ end
+ -- Use the full 5x7 font whenever possible. Long headings can wrap at a space.
+ for _,renderer in ipairs({bitmap,compactBitmap}) do
+  for scale=2,1,-1 do
+   local best=layout({t},renderer,scale)
+   if best then return best end
+   for i=1,#t do
+    if t:sub(i,i)==' ' then
+     local candidate=layout({t:sub(1,i-1),t:sub(i+1)},renderer,scale)
+     if candidate and (not best or candidate.w<best.w) then best=candidate end
+    end
+   end
+   if best then return best end
+  end
+ end
+ -- A very narrow monitor can pan a long title rather than cut it off permanently.
+ local rows,pw,ph=compactBitmap(t)
+ return {rows=rows,w=pw,h=ph,scale=1}
+end
+local function drawBrand(now)
+ local v=brandView;if not v then return end
+ local pw,ph=v.w*2,v.h*3
+ if not brandCache or brandCache.w~=pw or brandCache.h~=ph then
+  brandCache={w=pw,h=ph,items={}}
+  for i,title in ipairs(brandTitles) do brandCache.items[i]=brandBitmap(title,pw,ph) end
+ end
+ local period=brandHold+brandTransition
+ local elapsed=math.max(0,now-brandStart)
+ local idx=math.floor(elapsed/period)%#brandTitles+1
+ local age=elapsed%period
+ local current=brandCache.items[idx];local nextTitle=brandCache.items[idx%#brandTitles+1]
+ local function pos(item,progress)
+  if item.w<=pw-2 then return math.floor((pw-item.w)/2) end
+  return math.floor(1-(item.w-pw+2)*clamp(progress,0,1)+0.5)
+ end
+ local offset=0
+ if age>=brandHold then
+  local u=clamp((age-brandHold)/brandTransition,0,1)
+  offset=math.floor(pw*(u*u*(3-2*u))+0.5)
+ end
+ local ax=pos(current,age/brandHold)-offset
+ local bx=pos(nextTitle,0)+pw-offset
+ local ay=math.floor((ph-current.h)/2);local by=math.floor((ph-nextTitle.h)/2)
+ local function lit(item,x,y,ox,oy)
+  local px,py=x-ox,y-oy
+  if px<0 or py<0 or px>=item.w or py>=item.h then return false end
+  return item.rows[math.floor(py/item.scale)+1]:sub(math.floor(px/item.scale)+1,math.floor(px/item.scale)+1)=='1'
+ end
+ local fg,bg=code(C.white),code(C.head)
+ for r=0,v.h-1 do
+  local a,b,c={},{},{}
+  for col=0,v.w-1 do
+   local mask=0
+   for i=0,5 do
+    local x,y=col*2+i%2,r*3+math.floor(i/2)
+    if x>=1 and x<pw-1 and y>=1 and y<ph-1 and (lit(current,x,y,ax,ay) or (offset>0 and lit(nextTitle,x,y,bx,by))) then mask=mask+2^i end
+   end
+   local f,g=fg,bg;if mask>=32 then mask=63-mask;f,g=g,f end
+   a[#a+1]=mask==0 and ' ' or string.char(128+mask);b[#b+1]=f;c[#c+1]=g
+  end
+  screen.setCursorPos(v.x,v.y+r);screen.blit(table.concat(a),table.concat(b),table.concat(c))
+ end
+end
 local function header(h)
  rect(1,1,W,h-1,C.head)
  local pad=h>=7 and 1 or 0
@@ -251,8 +338,9 @@ local function header(h)
  end
  logoHit={x=1,y=1,w=lw+4,h=h-1}
  local x=lw+5;local w=W-x
- if not big(x,1+pad,w,h-1-2*pad,'LZ 01 Domination',C.white,C.head,2) then big(x,1+pad,w,h-1-2*pad,'LZ 01',C.white,C.head,1) end
- rect(1,h,W,1,C.head)
+ brandView={x=x,y=1+pad,w=w,h=h-1-2*pad}
+ drawBrand(os.clock())
+ rect(1,h,W,1,C.accent)
 end
 local function metricSlide(x,y,w,h,title,value,subtitle)
  rect(x,y,w,h,C.panel)
@@ -465,7 +553,7 @@ local function menu(x,y,w,h)
 end
 local function draw()
  local w,h=mon.getSize();if not screen or w~=W or h~=H then W,H=w,h;screen=window.create(mon,1,1,W,H,false)end
- buttons={};logoHit={}
+ brandView=nil;buttons={};logoHit={}
  screen.setVisible(false);screen.setBackgroundColor(C.navy);screen.clear()
  local fresh=seen and os.clock()-seen<3 and status~=nil
  local s=fresh and status or {phase='OFFLINE'}
@@ -499,7 +587,7 @@ local function draw()
   end
   screen.setVisible(true);return
  end
- local hh=math.min(6,math.max(4,math.floor(H*.13)))
+ local hh=math.min(9,math.max(H>=34 and 7 or H>=30 and 6 or 5,math.floor(H*.17)))
  local dh=d and math.min(7,math.max(3,math.floor(H*.14))) or 0
  local sh=math.min(5,math.max(4,math.floor(H*.10)))
  local gap=H>=27 and 1 or 0
@@ -575,6 +663,9 @@ local function ui()
   if dirty or now-lastFull>=0.5-1e-6 or w~=W or h~=H then
    dirty=false;draw();lastFull=now
    if not bootReady then bootReady=true;if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end end
+  elseif brandView then
+   -- Keep the requested branding animation independent of journey metrics.
+   drawBrand(now)
   end
   sleep(0.1)
  end
