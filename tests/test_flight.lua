@@ -19,6 +19,6 @@ s.speed=2;s.vzWorld=2;g=step();assert(g.brakeOnly and g.emergencyBrake and m.tes
 s.speed=0;s.vzWorld=0;s.z=83;step();assert(m.testFlight.stage=='SETTLE' and #m.testFlight.results==1 and T.valid(m.testFlight))
 for i=1,20 do step() end
 assert(m.testFlight.index==2 and m.testFlight.stage=='TURN')
-T.returnHome(m,s,'RESTART');assert(m.testFlight.stage=='RETURN' and m.dest.x==433 and m.dest.z==63 and m.dest.clearance==1 and m.phase=='DEPART')
+T.abort(m,s,'RESTART');assert(m.testFlight.stage=='ABORT');s.speed=2;s.vzWorld=2;g=step();assert(g.emergencyBrake and g.brakeOnly and m.testFlight.stage=='ABORT');s.speed=0;s.vzWorld=0;step();assert(m.testFlight.stage=='RETURN' and m.dest.x==433 and m.dest.z==63 and m.dest.clearance==1 and m.phase=='DEPART')
 assert(not T.step(m,s,gas,diag))
 print('PASS: test flight admission, staged acceleration, active brake, result, repeat and return')

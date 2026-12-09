@@ -75,6 +75,10 @@ function F:startTest(pose,id)
  m.testFlight=Test.new(pose);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY);m.planRevision=1
  self:clearIntent();self.store:publish(m);return true,'Test flight authorized; automatic base return'
 end
+function F:abortTest(pose,reason)
+ local m=self.store:snapshot();if not m.testFlight or m.testFlight.stage=='ABORT' or m.testFlight.stage=='RETURN' then return false end
+ require('domination_test_flight').abort(m,pose,reason);self:clearIntent();self.store:publish(m);return true
+end
 function F:matches(data)
  local m=self:view()
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
@@ -127,7 +131,7 @@ function F:recover(pose)
  self:clearIntent();local m=self.store:snapshot();resetDwell(m)
  if m.dest and self.bootResume then m.message='Saved flight validated - waiting for fresh radar'
  elseif m.dest then
-  if m.testFlight and m.testFlight.stage~='RETURN' then require('domination_test_flight').returnHome(m,pose,'SENSOR_RECOVERY') end
+  if m.testFlight and m.testFlight.stage~='RETURN' then require('domination_test_flight').abort(m,pose,'SENSOR_RECOVERY') end
   if m.phase=='ARRIVED' then self.bootResume=true
   elseif m.phase=='CRUISE' or m.phase=='ALT_HOLD' then m.phase=m.localManeuver and 'ALT_HOLD' or 'REALIGN';m.aligned=false
   elseif m.phase=='DESCEND' then m.phase='ALIGN' end

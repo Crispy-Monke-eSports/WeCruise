@@ -2,8 +2,8 @@
 -- all actuator leases, hardware limits and collision guards remain active.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
-local T={version=1,radius=1200,seconds=2400}
-local stages={CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,RETURN=true}
+local T={version=1,radius=1200,seconds=1800}
+local stages={CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,ABORT=true,RETURN=true}
 local targets={2,4,math.huge,math.huge}
 function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning / bas'} end
 local function range(s) return A.norm(s.x-433,s.z-63) end
@@ -31,10 +31,16 @@ function T.returnHome(m,s,reason)
  m.phase='DEPART';m.alignSince=nil;m.aligned=false;m.arrivalAligned=false;m.reserveSince=nil;m.reserveReady=nil
  m.message='Test complete/interrupted - returning to base'
 end
+function T.abort(m,s,reason)
+ local q=m.testFlight
+ if not q or q.stage=='RETURN' or q.stage=='ABORT' then return end
+ stage(q,s,'ABORT');q.reason=reason;q.y=s.y;q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
+end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
 local function goal(s,q)
+ local up,down=V.limits(s,q.y,false)
  return {x=s.x,z=s.z,y=q.y,heading=q.heading,testStage=q.stage,testIndex=q.index,
-  testOrigin={x=433,z=63},testRadius=T.radius,brakeOnly=true,descentLimit=0,climbLimit=0}
+  testOrigin={x=433,z=63},testRadius=T.radius,brakeOnly=true,descentLimit=math.min(down,.35),climbLimit=math.min(up,.35),alignmentHold=true}
 end
 local function room(s,gaps)
  for _,n in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[n]) or gaps[n]<(gaps.radius or 80)+25 then return false end end
@@ -44,16 +50,25 @@ function T.step(m,s,gas,diag)
  local q=m.testFlight;if not q or q.stage=='RETURN' then return nil end
  local gaps=R.clearances(s)
  local good=P.physics(s) and not s.brakeUnavailable and gas and gas.ready and diag and not diag.saturated and A.finite(s.pressure) and s.pressure>=C.pressureMin
- if s.time<q.started or s.time-q.started>T.seconds or range(s)>T.radius or s.tilt>=C.hardTilt or (diag and diag.severe) then T.returnHome(m,s,'TEST_LIMIT');return nil end
- local g=goal(s,q)
- if not good or not gaps.ready then
-  T.returnHome(m,s,'TELEMETRY_OR_RESERVE');return nil
+ local function abort(reason)
+  T.abort(m,s,reason)
+  local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
+  return g
  end
- if q.stage~='CLIMB' and not room(s,gaps) then T.returnHome(m,s,'CORRIDOR');return nil end
- if s.time-q.stageSince>(q.stage=='CLIMB' and 360 or 150) then T.returnHome(m,s,'STAGE_TIMEOUT');return nil end
+ if q.stage=='ABORT' then
+  if stopped(s) and good and gaps.ready then
+   T.returnHome(m,s,q.reason or 'INTERRUPTED');return nil
+  end
+  return abort(q.reason)
+ end
+ if s.time<q.started or s.time-q.started>T.seconds or range(s)>T.radius or s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
+ if not good or not gaps.ready then return abort('TELEMETRY_OR_RESERVE') end
+ if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
+ if s.time-q.stageSince>(q.stage=='CLIMB' and 360 or 150) then return abort('STAGE_TIMEOUT') end
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
+  g.departureSettling=math.abs(s.y-q.y)<=P.departTolerance()
   if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady then stage(q,s,'TURN') end
  elseif q.stage=='TURN' then
   m.phase='REALIGN';g.alignTurn=true;g.testTurn=true
@@ -66,14 +81,14 @@ function T.step(m,s,gas,diag)
   q.peak=math.max(q.peak,s.speed)
   local limit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,gaps.fore-30))-a*C.brakeDelay)
   local cap=math.min(targets[q.index],limit)
-  if along<-.2 or math.abs(A.angle(q.heading,s.heading))>5 or math.abs(s.y-q.y)>2 or (diag and diag.warning) then T.returnHome(m,s,'ACCEL_STABILITY');return nil end
-  if cap<1 or remaining<=stop+80 then T.returnHome(m,s,'TEST_ROOM');return nil end
+  if along<-.2 or math.abs(A.angle(q.heading,s.heading))>5 or math.abs(s.y-q.y)>3 then return abort('ACCEL_STABILITY') end
+  if cap<1 or remaining<=stop+80 then return abort('TEST_ROOM') end
   if s.speed>=cap-.15 or (s.time-q.stageSince>=65 and s.speed>=1) then
    stage(q,s,'BRAKE');q.brakeX=s.x;q.brakeZ=s.z;q.brakeSpeed=s.speed
    g.testStage='BRAKE';g.emergencyBrake=true;g.brakeOnly=true
   else
    g.x=s.x+math.sin(h)*math.min(remaining-30,600);g.z=s.z+math.cos(h)*math.min(remaining-30,600)
-   g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.speedLimit=cap
+   g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.cruiseAltitudeHold=true;g.speedLimit=cap
   end
  elseif q.stage=='BRAKE' then
   m.phase='ALT_HOLD';g.emergencyBrake=true
@@ -91,9 +106,11 @@ function T.step(m,s,gas,diag)
  elseif q.stage=='UP' or q.stage=='DOWN' then
   m.phase='ALT_HOLD';g.brakeOnly=false;g.x=q.verticalX or s.x;g.z=q.verticalZ or s.z
   q.verticalX,q.verticalZ=g.x,g.z
-  g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
+  local distance=q.y-s.y;local factor=P.factor(s)
+  g.climbLimit=math.min(1.8,math.sqrt(2*C.climbBrake*factor*math.max(0,distance)))
+  g.descentLimit=math.min(1.8,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
   -- Experimental vertical target remains inside the observed corridor.
-  if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then T.returnHome(m,s,'VERTICAL_ROOM');return nil end
+  if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
   if math.abs(s.y-q.y)<=.5 and stopped(s) then
    if q.stage=='UP' then q.y=C.cruiseY-15;stage(q,s,'DOWN') else T.returnHome(m,s,'COMPLETE');return nil end
   end

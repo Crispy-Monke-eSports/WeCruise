@@ -13,7 +13,8 @@ local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
 local function startRecording(m,resume,parked,allowReplace)
- Rec.begin(m.flightId,m.dest,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume,parked,allowReplace)
+ local plan=State.copy(m.dest);if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
+ Rec.begin(m.flightId,plan,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume,parked,allowReplace)
 end
 local brakeState={}
 local bootReady=false
@@ -269,6 +270,8 @@ local function navigate()
       local factor=P.observeBrake(brakeState,current,E.diag)
       estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
       local now=os.clock();local searchUtc
+      local tm=flight:view();local rs=Rec.status()
+      if tm.testFlight and tm.recordingStarted and (rs.status=='FAILED' or rs.storagePaused or (rs.freeSpace and rs.freeSpace<128*1024*1024)) then flight:abortTest(current,'RECORDER_CAPACITY') end
       local q=flight:view().siteSearch
       if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
       navigationInput=Replay.navigation(flight,current,E.gas,E.diag,now,searchUtc)
@@ -442,7 +445,7 @@ local function status()
    recovering=recovery~=nil,sensorReason=recovery and recovery.reason,sensorElapsed=recovery and os.clock()-recovery.started,sensorStable=0,sensorStableRequired=C.sensorRecoveryStable,
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),captainId=captain,leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
- local st=M.status(flight:view(),s,radar)
+ local st=M.status(flight:view(),s,radar);st.testFlightAvailable=C.fixedRadarLayout==true
  st.sensorRevision=s.sensorRevision;st.poseRevision=s.poseRevision;st.radarRevision=s.radarRevision
  st.radarAge=radar and radar.time and math.max(0,os.clock()-radar.time) or nil
  st.x,st.y,st.z=s.x,s.y,s.z
