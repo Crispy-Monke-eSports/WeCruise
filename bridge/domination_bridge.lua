@@ -1,5 +1,13 @@
-local B=require('domination_bus');local args={...};local core=tonumber(args[1]);assert(core and core>=0 and core==math.floor(core),'Usage: domination_bridge CORE_ID');assert(core~=os.getComputerID(),'Core ID must differ from Bridge ID');local link;local function openLink() local ok,result=pcall(B.open);link=ok and result or nil end;openLink()
-local Q=require('domination_bridge_commands');local commands=Q.new(os.getComputerID(),os.clock,function()return os.epoch('utc') end)
+-- wecruise-auto-discovery
+local B=require('domination_bus')
+local hint=wecruise_core_id or tonumber((...))
+local core,link
+local function openLink()
+ local ok,result=pcall(B.open)
+ link=ok and result or nil
+end
+openLink()
+local Q=require('domination_bridge_commands');local commands=Q.new(os.getComputerID(),os.clock,function()return os.epoch('utc') end,hint)
 local status,notice=nil,'Awaiting core';local running=true
 local V=require('domination_bridge_pocket_view');local G=require('domination_bridge_graphics')
 -- Always use the computer's own terminal, never an external monitor.
@@ -28,7 +36,7 @@ local function sender()
   local packet,result=commands:nextSend()
   if result then notice=result;os.queueEvent('domination_ack') end
   -- The transport may yield; receive/UI coroutines remain responsive.
-  if packet and link then pcall(B.send,core,'command',packet) end
+  if packet and link and core then pcall(B.send,core,'command',packet) end
   sleep(.1)
  end
 end
@@ -38,7 +46,7 @@ local fields={
  {label='Slutkurs',hint='N/S/V/Ö eller grader; tom=auto'},
 }
 local function newFlight()
- if not fresh() or not commands.session or (status.multiBridge~=true and status.captainId~=os.getComputerID()) then notice='Kaptenlänk saknas';return end
+ if not fresh() or not commands.session then notice='Ingen aktuell Core-länk';return end
  if status.recovering then notice='Sensoråterhämtning pågår';return end
  page='plan';offset=0;dialog=draft or {kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label};draft=nil
 end
@@ -91,11 +99,8 @@ local function openArrival()
 end
 local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='Ingen aktuell väntande färd';return end
- if status.resumePending then
-  if not status.resumeReady then notice='Resume blocked by Core readiness';return end
-  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session,orderRevision=status.orderRevision}
- elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session,orderRevision=status.orderRevision}
- else notice='No pending flight' end
+ if status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session,orderRevision=status.orderRevision}
+ else notice='Ingen väntande färd' end
 end
 local function perform(cmd,data)
  dialog=nil;offset=0;notice=commands:enqueue(cmd,data)
@@ -106,10 +111,9 @@ local function confirm()
   if d.kind=='plan' then draft=d.editor end
   dialog=nil;notice='Orderläget ändrat';return
  end
- if d.kind=='depart' or d.kind=='resume' then
-  local resume=d.kind=='resume'
-  if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=commands.session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan eller anslutning ändrad';dialog=nil;return end
-  perform(resume and 'resume' or 'depart',{planId=d.planId,planRevision=d.planRevision})
+ if d.kind=='depart' then
+  if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=commands.session or not status.departurePending then notice='Plan eller anslutning ändrad';dialog=nil;return end
+  perform('depart',{planId=d.planId,planRevision=d.planRevision})
  elseif d.kind=='height_confirm' or d.kind=='search_confirm' then
   if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or status.flightId~=d.planId or status.planRevision~=d.planRevision or status.arrivalDecisionId~=d.decisionId or commands.session~=d.session then notice='Ankomstbeslut ändrat';dialog=nil;return end
   if d.kind=='search_confirm' then
@@ -123,21 +127,20 @@ local function confirm()
   if not fresh() or status.recovering or commands.session~=d.session or status.flightId~=d.planId or status.planRevision~=d.planRevision or (status.armed and status.phase~='ARRIVED' and not status.departurePending) then
    notice='Plan eller länk ändrad';draft=d.editor;dialog=nil;return
   end
-  if d.mode=='direct' and status.directDepartureAvailable~=true then notice='Core stöder inte direktavgång';return end
   perform(d.mode=='direct' and 'plan_and_depart' or 'plan',d.destination)
  elseif d.kind=='hold' then perform('hold') end
 end
 local function receive()
  while running do
   local ev,a,b,c,d=os.pullEvent();local id,p,transport=B.decode(ev,a,b,c,d)
-  if id==core and transport then
+  if transport then
    if B.valid(p,'status') then
-    local accepted,result=commands:acceptStatus(p.body)
+    local accepted,result=commands:acceptStatus(p.body,id)
     if accepted then
-     status=commands.status
+     core,status=commands.discovery.id,commands.status
      if result then notice=result elseif notice=='Awaiting core' then notice='Ansluten till Core' end
-    end
-   elseif B.valid(p,'ack') or B.valid(p,'receipt') then
+    elseif result then notice=result end
+   elseif id==core and (B.valid(p,'ack') or B.valid(p,'receipt')) then
     local result=commands:reply(p.kind,p.body)
     if result then notice=result;os.queueEvent('domination_ack') end
    end
@@ -152,7 +155,7 @@ local function ui()
    if not link and os.clock()>=nextLink then openLink();nextLink=os.clock()+2 end
    draw();timer=os.startTimer(.5)
   elseif ev=='peripheral' or ev=='peripheral_detach' then
-   commands.seen=nil;link=nil;openLink();draw()
+   commands:detach();link=nil;openLink();draw()
   elseif ev=='mouse_scroll' then offset=math.max(0,offset+a);draw()
   elseif ev=='mouse_click' and a==1 then action=V.action(buttons,b,c)
   elseif ev=='term_resize' or ev=='domination_ack' then draw()
@@ -173,7 +176,7 @@ local function ui()
     d.value=d.values[d.index] or '';d.cursor=#d.value;d.prompt=f.label;d.hint=f.hint;d.default=f.default;offset=0
    elseif action=='editplan' and dialog and dialog.kind=='plan' then dialog=dialog.editor;offset=0
    elseif action=='mode_wait' and dialog and dialog.kind=='plan' then dialog.mode='wait'
-   elseif action=='mode_direct' and dialog and dialog.kind=='plan' and status and status.directDepartureAvailable==true then dialog.mode='direct'
+   elseif action=='mode_direct' and dialog and dialog.kind=='plan' then dialog.mode='direct'
    elseif action=='quit' and not dialog then running=false;return
    elseif action=='cancel' then dialog=nil;draft=nil;offset=0;notice='Avbrutet'
    elseif action=='hold' then perform('hold')

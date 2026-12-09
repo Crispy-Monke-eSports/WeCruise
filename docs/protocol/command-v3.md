@@ -1,4 +1,8 @@
-# Transitional command protocol v3
+# Historical transitional command protocol v3
+
+> Superseded by [command protocol v4](command-v4.md). This page records the old transition, not the current runtime contract.
+
+> Historiskt protokoll, inte längre en giltig väg till flygbehörighet. Se [aktuellt protokoll v4](command-v4.md).
 
 Transport remains wecruise.lz01.fcs.2 for read-only telemetry and the existing Rednet/raw fallback. Core status adds commandVersion=3, coreSession, sessionStartedUtc, statusSequence and commandSequence. Bridge requires matching commandVersion before sending an order. Each command body contains id (request ID), command, data, commandVersion=3, coreSession, sequence (positive safe integer, increasing within Core session), issuedAt (UTC milliseconds). Core requires configured captain sender ID, exact Core session and current sequence; first execution must be within 30 seconds of Core UTC. Exact retransmissions use the same request ID and sequence; cached outcomes may be replayed after expiry. Uncached older sequences are rejected. No cryptography.
 

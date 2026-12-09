@@ -26,7 +26,7 @@ check(P.auto({phase='CRUISE'})[1]=='distance' and P.progress({phase='CRUISE',des
 check(P.auto({phase='FAULT',departurePending=true})[1]=='overview','fault takes precedence')
 check(P.auto({phase='SENSOR_RECOVERY',recovering=true,departurePending=true})[1]=='overview' and not P.progress({phase='SENSOR_RECOVERY',destination={}}),'recovery display takes precedence and hides progress')
 check(P.auto({phase='WAIT_CLEARANCE'})[1]=='distance','waiting destination prioritized')
-local status={phase='WAIT_CLEARANCE',departurePending=true,flightId='test',destination={label='World Border',x=29999984,z=0,clearance=1},x=-29999984,y=226,z=12345678,heading=90,arrivalHeading=270,speed=0,vy=0,groundClearance=35,distanceRemaining=29999984,elapsed=123,etaSeconds=4000,cruiseY=226,departureY=226,gasVolume=9000,gasZones={FORE={volume=4000,capacity=5147},AFT={volume=3000,capacity=5147},MID_A={volume=1000,capacity=1603},MID_B={volume=1000,capacity=1603}},motors={M1=-256,M2=-250,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},captainId=0,leveling=true,radarKind='terrain',driveLimit=256,progress=.5}
+local status={phase='WAIT_CLEARANCE',departurePending=true,flightId='test',destination={label='World Border',x=29999984,z=0,clearance=1},x=-29999984,y=226,z=12345678,heading=90,arrivalHeading=270,speed=0,vy=0,groundClearance=35,distanceRemaining=29999984,elapsed=123,etaSeconds=4000,cruiseY=226,departureY=226,gasVolume=9000,gasZones={FORE={volume=4000,capacity=5147},AFT={volume=3000,capacity=5147},MID_A={volume=1000,capacity=1603},MID_B={volume=1000,capacity=1603}},motors={M1=-256,M2=-250,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},leveling=true,radarKind='terrain',driveLimit=256,progress=.5}
 colors={black=32768,white=1,gray=128,lightGray=256,blue=2048,cyan=512,lime=32,orange=2,yellow=16}
 local function makeScreen(w,h)
  local t={writes=0,rows={},visible=true};local x,y=1,1
@@ -44,7 +44,7 @@ local function makeScreen(w,h)
 end
 local B=require('domination_bus')
 -- Exercise real passenger UI coroutines with monitor-touch and Rednet mocks.
-local time=0;os.clock=function()return time end;os.getComputerID=function()return 1 end
+local time=0;os.clock=function()return time end;os.getComputerID=function()return 1 end;os.epoch=function()return 10000+math.floor(time*1000)end
 local mon,canvas,threads
 window={create=function(_,x,y,w,h)canvas=makeScreen(w,h);return canvas end}
 peripheral={find=function()return mon end,wrap=function()return mon end,getName=function()return 'passenger_monitor' end}
@@ -54,17 +54,35 @@ sleep=function()coroutine.yield('sleep') end
 parallel={waitForAny=function(...)threads={};for i,fn in ipairs({...})do threads[i]=coroutine.create(fn);local ok,e=coroutine.resume(threads[i]);assert(ok,e) end end}
 local function resume(i,...)local ok,e=coroutine.resume(threads[i],...);assert(ok,e)end
 local function frame(dt)time=time+(dt or .5);resume(2)end
+-- Captured with the original Passenger renderer and equivalent old-wire input.
+local cruiseFrames={[20]=2954644166,[39]=1341912070,[57]=3060314125,[82]=3660357630,[112]=426169551}
+local sequence=0
+local function telemetry()
+ sequence=sequence+1
+ local body={};for k,v in pairs(status) do body[k]=v end
+ body.commandVersion=B.commandVersion
+ body.coreId=2;body.coreSession='test-core';body.sessionStartedUtc=1000
+ body.statusUtc=os.epoch('utc');body.statusSequence=sequence;body.orderRevision=0
+ resume(1,body.coreId,B.packet('status',body))
+end
 local function touch(x,y,name)resume(3,'monitor_touch',name or 'passenger_monitor',x,y);frame(.1)end
 for _,size in ipairs({{20,12},{39,20},{57,26},{82,37},{112,49}}) do
  mon=makeScreen(size[1],size[2]);time=0
  -- Use the passenger bus API from real script, with test transport.
- assert(loadfile('passenger/domination_display.lua'))('2')
+ assert(loadfile('passenger/domination_display.lua'))()
  for _,phase in ipairs({'STANDBY','WAIT_CLEARANCE','DEPART','REALIGN','CRUISE','ALT_HOLD','ALIGN','DESCEND','ARRIVED','HOLD','SENSOR_RECOVERY','FAULT'}) do
-  status.phase=phase;status.departurePending=phase=='WAIT_CLEARANCE';resume(1,2,B.packet('status',status));frame(.5)
-  for i=1,5 do resume(1,2,B.packet('status',status));frame(5) end
+  status.phase=phase;status.departurePending=phase=='WAIT_CLEARANCE';telemetry();frame(.5)
+  for i=1,5 do time=time+4.5;telemetry();frame(.5) end
  end
  -- Logo tap enters menu, select first item, wait beyond carousel rotation, toggle auto.
- status.phase='CRUISE';status.departurePending=false;resume(1,2,B.packet('status',status));frame(.5)
+ status.phase='CRUISE';status.departurePending=false;telemetry();frame(.5)
+ -- Hash the actual pixel/terminal rows rather than checking that a frame drew.
+ local hash=2166136261
+ for y=1,size[2] do
+  local row=canvas.rows[y] or string.rep(' ',size[1])
+  for x=1,#row do hash=((hash ~ row:byte(x))*16777619)&0xffffffff end
+ end
+ check(hash==cruiseFrames[size[1]],'unchanged Passenger CRUISE frame '..size[1]..'x'..size[2])
  touch(2,1,'different_monitor');local before=canvas.writes
  touch(2,1);check(canvas.writes>before,'logo menu redraw '..size[1])
  -- Menu grid top is y=2+2 on small monitors; regular layout mirrors renderer.

@@ -25,7 +25,7 @@ function M.plan(m,d,s,id)
  m.pending=dest;m.originalTarget=M.validate(dest);m.flightId=id;m.announcements={}
  m.phase=fault and 'FAULT' or 'WAIT_CLEARANCE'
  m.message='Next destination saved - awaiting captain clearance'
- Events.emit(m,'flight.planned')
+ Events.emit(m,'before_departure')
  return true,'Flight planned; departure clearance required'
 end
 function M.clearance(m,id,s)

@@ -1,4 +1,4 @@
-"""Validate role packages as downloaded by the existing commit-pinned bootloader."""
+"""Validate current commit-pinned role packages and the old bootstrap bridge."""
 from pathlib import Path
 import argparse
 import hashlib
@@ -10,18 +10,52 @@ ROOT = Path(__file__).resolve().parents[2]
 ROLES = ("core", "bridge", "passenger", "audio")
 REQUIRE = re.compile(r"""\brequire\s*\(?\s*['"]((?:domination_|wecruise_)[A-Za-z0-9_]+)['"]""")
 NAME = re.compile(r"[A-Za-z0-9_]+\.lua\Z")
+BUS = "domination_bus.lua"
+BRIDGE_ALIAS = "domination_bridge_view.lua"
+LEGACY_BUS_HEADER = "-- Compatibility copy for bootstrap revisions 1–3; the current installer uses src/shared/domination_bus.lua.\n"
+# Revision 1–3 fetch their next bootstrap only after installing a role.
+# Do not remove these old required members until installed machines have
+# migrated. The current bootstrap fetches the shared bus, not these copies.
+LEGACY = {
+    "core": {BUS, "domination_core.lua", *(f"domination_{n}.lua" for n in (
+        "avoidance", "balloons", "blackbox", "config", "control", "engine",
+        "math", "mission", "performance", "radar", "sensors", "vertical"))},
+    "bridge": {BUS, "domination_bridge.lua", "domination_bridge_graphics.lua", BRIDGE_ALIAS},
+    "passenger": {BUS, "domination_display.lua", "domination_display_pages.lua"},
+    "audio": {BUS, "domination_audio.lua", "domination_audio_events.lua",
+              "domination_audio_player.lua", "wecruise_announcement.lua"},
+}
 
 
 def inspect(root=ROOT, syntax=False):
     boot = (root / "boot/wecruise_boot.lua").read_text()
     report = {}
+    shared = root / "src/shared" / BUS
+    if not shared.is_file():
+        raise ValueError(f"Missing common source: {shared}")
+    source = shared.read_text(encoding="utf-8")
+    trailer = "return create\n"
+    if not source.endswith(trailer):
+        raise ValueError(f"{shared}: expected common bus factory")
     for role in ROLES:
         match = re.search(r"\b" + role + r"=\{([^}]+)\}", boot)
         if not match:
             raise ValueError(f"No required files for {role}")
         required = {n + ".lua" for n in re.findall(r'"([^"]+)"', match.group(1))}
         entries = list((root / role).iterdir())
-        files = {p.name: p for p in entries if p.is_file() and p.suffix == ".lua"}
+        legacy = {p.name: p for p in entries if p.is_file() and p.suffix == ".lua"}
+        if not LEGACY[role] <= legacy.keys():
+            missing = sorted(LEGACY[role] - legacy.keys())
+            raise ValueError(f"{role}: old bootstrap cannot migrate; missing {missing}")
+        legacy_bus = LEGACY_BUS_HEADER + source[:-len(trailer)] + f"return create('{role}')\n"
+        if legacy[BUS].read_text(encoding="utf-8") != legacy_bus:
+            raise ValueError(f"{role}: temporary legacy bus does not match canonical bus")
+        for name, path in legacy.items():
+            deps = {n + ".lua" for n in REQUIRE.findall(path.read_text(encoding="utf-8"))}
+            if deps - legacy.keys():
+                raise ValueError(f"{role}/{name}: old bootstrap missing {sorted(deps - legacy.keys())}")
+        files = {n: p for n, p in legacy.items() if n not in {BUS, BRIDGE_ALIAS}}
+        files[BUS] = shared
         if not 0 < len(entries) <= 48 or not required <= files.keys():
             raise ValueError(f"{role}: incomplete or oversized listing")
         total = 0

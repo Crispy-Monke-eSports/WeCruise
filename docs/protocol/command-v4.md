@@ -1,0 +1,30 @@
+# WeCruise command protocol v4
+
+Domination has one Core and equivalent Bridge clients in the trusted Minecraft network. Core alone authorizes changes, serializes requests, and controls hardware. Passenger and Audio only listen.
+
+## Discovery and transport
+
+All traffic uses CC:Tweaked Rednet. Core broadcasts status and presence; a Bridge sends an addressed request, and Core sends addressed receipts and acknowledgments to the sender. The Rednet topic and envelope stay `wecruise.lz01.fcs.2` and version 2 for discovery during update. The current body protocol is `commandVersion=4`; incompatible status cannot enable commands and incompatible commands cannot change flight state.
+
+Clients discover a Core from its status with matching Rednet sender ID. The last known Core is only a hint, not proof of a link. Status carries `coreSession`, `sessionStartedUtc`, `statusUtc`, `statusSequence` and `orderRevision`. Clients reject old sessions, duplicate sequences and expired status and can reconnect to a replacement Core after the active link goes stale. Two live Core IDs indicate a configuration fault, not authority to choose between them.
+
+Directly attached wireless and wired modems use the same Rednet code, including Pocket's back modem and Ender Modems. No raw channel or addressed broadcast copy remains: the repository history does not document a reproducible failure requiring either. Real mixed-modem and chunk-range behavior still needs a Minecraft check.
+
+## Orders and outcomes
+
+A request includes the Core session, client start UTC and increasing sequence, request ID, issued UTC, command, optional command data, and the order revision from observed status. Core fences each sender independently, including older requests after a Bridge restart. Requests not already admitted expire after 30 seconds; ordinary requests can expire while waiting. The replay window and response cache are bounded. The Bridge retries the same request every two seconds for at most 20 seconds. A missing terminal reply produces an unknown outcome, not a new order.
+
+The 16 ordinary queue slots are shared. HÅLL has priority and does not require the observed order revision: Core immediately revokes the movement generation, rejects queued motion requests from all bridges, and persists the resulting hold state. Old order revisions become stale once handling completes. Core will not claim an interrupted flight approval as durable; the existing checkpoint transaction marker makes an interruption fail closed. Receipt means queued; only the terminal ACK identifies acceptance or rejection. ACK never means physical completion. A failed durable HOLD is reported as RAM-only; automatic recovery must not reuse stale authority.
+
+- `plan`: creates a pending route without movement permission.
+- `depart`: accepts the matching pending plan ID and revision. Any Bridge may send it.
+- `plan_and_depart`: stages and durably approves one route without a predeparture wait or call. The same hardware and motion safety gates apply.
+- `hold`: revokes the current route and any place-search authority while retaining safe stabilization.
+- `arrival.change_height` and `arrival.authorize_search`: require the current plan ID, plan revision and arrival decision ID. An accepted search may complete arrival within the existing limits without another confirmation.
+- `test_flight`, `set_announcements` and `ping`: use the same Core request/reply path.
+
+Core revalidates already approved flights automatically after restart. A pending or revoked plan cannot gain authority by restarting. There is no external resume command.
+
+## One status payload
+
+Bridge, Passenger and Audio consume the same status. Passenger reads the relevant canonical fields without changing the existing visual layout. Audio keys are an ordered list of occurrences for one flight; each occurrence is identified by its flight ID and index. The mute/restart state carries the last skipped index. Recorder streams and checkpoint persistence are independent of this broadcast.

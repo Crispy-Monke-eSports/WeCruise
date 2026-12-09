@@ -88,4 +88,60 @@ local function pixelLabel(x,y,w,h)
  return lit
 end
 for i=1,10 do local x=2+((i-1)%2)*40;local y=10+math.floor((i-1)/2)*4;check(pixelLabel(x,y,39,3),'uniform bitmap menu button '..i)end
-print('PASS: '..count..' passenger display encoding, phase, coordinates, zone and menu assertions')
+
+-- Drive the actual receive, UI and touch coroutines, not only drawing helpers.
+-- Frame fingerprints include terminal text, foreground, background and the
+-- active touch layout. Baselines captured from main 1b028af at both sizes.
+local function journey(w,h)
+ local threads={};local journeyTouch;local now=0;local seq=0
+ os.clock=function()return now end
+ os.getComputerID=function()return 3 end
+ rednet={receive=function()return coroutine.yield()end}
+ os.pullEvent=function(_,...)return coroutine.yield(...)end
+ parallel.waitForAny=function(...)
+  local funcs={...};journeyTouch=funcs[3]
+  for i,f in ipairs(funcs)do threads[i]=coroutine.create(f)end
+ end
+ mon=monitor(w,h)
+ assert(loadfile('passenger/domination_display.lua'))()
+ local function step(i,...)
+  local ok,err=coroutine.resume(threads[i],...);assert(ok,err)
+ end
+ step(1);step(2);step(3)
+ local st={phase='CRUISE',flightId='test-flight',destination={label='Trädgårdsbasen',x=500,z=80,clearance=4},effectiveTarget={x=510,z=75,clearance=6},
+  progress=.42,distanceRemaining=413,speed=6.4,heading=96,x=87,y=100,z=67,etaSeconds=65,elapsed=75,
+  centerClearance=37,hoverClearance=49,clearanceModel=true,gasVolume=900,gasZones={FORE={volume=500,capacity=1000},MID_A={volume=400,capacity=900}},
+  motors={M1=-256,M2=256,T1=0,S1=3,S2=-3,S3=1,S4=-1},audioRevision=13,safetyDecision={generation=9}}
+ local function status()
+  seq=seq+1
+  st.commandVersion=B.commandVersion;st.coreId=2;st.coreSession='test';st.sessionStartedUtc=1000;st.statusUtc=1000+math.floor(now*1000)
+  st.statusSequence=seq;st.orderRevision=0
+  step(1,2,B.packet('status',st))
+ end
+ local value=5381
+ local function frame()
+  local sig=snapshot(1,1,w,h)
+  local touch=up(journeyTouch,'logoHit')
+  sig=sig..':'..touch.x..':'..touch.y..':'..touch.w..':'..touch.h
+  for _,button in ipairs(up(journeyTouch,'buttons')) do
+   sig=sig..':'..button.action..':'..button.x..':'..button.y..':'..button.w..':'..button.h
+  end
+  for i=1,#sig do value=(value*33+sig:byte(i))%2147483647 end
+ end
+ frame()
+ for _,t in ipairs({.5,2.9,3.15,3.45,3.8,5.5,7.6,10.5,11.4}) do
+  now=t;status();step(2);frame()
+ end
+ local logo=up(journeyTouch,'logoHit');step(3,'monitor_touch','test_monitor',logo.x,logo.y);now=12;status();step(2);frame()
+ local manual=up(journeyTouch,'buttons')[1]
+ check(manual and manual.action~='auto','manual menu button reachable from logo')
+ step(3,'monitor_touch','test_monitor',manual.x,manual.y);now=12.6;status();step(2);frame()
+ logo=up(journeyTouch,'logoHit');step(3,'monitor_touch','test_monitor',logo.x,logo.y)
+ st.phase='SEARCH_SITE';st.siteSearch={stage='EXHAUSTED',index=2,attempts=8};now=13.2;status();step(2);frame()
+ st.phase='SENSOR_RECOVERY';st.recovering=true;now=13.8;status();step(2);frame()
+ now=17;step(1,nil);step(2);frame()
+ return value
+end
+check(journey(18,11)==1589160743,'small monitor preserves exact frames and touch targets')
+check(journey(82,37)==1391255066,'large monitor preserves exact frames, touch targets, branding and slideshow')
+print('PASS: '..count..' passenger display encoding, phase, coordinates, zone, menu and live-view assertions')

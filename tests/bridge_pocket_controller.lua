@@ -43,9 +43,9 @@ os.pullEvent=function()return coroutine.yield()end
 sleep=function()return coroutine.yield()end
 local function resume(i,...)local ok,e=coroutine.resume(threads[i],...);assert(ok,e)end
 parallel={waitForAny=function(...)threads={};for i,fn in ipairs({...}) do threads[i]=coroutine.create(fn);resume(i) end end}
-local sent={}
+local sent,recipients={},{}
 B.open=function()return 'TEST' end
-B.send=function(core,kind,p)assert(core==2 and kind=='command');sent[#sent+1]=p end
+B.send=function(core,kind,p)assert(kind=='command');sent[#sent+1]=p;recipients[#sent]=core end
 local function ui(ev,a,b,c)resume(2,ev,a,b,c)end
 local function button(id)
  for _,b in ipairs(buttons) do if b.id==id then return b end end
@@ -62,10 +62,10 @@ local function visible(s)
  for _,row in pairs(canvas.rows) do if row:find(s,1,true) then return true end end
  return false
 end
-local current={phase='STANDBY',commandVersion=B.commandVersion,multiBridge=true,directDepartureAvailable=true,coreSession='test',sessionStartedUtc=1000,statusSequence=0,commandSequence=0,orderRevision=0,planRevision=0,announcementsEnabled=true}
-local function packet(kind,p)resume(1,'rednet_message',2,B.packet(kind,p),B.protocol)end
+local current={phase='STANDBY',commandVersion=B.commandVersion,coreId=2,coreSession='test',sessionStartedUtc=1000,statusSequence=0,orderRevision=0,planRevision=0,announcementsEnabled=true}
+local function packet(kind,p,id)resume(1,'rednet_message',id or current.coreId,B.packet(kind,p),B.protocol)end
 local function tele()
- current.statusSequence=current.statusSequence+1
+ current.statusSequence=current.statusSequence+1;current.statusUtc=os.epoch('utc')
  local copy={};for k,v in pairs(current)do copy[k]=v end
  packet('status',copy);ui('timer',timer)
 end
@@ -89,7 +89,8 @@ local function noKeys()
  for _,s in ipairs({'g','d','h','t','i','q','SAVE','DEPART'}) do ui('char',s) end
  ui('key',keys.escape);ui('key',keys.enter);ui('paste','DEPART')
 end
-assert(loadfile('bridge/domination_bridge.lua'))('2')
+assert(loadfile('bridge/domination_bridge.lua'))()
+assert(not button('plan'),'no plan before auto-discovery')
 tele()
 noKeys();assert(#sent==0 and button('plan'),'keyboard shortcuts should be ignored outside forms')
 assert(not button('hold'),'Home has no permanently visible HOLD')
@@ -100,7 +101,7 @@ assert(not visible('123') and #sent==0,'cancel must not send a command')
 form()
 noKeys();assert(#sent==0)
 click('confirm')
-p=order('plan');assert(#sent==1 and p.data.x==100 and p.data.z==200 and p.data.clearance==1 and p.data.label=='Test destination' and p.data.heading==180)
+p=order('plan');assert(recipients[1]==2 and #sent==1 and p.data.x==100 and p.data.z==200 and p.data.clearance==1 and p.data.label=='Test destination' and p.data.heading==180)
 ack()
 current.phase='WAIT_CLEARANCE';current.departurePending=true;current.flightId='plan-a';current.planRevision=1;current.orderRevision=1;current.destination=p.data
 tele();click('depart');assert(#sent==1)
@@ -128,8 +129,31 @@ click('audio');p=order('set_announcements');assert(p.data.enabled==false and #se
 current.announcementsEnabled=false;tele()
 click('audio');p=order('set_announcements');assert(p.data.enabled==true and #sent==8);ack()
 time=4;ui('timer',timer);assert(not button('audio'),'offline toggle disabled')
+current.coreId=7;current.coreSession='replacement';current.sessionStartedUtc=os.epoch('utc')
+current.statusSequence=0;tele()
+assert(button('audio'),'replacement Core discovered automatically')
+click('audio');p=order('set_announcements');assert(recipients[9]==7 and #sent==9,'request goes to the replacement Core')
+ack(p)
+current.phase='WAIT_CAPTAIN_DECISION';current.armed=true;current.flightId='arrival-plan';current.planRevision=5
+current.destination={label='Test destination',x=100,z=200,clearance=1}
+current.arrivalDecisionId='blocked-a';current.orderRevision=4
+current.searchLimits={radius=64,attempts=8,seconds=90}
+tele();click('tab:plan');click('arrival');click('search')
+local obsolete=assert(button('confirm'));assert(#sent==9,'search needs a separate confirmation')
+current.arrivalDecisionId='blocked-b';current.orderRevision=5;tele()
+ui('mouse_click',1,obsolete.x,obsolete.y);resume(3)
+assert(#sent==9 and not button('confirm'),'new arrival decision revokes stale approval')
+click('arrival');click('search');click('confirm')
+p=order('arrival.authorize_search')
+assert(#sent==10 and p.data.arrivalDecisionId=='blocked-b' and p.data.planId=='arrival-plan' and p.data.planRevision==5)
+ack()
+current.arrivalDecisionId='blocked-c';current.orderRevision=6;tele()
+click('arrival');click('height');enter('12');click('confirm')
+p=order('arrival.change_height')
+assert(#sent==11 and p.data.clearance==12 and p.data.arrivalDecisionId=='blocked-c')
+ack()
 w,h=51,19;ui('term_resize');assert(button('tab:more'),'resize preserves tab navigation')
-click('quit');assert(coroutine.status(threads[2])=='dead')
+click('tab:more');click('quit');assert(coroutine.status(threads[2])=='dead')
 terminal.isColor=function()return false end
-local ok,e=pcall(assert(loadfile('bridge/domination_bridge.lua')),'2');assert(not ok and tostring(e):find('Advanced Pocket Computer',1,true))
-print('PASS: Actual Pocket controller, tab navigation, plan review, direct departure, stale plan, priority HOLD and Audio.')
+local ok,e=pcall(assert(loadfile('bridge/domination_bridge.lua')));assert(not ok and tostring(e):find('Advanced Pocket Computer',1,true))
+print('PASS: Actual Pocket controller, tab navigation, plan review, direct departure, stale plans, arrival decisions, priority HOLD and Audio.')

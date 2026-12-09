@@ -16,7 +16,6 @@ function F.new(restored,loadError,savedFault)
   faultLatched=loadError~=nil or m.phase=='FAULT',
   faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
  -- A durable accepted route remains authorized; boot recovery still fences all motion.
- f.awaitingResume=false
  if m.flightId then m.planRevision=m.planRevision or 1 end
  if loadError then m.phase='FAULT';m.message=f.faultReason end
  f.store:publish(m)
@@ -29,8 +28,8 @@ function F:contract()
  local m,revision=self.store:view()
  return {missionPhase=phases[m.phase] or 'HOLD',subphase=m.phase,flightId=m.flightId,
   planRevision=m.planRevision,revision=revision,generation=self.generation,
-  movementAuthorized=m.dest~=nil and not self.bootResume and not self.awaitingResume and not self.holdPending and not self.faultLatched,
-  resumePending=self.awaitingResume,bootResume=self.bootResume,faultLatched=self.faultLatched}
+  movementAuthorized=m.dest~=nil and not self.bootResume and not self.holdPending and not self.faultLatched,
+  bootResume=self.bootResume,faultLatched=self.faultLatched}
 end
 function F:clearIntent()
  self.generation=self.generation+1;self.navigationIntent=nil
@@ -106,13 +105,13 @@ function F:clearance(data,pose)
  return ok,msg
 end
 function F:changeArrivalHeight(data)
- if self.awaitingResume or self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
+ if self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
  local m=self.store:snapshot();local ok,msg=M.changeArrivalHeight(m,data)
  if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
 function F:authorizeSearch(data,utc)
- if self.awaitingResume or self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
+ if self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
  local m=self.store:snapshot();local ok,msg=M.authorizeSearch(m,data,utc)
  if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
@@ -121,7 +120,7 @@ function F:requestHold()
  self:clearIntent();self.holdPending=true
 end
 function F:hold(pose,reason,clearFault)
- self:clearIntent();self.bootResume=false;self.awaitingResume=false;self.holdPending=false
+ self:clearIntent();self.bootResume=false;self.holdPending=false
  if clearFault then self.faultLatched=false;self.faultReason=nil end
  local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
  if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
@@ -158,11 +157,10 @@ end
 function F:restoreHold(pose)
  local m=self.store:snapshot();m.hold={x=pose.x,y=pose.y,z=pose.z,heading=pose.heading};self.store:publish(m)
 end
-function F:resume(pose,data)
- if self.awaitingResume and not self:matches(data) then return false,'No matching saved flight revision' end
+function F:resume(pose)
  if not self.bootResume or not self:view().dest or self.faultLatched or self.holdPending then return false,'No saved flight to resume' end
  local m=self.store:snapshot();M.resume(m,pose)
- self.awaitingResume=false;self.bootResume=false;self:clearIntent();self.store:publish(m)
+ self.bootResume=false;self:clearIntent();self.store:publish(m)
  return true,'Saved flight cleared to resume'
 end
 function F:arrivalLost()

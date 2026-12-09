@@ -31,5 +31,6 @@ if sublevel then
  for _,k in ipairs({'getLogicalPose','getMass','getCenterOfMass','getInertiaTensor','getLinearVelocity','getAngularVelocity'}) do log(k..' '..safe(sublevel[k])) end
  local ok,p=pcall(sublevel.getLogicalPose);if ok and aero then log('pressure '..safe(aero.getAirPressure,p.position)) end
 end
-local f=fs.open('domination_preflight.txt','w');if f then for _,line in ipairs(out) do f.writeLine(line) end;f.close() end
-print('Report: domination_preflight.txt. No actuators were written.')
+fs.makeDir('/data')
+local f=fs.open('/data/domination_preflight.txt','w');if f then for _,line in ipairs(out) do f.writeLine(line) end;f.close() end
+print('Report: /data/domination_preflight.txt. No actuators were written.')

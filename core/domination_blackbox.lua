@@ -4,10 +4,10 @@
 local A=require('domination_math')
 local C=require('domination_config')
 local M=require('domination_mission');local Search=require('domination_site_search');local Test=require('domination_test_flight')
-local X={path='/blackbox.txt',version=2};local State=require('domination_state')
+local X={path='/data/blackbox.txt',version=2};local State=require('domination_state')
 local phases={STANDBY=true,WAIT_CLEARANCE=true,HOLD=true,FAULT=true,DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
 local active={DEPART=true,REALIGN=true,CRUISE=true,ALT_HOLD=true,ALIGN=true,SEARCH_SITE=true,WAIT_CAPTAIN_DECISION=true,DESCEND=true,ARRIVED=true}
-local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
+local Events=require('domination_flight_events')
 local function pose(p)
  if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
  return {x=p.x,y=p.y,z=p.z,heading=p.heading}
@@ -88,7 +88,13 @@ local function valid(d)
    m.departureMode=d.departureMode
   end
   m.flightId=d.flightId;m.planRevision=d.planRevision;m.announcements={};local seen={}
-  for _,e in ipairs(d.announcements) do if not allowed[e] or seen[e] then return nil,'Invalid announcement ledger' end;seen[e]=true;m.announcements[#m.announcements+1]=e end
+  local n=#d.announcements
+  if n>Events.maxAnnouncements then return nil,'Invalid announcement ledger' end
+  for i,e in pairs(d.announcements) do
+   if type(i)~='number' or i%1~=0 or i<1 or i>n or not Events.validName(e) then return nil,'Invalid announcement ledger' end
+   seen[e]=true;m.announcements[i]=e
+  end
+  for i=1,n do if not m.announcements[i] then return nil,'Invalid announcement ledger' end end
   if not seen.before_departure then return nil,'Missing plan event' end
   if m.returning and not m.savedArrived then return nil,'Return without completed arrival' end
   if m.savedArrived and not seen.arrival then return nil,'Missing arrival event' end
@@ -129,9 +135,10 @@ function X.load()
  if not ok then return nil,nil,tostring(d) end
  return d,m,nil
 end
-function X.save(d)
- local ok,why=pcall(function()
+function X.save(d,confirm)
+ local ok,result=pcall(function()
   local m,invalid=valid(d);assert(m,'Refusing invalid checkpoint: '..tostring(invalid))
+  fs.makeDir('/data')
   local tmp,bak=X.path..'.tmp',X.path..'.bak'
   local mark=assert(fs.open(X.path..'.pending','w'),'Cannot mark checkpoint update');mark.write('Update in progress');mark.close()
   if fs.exists(tmp) then fs.delete(tmp) end
@@ -140,7 +147,11 @@ function X.save(d)
   if fs.exists(X.path) then fs.move(X.path,bak) end
   fs.move(tmp,X.path)
   if fs.exists(bak) then fs.delete(bak) end
+  -- A newer HOLD can arrive while a peripheral/filesystem operation yields.
+  -- Leave the existing transaction marker until that revoked state is saved.
+  if confirm and not confirm() then return false end
   fs.delete(X.path..'.pending')
+  return true
  end)
  if not ok then
   -- A full/read-only disk might prevent creating a marker. If possible, invalidate the old
@@ -152,6 +163,6 @@ function X.save(d)
    end
   end)
  end
- return ok,not ok and tostring(why) or nil
+ return ok,not ok and tostring(result) or nil,ok and result
 end
 return X

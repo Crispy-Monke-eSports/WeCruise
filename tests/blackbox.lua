@@ -9,7 +9,7 @@ local raw,loaded,err=X.load();check(loaded and loaded.phase=='STANDBY' and not e
 check(M.plan(m,d,s,'flight'),'plan');local pending=X.snapshot(m,true,false,nil,1);check(X.save(pending),'pending saved');raw,loaded=X.load();check(loaded.pending.z==5000 and not loaded.dest,'pending cannot acquire authorization')
 check(M.clearance(m,'flight',s),'clear');local x=X.snapshot(m,true,false,nil,1);check(X.save(x),'departure saved');raw,loaded=X.load();check(loaded.dest and loaded.phase=='DEPART','authorized route loaded')
 local wrong=X.snapshot(m,true,false,nil,1);wrong.authorized=false;check(not X.save(wrong),'unauthorized active checkpoint rejected');raw,loaded,err=X.load();check(err and not loaded,'failed write invalidates prior state')
-disk.files={};check(X.save(x),'restore valid checkpoint for tests');disk.files['/blackbox.txt']='{ invalid';raw,loaded,err=X.load();check(err and not loaded,'corruption cannot start flight')
+disk.files={};check(X.save(x),'restore valid checkpoint for tests');disk.files['/data/blackbox.txt']='{ invalid';raw,loaded,err=X.load();check(err and not loaded,'corruption cannot start flight')
 disk.files={};check(X.save(x),'valid again');disk.failWrite=true;check(not X.save(x),'full disk error');disk.failWrite=false;raw,loaded,err=X.load();check(err and not loaded,'old checkpoint quarantined if marker cannot be created')
 disk.files={};check(X.save(x),'valid again after repair');local key=X.key(x);x.elapsed=999;x.message='new status';x.updatedUtc=123456;check(X.key(x)==key,'time/message alone do not trigger writes');x.phase='SENSOR_RECOVERY';check(X.key(x)~=key,'phase transition detected')
 -- Relocation from previous arrival must climb even if radar gives >6 clearance,
@@ -22,7 +22,7 @@ local g=M.step(loaded,s,{ready=true});check(g.heading==0 and g.x==s.x and g.z==s
 check(X.save(X.snapshot(loaded,true,false,nil,1)),'return checkpoint');raw,loaded=X.load();check(loaded.returning and loaded.savedArrived,'return intent survives another reboot')
 -- Real schema-1 shape: fields added during migration can be absent.
 local legacy=X.snapshot(m,true,false,nil,200);legacy.schema=1;legacy.planRevision=nil;legacy.originalTarget=nil;legacy.recorderFlightId=nil;legacy.recordingStarted=nil;legacy.recordingPending=nil
-disk.files={['/blackbox.txt']=textutils.serialize(legacy)}
+disk.files={['/data/blackbox.txt']=textutils.serialize(legacy)}
 raw,loaded,err=X.load()
 check(raw.schema==1 and loaded.dest and loaded.planRevision==1 and loaded.originalTarget.x==loaded.dest.x and not err,'legacy authorized arrival migrates in memory')
 local upgraded=X.snapshot(loaded,true,false,nil,200)
@@ -31,14 +31,26 @@ check(X.save(upgraded),'schema 2 committed');raw,loaded=X.load()
 check(raw.schema==2 and loaded.savedArrived and #loaded.announcements==4,'schema upgrade preserves completion and audio ledger')
 -- A pending plan never receives recorder ownership or movement authority.
 local p=M.new();assert(M.plan(p,d,s,'pending'));local pending2=X.snapshot(p,false,false,nil,1);pending2.schema=1;pending2.originalTarget=nil;pending2.authorized=nil;pending2.planRevision=nil
-disk.files={['/blackbox.txt']=textutils.serialize(pending2)};raw,loaded=X.load()
+disk.files={['/data/blackbox.txt']=textutils.serialize(pending2)};raw,loaded=X.load()
 check(loaded.pending and not loaded.dest and loaded.originalTarget.x==d.x,'legacy pending migrates without authorization')
 check(not X.snapshot(loaded,false,false,nil,1).recorderFlightId,'pending recorder remains unassigned')
 local invalid=X.snapshot(loaded,false,false,nil,1);invalid.recorderFlightId='pending'
 check(not X.save(invalid),'pending cannot own an active recorder')
 disk.files={};local mismatch=upgraded;mismatch.recorderFlightId='different-flight';check(not X.save(mismatch),'recorder identity mismatch rejected')
-disk.files={};upgraded.recorderFlightId='flight';upgraded.schema=999;disk.files['/blackbox.txt']=textutils.serialize(upgraded);raw,loaded,err=X.load()
+disk.files={};upgraded.recorderFlightId='flight';upgraded.schema=999;disk.files['/data/blackbox.txt']=textutils.serialize(upgraded);raw,loaded,err=X.load()
 check(err and err:find('Unsupported checkpoint schema',1,true) and not loaded,'future schema does not restore authority')
-upgraded.schema=2;disk.files={['/blackbox.txt']=textutils.serialize(upgraded),['/blackbox.txt.pending']='interrupted'}
+upgraded.schema=2;disk.files={['/data/blackbox.txt']=textutils.serialize(upgraded),['/data/blackbox.txt.pending']='interrupted'}
 raw,loaded,err=X.load();check(err and not loaded,'interrupted schema transaction remains fail closed')
+-- Future sound keys share the checkpoint representation and may repeat at
+-- different ordinals. Invalid names cannot select other files at playback.
+disk.files={}
+local repeated=X.snapshot(m,true,false,nil,200)
+repeated.announcements={'before_departure','departure','custom_call','custom_call','arrival'}
+check(X.save(repeated),'custom repeated occurrences accepted')
+raw,loaded=X.load()
+check(loaded and loaded.savedArrived and table.concat(loaded.announcements,',')==table.concat(repeated.announcements,','),'checkpoint preserves occurrence order')
+repeated.announcements[3]='../music'
+check(not X.save(repeated),'invalid sound path rejected')
+repeated.announcements[3]=nil
+check(not X.save(repeated),'non-contiguous ledger rejected')
 print('PASS: '..n..' blackbox validation, schema migration, durability and re-acquisition assertions.')

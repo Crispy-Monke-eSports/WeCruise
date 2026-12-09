@@ -1,42 +1,38 @@
--- Consume Core's ordered per-flight event ledger; repeated status packets are harmless.
+-- Consume Core's ordered per-flight announcements. Flight ID and ordinal
+-- identify each occurrence even if a future sound key appears more than once.
 local A={}
-local allowed={before_departure=true,departure=true,before_arrival=true,descent=true,arrival=true}
-local audioFor={['flight.planned']='before_departure',['flight.departed']='departure',['flight.approaching']='before_arrival',['flight.descending']='descent',['flight.arrived']='arrival'}
-function A.new() return {initialized=false,id=nil,seen={},queue={},enabled=true,revision=nil,generation=0} end
+function A.new()
+ return {initialized=false,next=1,queue={},enabled=true,generation=0}
+end
 function A.sync(a,st)
  if type(st)~='table' then return end
- local enabled=st.announcementsEnabled~=false and st.audioSilent~=true -- older Core compatibility
- local revision=st.audioRevision
- local boot=st.audioBoot
- if boot==a.boot and type(revision)=='number' and type(a.revision)=='number' and revision<a.revision then return false end
- local changed=(a.enabled~=enabled) or (a.revision~=nil and revision~=a.revision) or (a.boot~=nil and boot~=a.boot)
- if changed then a.generation=a.generation+1;a.queue={} end
- a.enabled=enabled;a.revision=revision;a.boot=boot
+ local enabled=st.announcementsEnabled~=false and st.audioSilent~=true
+ local revision,session=st.audioRevision,st.coreSession
+ if session==a.session and type(revision)=='number' and type(a.revision)=='number' and revision<a.revision then return false end
  local id=type(st.flightId)=='string' and st.flightId or nil
  if st.phase=='FAULT' and not st.departurePending then id=nil end
- if a.id~=id then a.id=id;a.seen={};a.queue={};a.generation=a.generation+1 end
- local first=not a.initialized;a.initialized=true
+ local newFlight=id~=a.id
+ local changed=a.enabled~=enabled or (a.revision~=nil and revision~=a.revision)
+  or (a.session~=nil and session~=a.session) or (a.id~=nil and newFlight)
+ if changed or newFlight then a.generation=a.generation+1;a.queue={} end
+ if newFlight then a.next=1 end
+ local first=not a.initialized
+ a.initialized=true;a.enabled=enabled;a.revision=revision;a.session=session;a.id=id
  if not id then return changed end
- if st.audioSkipFlightId==id and type(st.audioSkipEvents)=='table' then
-  for _,name in ipairs(st.audioSkipEvents) do if allowed[name] then a.seen[name]=true end end
- end
  local ledger=type(st.announcements)=='table' and st.announcements or {}
- if type(st.domainEvents)=='table' then
-  ledger={}
-  for _,event in ipairs(st.domainEvents) do
-   if type(event)=='table' and event.flightId==id and audioFor[event.type] and event.id==id..':'..event.type then ledger[#ledger+1]=audioFor[event.type] end
+ local count=math.min(#ledger,128)
+ if st.audioSkipFlightId==id then
+  local skip=st.audioSkipThrough
+  if type(skip)=='number' and skip>=0 and skip<=count and skip%1==0 then a.next=math.max(a.next,skip+1) end
+ end
+ for i=a.next,count do
+  local name=ledger[i]
+  if enabled and type(name)=='string' and #name<=64 and name:match('^[a-z][a-z0-9_%-]*$')
+   and (not first or (st.departurePending and name=='before_departure')) then
+   a.queue[#a.queue+1]={id=id,name=name,generation=a.generation}
   end
  end
- for _,name in ipairs(ledger) do
-  if allowed[name] and not a.seen[name] then
-   a.seen[name]=true
-   -- If the audio computer boots during an active flight, don't replay historical calls.
-   -- A planned flight is the exception: its pre-departure call is still relevant.
-   if enabled and (not first or (st.departurePending and name=='before_departure')) then
-    a.queue[#a.queue+1]={id=id,name=name,generation=a.generation}
-   end
-  end
- end
+ a.next=math.max(a.next,count+1)
  return changed
 end
 function A.pop(a) return table.remove(a.queue,1) end

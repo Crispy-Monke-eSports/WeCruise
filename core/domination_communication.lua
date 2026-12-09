@@ -3,18 +3,18 @@
 local B=require('domination_bus')
 local A=require('domination_math')
 local G={};G.__index=G
-local function hold(cmd)return cmd.command=='hold' or cmd.command=='stop' end
+local function hold(cmd)return cmd.command=='hold' end
 local function expired(cmd,utc)
- return utc~=nil and (not A.finite(cmd.issuedAt) or math.abs(utc-cmd.issuedAt)>B.commandFreshness)
+ return not A.finite(utc) or utc-cmd.issuedAt>B.commandFreshness or cmd.issuedAt-utc>2000
 end
 local function trimData(cmd)
  local d=cmd.data or {}
- if cmd.command=='plan' or cmd.command=='go' or cmd.command=='plan_and_depart' then
+ if cmd.command=='plan' or cmd.command=='plan_and_depart' then
   return {x=type(d.x)=='number' and d.x or nil,z=type(d.z)=='number' and d.z or nil,
    clearance=type(d.clearance)=='number' and d.clearance or nil,
    label=type(d.label)=='string' and d.label:sub(1,48) or nil,
    heading=type(d.heading)=='number' and d.heading or type(d.heading)=='string' and d.heading:sub(1,32) or d.heading~=nil and 'INVALID' or nil}
- elseif cmd.command=='depart' or cmd.command=='resume' then
+ elseif cmd.command=='depart' then
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil}
  elseif cmd.command=='arrival.change_height' or cmd.command=='arrival.authorize_search' then
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil,arrivalDecisionId=type(d.arrivalDecisionId)=='string' and d.arrivalDecisionId:sub(1,141) or nil,clearance=type(d.clearance)=='number' and d.clearance or nil}
@@ -25,7 +25,7 @@ local function trimData(cmd)
  return {}
 end
 function G.new(session)
- return setmetatable({session=session,highWater=0,sourceSequences={},sourceCount=0,received=0,rejected=0,normal={},pending={},cache={},history={},out={},priorityOut={},droppedResponses=0},G)
+ return setmetatable({session=session,senders={},sourceCount=0,received=0,rejected=0,normal={},pending={},cache={},history={},out={},priorityOut={},droppedResponses=0},G)
 end
 function G:response(cmd,state,message)
  return {id=cmd.id,ok=state=='COMMITTED',message=message,state=state,commandVersion=B.commandVersion,coreSession=self.session,
@@ -48,37 +48,50 @@ function G:complete(cmd,ok,message)
  if not ok then self.rejected=self.rejected+1 end
 end
 function G:admit(cmd,utc,source)
- -- Never take source identity from the payload. Keep reply routing and
- -- replay windows independent while retaining one global execution queue.
+ -- Rednet sender, never a payload field, namespaces requests and replies.
+ if type(cmd)~='table' or not B.validPeer(source) then return false end
  local request={id=cmd.id,command=cmd.command,sequence=cmd.sequence,source=source}
  local function reject(reason)
-  self.rejected=self.rejected+1;self:queueResponse(request,'ack',self:response(request,'REJECTED',reason));return false
+  self.rejected=self.rejected+1
+  if type(request.id)=='string' and #request.id<=100 then
+   self:queueResponse(request,'ack',self:response(request,'REJECTED',reason))
+  end
+  return false
  end
  local valid,why=B.validCommand(cmd,self.session)
  if not valid then return reject(why) end
- local key=source~=nil and tostring(source)..':'..cmd.id or cmd.id
+ local key=source..':'..cmd.id
  local cached=self.cache[key]
  if cached then
-  if cached.sequence~=cmd.sequence then return reject('Request ID already used') end
+  if cached.sequence~=cmd.sequence then return reject('Begärans ID används redan') end
   self:queueResponse(request,'ack',cached);return false
  end
  local pending=self.pending[key]
  if pending then
-  if pending.sequence~=cmd.sequence then return reject('Request ID already pending') end
-  self:queueResponse(request,'receipt',self:response(request,'RECEIVED','Order queued'));return false
+  if pending.sequence~=cmd.sequence then return reject('Begärans ID används redan') end
+  self:queueResponse(request,'receipt',self:response(request,'RECEIVED','Order köad'));return false
  end
- local sender=source~=nil and tostring(source) or 'legacy'
- if cmd.sequence<=(self.sourceSequences[sender] or 0) then return reject('Stale command sequence') end
- if expired(cmd,utc) then return reject('Expired command') end
- -- Bound the replay ledger without evicting live replay fences. HOLD may
- -- still be admitted from a new sender when ordinary capacity is exhausted.
- if not self.sourceSequences[sender] then
-  if self.sourceCount>=128 and not hold(cmd) then return reject('Bridge capacity reached') end
+ if expired(cmd,utc) then return reject('Ordern är för gammal') end
+ -- Reclaim only a fence whose accepted timestamps can no longer be valid.
+ -- Every bridge keeps its own sequence and boot epoch; an older boot cannot
+ -- replace a newer one. A restarted bridge starts at sequence one.
+ for id,fence in pairs(self.senders) do
+  if utc-fence.latest>B.commandFreshness then
+   self.senders[id]=nil;self.sourceCount=self.sourceCount-1
+  end
+ end
+ local fence=self.senders[source]
+ if fence and (cmd.clientStartedUtc<fence.started or
+   (cmd.clientStartedUtc==fence.started and cmd.sequence<=fence.sequence)) then
+  return reject('Ordern tillhör en äldre bryggstart eller sekvens')
+ end
+ if not fence then
+  if self.sourceCount>=32 then return reject('För många aktiva bryggor') end
   self.sourceCount=self.sourceCount+1
  end
- self.sourceSequences[sender]=cmd.sequence;self.highWater=math.max(self.highWater,cmd.sequence)
+ self.senders[source]={started=cmd.clientStartedUtc,sequence=cmd.sequence,latest=math.max(fence and fence.latest or 0,cmd.issuedAt)}
  local order={id=cmd.id,key=key,source=source,command=cmd.command,sequence=cmd.sequence,issuedAt=cmd.issuedAt,
-  orderRevision=cmd.orderRevision,multiBridge=cmd.multiBridge==true,data=trimData(cmd)}
+  orderRevision=cmd.orderRevision,data=trimData(cmd)}
  if hold(order) then
   if self.urgent then self:complete(self.urgent,false,'Superseded by newer HOLD') end
   for _,old in ipairs(self.normal)do self:complete(old,false,'Superseded by HOLD') end
@@ -102,7 +115,7 @@ function G:nextResponse()
  return table.remove(q,1)
 end
 function G:status()
- return {sequence=self.highWater,received=self.received,rejected=self.rejected,queued=#self.normal+(self.urgent and 1 or 0),
+ return {received=self.received,rejected=self.rejected,queued=#self.normal+(self.urgent and 1 or 0),
   bridges=self.sourceCount,responseDepth=#self.out+#self.priorityOut,droppedResponses=self.droppedResponses}
 end
 return G

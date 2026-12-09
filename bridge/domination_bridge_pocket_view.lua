@@ -1,6 +1,7 @@
 -- Pocket-first renderer. All hit regions come from the rendered rows.
 -- No hardware, command or network operations are permitted here.
 local G=require('domination_bridge_graphics');local C=G.C
+local commandVersion=require('domination_bus').commandVersion
 local V={}
 local phase={STANDBY='Standby',WAIT_CLEARANCE='Inväntar klartecken',DEPART='Stiger',REALIGN='Riktar skeppet',CRUISE='Under färd',ALT_HOLD='Under färd',ALIGN='Inflygning',SEARCH_SITE='Söker ankomstplats',WAIT_CAPTAIN_DECISION='Ankomst blockerad',DESCEND='Sjunker',ARRIVED='Framme',HOLD='Håller position',SENSOR_RECOVERY='Sensoråterhämtning',FAULT='Systemfel',ESTOP='Nödstopp'}
 local function native(s)
@@ -17,12 +18,12 @@ local function duration(n)
 end
 local function noticeText(msg,busy)
  if not msg or msg=='' then return busy and 'Inväntar Core' or '' end
- if msg:find('unknown',1,true) then return 'Okänt ordersvar',C.amber end
- if msg:sub(1,10)=='REJECTED: ' then return 'Order avvisad',C.amber end
+ if msg:find('okänt',1,true) then return 'Okänt ordersvar',C.amber end
+ if msg:sub(1,9)=='Avvisad: ' then return 'Order avvisad',C.amber end
  if msg:sub(1,4)=='OK: ' then return 'Order bekräftad',C.white end
- if busy then return msg:find('received',1,true) and 'Mottaget, väntar på svar' or 'Order skickas',C.amber end
+ if busy then return msg:find('tagit emot',1,true) and 'Mottaget, väntar på svar' or 'Order skickas',C.amber end
  if msg=='Awaiting core' or msg=='Ansluten till Core' then return '' end
- if msg:find('not sent',1,true) or msg:find('Incompatible',1,true) then return 'Order ej skickad',C.amber end
+ if msg:find('skickades inte',1,true) then return 'Order ej skickad',C.amber end
  return msg,C.white
 end
 function V.action(buttons,x,y)
@@ -41,10 +42,10 @@ function V.draw(t,m)
  t.setBackgroundColor(C.navy);t.clear()
  if w<20 or h<12 then paint(1,1,w,1,'Skärm för liten',C.amber);return buttons,0 end
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
- local cap=m.session~=nil and s.commandVersion==3 and (s.multiBridge==true or s.captainId==m.computer)
- local allow=not not (cap and m.fresh and not m.busy and not s.orderBusy)
+ local compatible=m.session~=nil and s.commandVersion==commandVersion
+ local allow=not not (compatible and m.fresh and not m.busy and not s.orderBusy)
  local plan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
- local hold=cap and not m.holdBusy
+ local hold=compatible and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
  local width=w-2
  local function row(text,fg,bg,id) rows[#rows+1]={text=text,fg=fg,bg=bg,id=id} end
@@ -96,7 +97,7 @@ function V.draw(t,m)
  local phaseColor=critical and C.red or (not m.fresh or s.recovering or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.white
  -- The selected bottom tab already identifies the page. Only subviews need
  -- a distinct title. Exceptional status is visible from every page.
- local header=d and ({input='Ny färd',height='Markfrigång',plan='Granska färd',arrival='Ankomstbeslut',search_confirm='Platsökning',height_confirm='Ny höjd',depart='Klartecken',resume='Återuppta',test_confirm='Testflygning'})[d.kind]
+ local header=d and ({input='Ny färd',height='Markfrigång',plan='Granska färd',arrival='Ankomstbeslut',search_confirm='Platsökning',height_confirm='Ny höjd',depart='Klartecken',test_confirm='Testflygning'})[d.kind]
   or (page=='more' and ({system='Motorer & system',hardware='Ballonger & radar',recorder='Färdregistrering',diagnostic='Diagnostik',link='Anslutning',notice='Ordersvar'})[m.detail]) or 'WeCruise'
  paint(1,1,w,1,' '..header,C.white,C.head)
  local linkText,linkColor
@@ -104,8 +105,7 @@ function V.draw(t,m)
  elseif critical and (d or (page~='home' and page~='plan')) then linkText='Systemfel';linkColor=C.red
  elseif s.recovering and (d or (page~='home' and page~='plan')) then linkText='Sensoråterhämtning';linkColor=C.amber
  elseif s.poseValid==false then linkText='Position saknas';linkColor=C.amber
- elseif not m.session or s.commandVersion~=3 then linkText='Inkompatibel version';linkColor=C.amber
- elseif not cap then linkText='Observatör';linkColor=C.amber
+ elseif not compatible then linkText='Inkompatibel version';linkColor=C.amber
  elseif s.orderBusy then linkText='Behandlar order';linkColor=C.muted end
  if linkText then paint(1,2,w,1,' '..linkText,linkColor,C.navy) end
  if d then
@@ -121,10 +121,9 @@ function V.draw(t,m)
   elseif d.kind=='plan' then
    target(nil,d.destination);row('')
    choice(width>=23 and 'Vänta på klartecken' or 'Vänta','mode_wait',d.mode=='wait',true)
-   choice('Avgå direkt','mode_direct',d.mode=='direct',s.directDepartureAvailable==true)
-   if s.directDepartureAvailable~=true then wrap('Direktavgång saknas.',C.muted) end
+   choice('Avgå direkt','mode_direct',d.mode=='direct',true)
    confirm=d.mode=='direct' and 'Godkänn avgång' or 'Spara flygplan'
-   confirmEnabled=plan and (d.mode~='direct' or s.directDepartureAvailable==true);secondary='editplan'
+   confirmEnabled=plan;secondary='editplan'
   elseif d.kind=='arrival' then
    local a=s.arrivalAssessment or {}
    line('Begärd Y',num(a.requestedArrivalY,2));line('Minsta säkra Y',num(a.minimumSafeY,2))
@@ -142,10 +141,10 @@ function V.draw(t,m)
   elseif d.kind=='height_confirm' then
    line('Ny mittfrigång (b)',d.clearance)
    confirm='Ändra markfrigång';confirmEnabled=allow and not s.recovering and s.phase=='WAIT_CAPTAIN_DECISION'
-  elseif d.kind=='depart' or d.kind=='resume' then
+  elseif d.kind=='depart' then
    target(nil,d.destination)
-   confirm=d.kind=='resume' and 'Återuppta färd' or 'Godkänn avgång'
-   confirmEnabled=allow and not s.recovering and (d.kind=='resume' and s.resumePending and s.resumeReady or d.kind=='depart' and s.departurePending)
+   confirm='Godkänn avgång'
+   confirmEnabled=allow and not s.recovering and s.departurePending==true and d.planId==s.flightId and d.planRevision==s.planRevision
   elseif d.kind=='test_confirm' then
    wrap('Fyra fart- och bromsprov. Automatisk retur till bas.')
    confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable==true
@@ -155,7 +154,6 @@ function V.draw(t,m)
   if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen färd planerad',C.muted) end
   if s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true)
-  elseif s.resumePending then action('Återuppta färd','depart',allow and s.resumeReady and not s.recovering,true)
   elseif not s.armed and plan then action('Planera färd','plan',true,true) end
   if critical or warning then action(critical and 'Läs felorsak' or 'Läs begränsning','info') end
   row('')
@@ -167,8 +165,8 @@ function V.draw(t,m)
   row(heading,phaseColor)
   if s.armed or s.departurePending then action('Avbryt färd / håll','hold',hold) end
   if s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
-  elseif s.departurePending or s.resumePending then action(s.resumePending and 'Återuppta färd' or 'Ge klartecken','depart',allow and not s.recovering and (not s.resumePending or s.resumeReady==true),true) end
-  if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and not s.resumePending and s.phase~='WAIT_CAPTAIN_DECISION') end
+  elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
+  if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and s.phase~='WAIT_CAPTAIN_DECISION') end
   if s.destination then row('');target(nil,s.destination) end
   if s.siteSearch then
    line('Försök',val(s.siteSearch.index)..'/'..val(s.siteSearch.attempts))
@@ -210,7 +208,7 @@ function V.draw(t,m)
     row('');title('Senaste ordersvar');wrap(m.notice or '--')
    elseif m.detail=='notice' then wrap(m.notice or 'Inget ordersvar')
    elseif m.detail=='link' then
-    line('Modem',m.link);line('Core ID',m.core);if s.multiBridge~=true then line('Kapten ID',s.captainId) end;line('Dator-ID',m.computer);line('Protokoll',s.commandVersion);line('Core SHA',s.gitCommit);line('Bridge SHA',m.commit);line('Statusålder',num(m.age));line('Direktavgång',s.directDepartureAvailable);action('Kontrollera länk','ping',allow)
+    line('Modem',m.link);line('Core ID',m.core);line('Dator-ID',m.computer);line('Protokoll',s.commandVersion);line('Core SHA',s.gitCommit);line('Bridge SHA',m.commit);line('Statusålder',num(m.age));action('Kontrollera länk','ping',allow)
    end
   end
  end

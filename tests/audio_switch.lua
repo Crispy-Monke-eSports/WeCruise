@@ -1,11 +1,11 @@
 -- Actual Audio listener with mocked Rednet and speaker. No hardware writes outside speaker.
-package.path='audio/?.lua;'..package.path
+package.path='tests/?.lua;audio/?.lua;'..package.path
 local B=require('domination_bus')
 local count=0;local function check(v,msg)assert(v,msg);count=count+1 end
 local stops,starts,cancelled=0,0,0
 local speaker={stop=function()stops=stops+1 end}
 peripheral={find=function(kind)assert(kind=='speaker');return speaker end}
-fs={exists=function()return true end,isDir=function()return false end,getSize=function()return 1 end}
+fs={exists=function(path)return not path:find('missing_voice',1,true) end,isDir=function()return false end,getSize=function()return 1 end}
 B.open=function()return 'TEST'end
 os.getComputerID=function()return 3 end
 rednet={receive=function()return coroutine.yield('receive')end}
@@ -21,8 +21,21 @@ package.loaded.domination_audio_player={play=function(s,m,v,cancel)
 end}
 assert(loadfile('audio/domination_audio.lua'))('2')
 resume(1);resume(2)
-local function send(enabled,revision,events,skip,id,sender,silent,boot)
- resume(1,sender or 2,B.packet('status',{announcementsEnabled=enabled,audioRevision=revision,flightId=id,phase='CRUISE',announcements=events,audioSkipFlightId=id,audioSkipEvents=skip,audioSilent=silent,audioBoot=boot}))
+local currentSequence=0
+local function modern(session,utc,sequence,enabled,id,events,sender,silent,skip,version)
+ local source=sender or 2
+ resume(1,source,B.packet('status',{commandVersion=version or B.commandVersion,coreId=source,
+  coreSession=session,sessionStartedUtc=utc,statusUtc=utc+sequence,statusSequence=sequence,
+  orderRevision=0,announcements=events,announcementsEnabled=enabled,audioRevision=0,
+  audioSkipFlightId=id,audioSkipThrough=skip and #skip or nil,audioSilent=silent,flightId=id,phase='CRUISE'}))
+end
+local function send(enabled,revision,events,skip,id,sender,silent)
+ currentSequence=currentSequence+1
+ local source=sender or 2
+ resume(1,source,B.packet('status',{commandVersion=B.commandVersion,coreId=source,coreSession='s',
+  sessionStartedUtc=1000,statusUtc=1000+currentSequence,statusSequence=currentSequence,orderRevision=0,
+  announcementsEnabled=enabled,audioRevision=revision,flightId=id,phase='CRUISE',
+  announcements=events,audioSkipFlightId=id,audioSkipThrough=skip and #skip or nil,audioSilent=silent}))
 end
 send(true,0,{},nil,nil);resume(2)
 send(true,0,{'before_departure'},nil,'flight');check(resume(2)=='playing','starts live call')
@@ -43,21 +56,23 @@ local played=starts;send(true,4,{'before_departure','departure','before_arrival'
 send(true,4,{'before_departure','departure','before_arrival','descent','arrival'},nil,'flight',nil,false);resume(2);check(starts==played,'silent calls not replayed on recovery exit')
 send(true,4,{'before_departure'},nil,'new-flight');check(resume(2)=='playing','new captain flight still makes announcements')
 resume(2)
--- Modern role-specific snapshots consume domain events, not legacy
--- presentation fields. A duplicate/retired packet cannot mute or replay.
-local function modern(session,utc,sequence,enabled,id,kinds)
- local events={};for i,k in ipairs(kinds) do events[i]={type=k,flightId=id,id=id..':'..k,ordinal=i} end
- resume(1,2,B.packet('status',{commandVersion=3,coreSession=session,sessionStartedUtc=utc,statusSequence=sequence,commandSequence=0,
-  clientStatusVersion=1,audioView={phase='CRUISE',flightId=id,announcementsEnabled=enabled,audioBoot=session,audioRevision=0,domainEvents=events}}))
-end
-modern('modern',1000,1,true,'modern-flight',{'flight.departed'})
-check(resume(2)=='playing','semantic milestone starts mapped sound')
-local prior=stops;modern('modern',1000,1,false,'modern-flight',{})
+-- A duplicate or retired status cannot mute or replay.
+modern('modern',2000,1,true,'modern-flight',{'departure'})
+check(resume(2)=='playing','canonical event starts matching sound')
+local prior=stops;modern('modern',2000,1,false,'modern-flight',{})
 check(stops==prior,'duplicate sequence cannot mute')
-modern('new-boot',2000,1,false,'modern-flight',{})
+modern('new-boot',3000,1,false,'modern-flight',{})
 check(stops==prior+1,'newer Core session stops playback');resume(2)
-prior=stops;modern('modern',1000,99,true,'modern-flight',{'flight.arrived'})
+prior=stops;modern('modern',2000,99,true,'modern-flight',{'arrival'})
 check(stops==prior,'retired Core session ignored')
-send(true,8,{'arrival'},nil,'old-legacy')
-check(stops==prior,'legacy status cannot replace modern session')
+modern('old-version',4000,1,true,'old-legacy',{'arrival'},nil,nil,nil,B.commandVersion-1)
+check(stops==prior,'incompatible status ignored')
+modern('new-boot',3000,2,true,'next-flight',{'missing_voice','custom_voice','custom_voice'})
+check(resume(2)=='playing','missing voice skipped, arbitrary safe name played')
+check(resume(2)=='playing','same sound key at next index is a separate occurrence')
+resume(2);local played=starts
+modern('new-boot',3000,3,true,'next-flight',{'missing_voice','custom_voice','custom_voice'})
+resume(2);check(starts==played,'repeated snapshot cannot replay either occurrence')
+modern('new-boot',3000,4,true,nil,{})
+check(stops==prior+2,'clearing flight stops previously buffered sound')
 print('PASS: '..count..' audio listener/speaker switch assertions.')

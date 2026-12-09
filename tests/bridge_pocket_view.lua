@@ -1,13 +1,14 @@
 -- Pure terminal mock: verify bounds, tab hitboxes and authority gating.
 package.path='bridge/?.lua;'..package.path
 local V=require('domination_bridge_pocket_view')
+local B=require('domination_bus')
 local function screen(w,h)
  local x,y=1,1;local lines={}
  return {lines=lines,getSize=function()return w,h end,clear=function()for i=1,h do lines[i]=string.rep(' ',w) end end,setTextColor=function()end,setBackgroundColor=function()end,
   setCursorPos=function(a,b)assert(a>=1 and a<=w and b>=1 and b<=h,'cursor bounds');x,y=a,b end,
   write=function(s)assert(x+#s-1<=w,'write bounds');lines[y]=lines[y]:sub(1,x-1)..s..lines[y]:sub(x+#s);x=x+#s end}
 end
-local s={commandVersion=3,captainId=5,phase='STANDBY',directDepartureAvailable=true,announcementsEnabled=true}
+local s={commandVersion=B.commandVersion,phase='STANDBY',announcementsEnabled=true}
 local m={status=s,session='core',fresh=true,computer=5,core=2,page='home'}
 local function has(b,id)for _,r in ipairs(b)do if r.id==id then return r end end end
 local function verify(w,h,b)
@@ -29,8 +30,9 @@ for _,size in ipairs({{26,20},{25,18},{51,19}})do
  assert(copy:find('klartecken',1,true),'full wait option visible')
  m.offset=100;local endButtons=V.draw(t,m);assert(has(endButtons,'confirm'))
  m.fresh=false;assert(not has(V.draw(t,m),'confirm'))
- m.fresh=true;s.directDepartureAvailable=false;m.offset=0;assert(not has(V.draw(t,m),'mode_direct'))
- s.directDepartureAvailable=true;m.dialog=nil;m.offset=0
+ m.fresh=true;s.commandVersion=B.commandVersion-1;m.offset=0
+ assert(not has(V.draw(t,m),'confirm'),'incompatible status cannot enable direct departure')
+ s.commandVersion=B.commandVersion;m.dialog=nil;m.offset=0
 end
 m.page='home';m.computer=5;m.fresh=true;m.dialog=nil;s.armed=true;s.phase='CRUISE';s.speed=3;s.y=185;s.poseValid=true
 local display=screen(26,20);V.draw(display,m)
@@ -38,11 +40,20 @@ local copy=table.concat(display.lines,'\n');assert(not copy:find('Core #',1,true
 m.fresh=false;V.draw(display,m);copy=table.concat(display.lines,'\n');assert(not copy:find('185.0',1,true),'stale pose is not displayed as live')
 m.fresh=true;s.phase='FAULT';s.faultReason='motor failure';s.returning=true;s.testFlight={stage='SPEED'}
 V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('Systemfel',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
-m.notice='REJECTED: Long core reason';local b=V.draw(display,m);assert(has(b,'detail:notice'),'full message accessible')
-m.page='more';m.computer=6;assert(not has(V.draw(screen(26,20),m),'hold'))
+m.notice='Avvisad: Lång felorsak från Core';local b=V.draw(display,m)
+assert(has(b,'detail:notice'),'full message accessible')
+assert(table.concat(display.lines,'\n'):find('Order avvisad',1,true),'rejection is summarized in Swedish')
+m.notice='Orderns resultat är okänt. Kontrollera Core.'
+V.draw(display,m)
+assert(table.concat(display.lines,'\n'):find('Ok'..string.char(228)..'nt ordersvar',1,true),'unknown is not presented as accepted')
+m.page='more';m.computer=6;assert(has(V.draw(screen(26,20),m),'hold'),'HOLD available to every Bridge')
 m.computer=5;m.fresh=nil;s.phase='STANDBY';s.armed=false;s.faultReason=nil;s.returning=nil;s.testFlight=nil
 m.page='plan';assert(not has(V.draw(screen(26,20),m),'plan'),'lost freshness cannot enable action')
-print('PASS: Pocket renderer bounds, bottom tabs, direct approval and observer controls')
-
-m.fresh=true;m.computer=6;s.multiBridge=true;s.orderRevision=0;m.page='plan'
+m.fresh=true;m.computer=6;s.orderRevision=0;m.page='plan'
 assert(has(V.draw(screen(26,20),m),'plan'),'additional Bridge has same controls')
+s.phase='WAIT_CLEARANCE';s.departurePending=true;s.flightId='plan-a';s.planRevision=1
+m.dialog={kind='depart',planId='plan-a',planRevision=1}
+assert(has(V.draw(screen(26,20),m),'confirm'),'current plan accepts a departure review')
+s.planRevision=2
+assert(not has(V.draw(screen(26,20),m),'confirm'),'a departure review cannot confirm a superseding plan')
+print('PASS: Pocket bounds, bottom tabs, equivalent Bridges, stale plan and direct approval')

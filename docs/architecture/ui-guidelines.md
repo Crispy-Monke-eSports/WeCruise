@@ -1,6 +1,6 @@
 # UI-riktlinjer för WeCruise
 
-WeCruise är ett operativt system, inte en landningssida eller en demonstrationsdashboard. Bridge är kaptenens verktyg, Passenger informerar resenärer, Core och Audio är driftterminaler.
+WeCruise är ett operativt system, inte en landningssida eller en demonstrationsdashboard. Bridge är besättningens flygverktyg, Passenger informerar resenärer, Core och Audio är driftterminaler.
 
 ## Granska varje vy före ändring
 

@@ -57,7 +57,7 @@ local c=A.new();A.sync(c,plan);check(A.pop(c).name=='before_departure','audio bo
 -- Audio gate: no replay after mute, even when the audio computer missed muted packets.
 local a=A.new()
 local function snap(enabled,revision,events,skip,flight,pending)
- return {flightId=flight or 'mute-flight',phase=pending and 'WAIT_CLEARANCE' or 'CRUISE',departurePending=pending,announcements=events,announcementsEnabled=enabled,audioRevision=revision,audioSkipFlightId=flight or 'mute-flight',audioSkipEvents=skip}
+ return {flightId=flight or 'mute-flight',phase=pending and 'WAIT_CLEARANCE' or 'CRUISE',departurePending=pending,announcements=events,announcementsEnabled=enabled,audioRevision=revision,audioSkipFlightId=flight or 'mute-flight',audioSkipThrough=skip and #skip or nil}
 end
 A.sync(a,{announcements={},announcementsEnabled=true,audioRevision=0})
 A.sync(a,snap(true,0,{'before_departure'}));local active=A.pop(a);check(A.current(a,active),'active announcement before mute')

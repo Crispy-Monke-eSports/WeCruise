@@ -1,7 +1,7 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
 local multi=arg and arg[1]=='multi';local direct=arg and arg[1]=='direct';local fixed=arg and (arg[1]=='fixed' or direct or multi);local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
-local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
+local yielding=arg and (arg[1]=='yield' or arg[2]=='yield');local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
 local readOffset,delayedRead,sourceLost,slowPressure,badPressure=0,false,false,false,false
@@ -70,7 +70,7 @@ local tasks={};parallel={waitForAll=function(...)
   if #group>0 then sleep(0.05) end
  end
 end,waitForAny=function(...)for _,job in ipairs({...})do tasks[#tasks+1]={co=coroutine.create(job),wake=0}end end}
-assert(loadfile('core/domination_core.lua'))('0')
+assert(loadfile('core/domination_core.lua'))()
 local function resume(t,...)
  local ok,w=coroutine.resume(t.co,...);assert(ok,w);assert(w,'task unexpectedly ended');t.wake=type(w)=='number' and clock+w or nil
 end
@@ -78,15 +78,27 @@ local function run(sec)
  for i=1,math.ceil(sec*20)do clock=clock+0.05;for _,t in ipairs(tasks)do if t.wake and clock+1e-8>=t.wake then resume(t)end end end
 end
 local sequence,commandPackets=0,{}
-local function command(id,cmd,data)
- if (cmd=='depart' or cmd=='resume') and data and not data.planRevision then data.planRevision=1 end
- local original=commandPackets[id]
- if not original then sequence=sequence+1;original={sequence=sequence,issuedAt=os.epoch('utc'),coreSession=status.coreSession};commandPackets[id]=original end
- local packet=B.packet('command',{id=id,command=cmd,data=data or {},commandVersion=3,coreSession=original.coreSession,sequence=original.sequence,issuedAt=original.issuedAt},2)
+local function inject(id,cmd,data,sender,packetFields)
+ local packet=B.packet('command',{id=id,command=cmd,data=data or {},commandVersion=B.commandVersion,coreSession=packetFields.coreSession or status.coreSession,
+  sequence=packetFields.sequence,issuedAt=packetFields.issuedAt or os.epoch('utc'),clientStartedUtc=packetFields.clientStartedUtc or 1,
+  orderRevision=packetFields.orderRevision},2)
  acks[id]=nil
- for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',0,packet,B.protocol)end end
- for i=1,20 do if acks[id] then break end;run(.05) end
- assert(acks[id],'Missing ack '..id);return acks[id].ok
+ for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',sender,packet,B.protocol) end end
+end
+local function awaitAck(id)
+ for i=1,80 do if acks[id] then break end;run(.05) end
+ return assert(acks[id],'Missing ack '..id)
+end
+local function command(id,cmd,data)
+ if cmd=='depart' and data and not data.planRevision then data.planRevision=1 end
+ local original=commandPackets[id]
+ if not original then
+  -- A Bridge can only act on the next broadcast, not on Core internals.
+  if cmd~='ping' and cmd~='hold' then run(.55) end
+  sequence=sequence+1;original={sequence=sequence,issuedAt=os.epoch('utc'),coreSession=status.coreSession,orderRevision=status.orderRevision};commandPackets[id]=original
+ end
+ inject(id,cmd,data,0,original)
+ return awaitAck(id).ok
 end
 local function flight(id,data)
  if not command(id,'plan',data) then return false end
@@ -96,27 +108,67 @@ local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
 if multi then
  modem=true;run(5)
- check(status.multiBridge and type(status.orderRevision)=='number','Core advertises shared authority')
- local function request(sender,seq,action,data,revision)
-  local id=sender..'-test-'..seq;acks[id]=nil
-  local p=B.packet('command',{id=id,command=action,data=data or {},commandVersion=3,coreSession=status.coreSession,sequence=seq,issuedAt=os.epoch('utc'),multiBridge=true,orderRevision=revision},2)
-  for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',sender,p,B.protocol) end end
-  for n=1,20 do if acks[id] then break end;run(.05) end
-  local ack=assert(acks[id]);check(ack.testRecipient==sender,'reply goes to originating Bridge');return ack.ok,id
+ check(type(status.orderRevision)=='number','Core advertises current order revision')
+ local function request(sender,seq,action,data,revision,started)
+  local id='test-'..sender..'-'..(started or 1)..'-'..seq
+  inject(id,action,data,sender,{sequence=seq,orderRevision=revision,clientStartedUtc=started})
+  return id
+ end
+ local function acknowledged(id,sender)
+  local ack=awaitAck(id)
+  check(ack.testRecipient==sender,'reply goes to originating Bridge')
+  return ack.ok
  end
  local revision=status.orderRevision
- local ok,id=request(10,1,'plan',{x=0,z=50000,clearance=1},revision);check(ok,'first Bridge plans')
- check(not request(11,1,'plan',{x=1,z=50000,clearance=1},revision),'concurrent stale plan rejected')
+ local X=require('domination_blackbox');local move=fs.move
+ local blocked,release
+ fs.move=function(from,to)
+  if to==X.path and not blocked then
+   blocked=true
+   while not release do sleep(.05) end
+  end
+  return move(from,to)
+ end
+ local id=request(10,1,'plan',{x=0,z=50000,clearance=1},revision)
+ run(.7)
+ check(blocked and not acks[id] and status.orderBusy and status.orderRevision==revision,
+  'old revision remains visible while first plan writes its checkpoint')
+ local second=request(11,1,'plan',{x=1,z=50000,clearance=1},revision)
+ release=true
+ check(acknowledged(id,10),'first Bridge plans')
+ check(not acknowledged(second,11),'concurrent stale plan rejected')
  run(1);check(status.flightId==id and status.departurePending,'Core retains winning plan')
- check(request(11,2,'depart',{planId=id,planRevision=status.planRevision},status.orderRevision),'second Bridge clears first Bridge plan')
+ check(acknowledged(request(11,2,'depart',{planId=id,planRevision=status.planRevision},status.orderRevision),11),'second Bridge clears first Bridge plan')
  run(1);check(status.flightId==id and not status.departurePending,'single Core route authorized')
- check(request(10,2,'hold',{},0),'HOLD is independent of order revision')
+ blocked,release=false,false
+ local setting=request(11,3,'set_announcements',{enabled=false},status.orderRevision)
+ run(.7)
+ check(blocked and not acks[setting],'active-flight checkpoint write can yield')
+ local late=request(11,4,'depart',{planId=id,planRevision=status.planRevision},status.orderRevision)
+ local rebooted=os.epoch('utc')
+ local stop=request(10,1,'hold',{},0,rebooted)
+ local open=fs.open
+ local restartClosed
+ fs.open=function(path,mode)
+  if path==X.path..'.pending' and mode=='w' and not restartClosed then
+   local saved,route,why=X.load()
+   restartClosed=not saved and not route and type(why)=='string' and why:find('Interrupted blackbox update',1,true)~=nil
+  end
+  return open(path,mode)
+ end
+ release=true
+ check(not acknowledged(setting,11),'HOLD supersedes in-flight order even while its save yields')
+ check(acknowledged(stop,10),'Bridge restart has independent sequence; HOLD does not need order revision')
+ check(restartClosed,'restart between superseded and HOLD checkpoint writes fails closed')
+ check(not acknowledged(late,11),'HOLD flushes a queued order from the other Bridge')
+ check(not acknowledged(request(10,3,'ping',{},0),10),'retired Bridge instance cannot advance sequence')
  run(1);check(not status.destination and noDrive(),'HOLD cancels shared route')
+ local settled,route,why=X.load();check(settled and route and not route.dest and not why,'durable HOLD prevents automatic resume')
  console('PASS: '..checks..' multi-Bridge Core integration assertions.');return
 end
 if direct then
  modem=true;run(5)
- check(status.directDepartureAvailable==true,'Core advertises direct departure capability')
+ check(status.commandVersion==B.commandVersion,'Core advertises current protocol')
  local d={x=0,z=50000,clearance=1}
  check(not command('invalid-direct','plan_and_depart',{x=0,z=50000,clearance=0}),'invalid direct destination rejected')
  missingRadar='ship_radar_down_3';run(2)
@@ -126,7 +178,6 @@ if direct then
  check(snapshot.authorized and snapshot.departureMode=='direct' and snapshot.recordingPending,'durable direct mode, no premature recorder start')
  check(noDrive(),'missing radar still inhibits forward movement')
  for _,name in ipairs(status.announcements or {}) do check(name~='before_departure','no predeparture sound') end
- for _,event in ipairs(status.audioView.domainEvents or {}) do check(event.type~='flight.planned','no predeparture semantic audio event') end
  check(command('direct','plan_and_depart',d),'exact duplicate returns cached success')
  check(not command('replace-direct','plan_and_depart',{x=5,z=6,clearance=1}),'active route cannot be replaced')
  missingRadar=nil;run(5)
@@ -157,7 +208,7 @@ if fixed then
  obstacleKind='terrain';obstacle=110;run(1);check(status.avoidanceStage=='BRAKE' and status.destination.z==50000 and noDrive(),'terrain starts bounded detour with same route')
  run(4);check(status.avoidanceStage=='TURN_OUT' and targets.M1~=targets.M2,'settled ship commands yaw before detour')
  missingRadar='ship_radar_port_1';run(3);check(noDrive() and status.destination.z==50000,'missing side radar stops detour turn')
- missingRadar=nil;check(command('cancel-detour','hold'),'captain can cancel detour');run(3);check(not status.avoidanceStage and not status.destination and noDrive(),'hold cancels detour and authorization')
+ missingRadar=nil;check(command('cancel-detour','hold'),'a Bridge can cancel detour');run(3);check(not status.avoidanceStage and not status.destination and noDrive(),'hold cancels detour and authorization')
  console('PASS: '..checks..' fixed-build Core integration assertions.');return
 end
 run(1);check(not status and targets.S1<0 and targets.S4<0,'gyro starts without modem');check(gas[1]==100,'standby gas untouched');check(noDrive(),'standby stops stale propulsion')
@@ -171,12 +222,12 @@ sequence=sequence+1;commandPackets['old-session']={sequence=sequence,coreSession
 check(not command('old-session','hold'),'old session HOLD rejected')
 check(command('post-fence','ping'),'new valid request after rejects')
 attitude('z',-5);run(0.7);check(-targets.S1> -targets.S2,'correct new mapping and polarity');attitude('z',0);run(1)
-local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(command('legacy-plan','go',d),'legacy go only plans');run(0.6);check(status.phase=='WAIT_CLEARANCE' and noDrive(),'legacy go cannot bypass clearance');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(not command('wrong-revision','depart',{planId='go',planRevision=2}),'wrong revision rejected');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
+local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{planId='none'}),'no clearance without plan');check(not command('legacy-plan','go',d),'obsolete go rejected');check(command('go','plan',d),'route planned');run(3);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and status.destination.z==50000 and noDrive(),'planning alone holds position');check(#status.announcements==1 and status.announcements[1]=='before_departure','planned event');check(not command('stale-clear','depart',{planId='legacy-plan'}),'stale clearance refused');check(not command('wrong-revision','depart',{planId='go',planRevision=2}),'wrong revision rejected');check(command('go-clear','depart',{planId='go'}),'departure cleared');run(3);check(status.phase=='DEPART','departure gated by radar');check(status.announcements[2]=='departure','departure event after clearance');check(gas[1]>100,'gas rises');check(targets.M1==targets.M2,'no yaw at level')
 -- Slow climb in mock pose; radar identifies same ground.
 for i=1,12 do pose.position.y=80+i*0.5;contact.distance=pose.position.y-79-0.01;run(1)end
 check(status.phase=='DEPART' and noDrive(),'still climbing after initial clearance')
 run(110);pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-0.01;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>10000,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
-check(command('go','go',{x=100,z=200,clearance=1}),'duplicate ack');run(0.6);check(status.destination.z==50000,'duplicate command id does not reroute')
+check(command('go','plan',{x=100,z=200,clearance=1}),'duplicate ack');run(0.6);check(status.destination.z==50000,'duplicate command id does not reroute')
 -- No false fault for quantization or a snapshot crossing a changed command.
 readOffset=1;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'1 RPM ignored even on stable command')
 readOffset=-2;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD'),'2 RPM ignored');readOffset=0
@@ -225,7 +276,7 @@ connected=41;run(2);check(not flight('reject',d),'missing burner prevents new fl
 -- Pending route never becomes cleared automatically; HÅLL can cancel recovery safely.
 check(command('pending-recovery','plan',d),'pending route before recovery');run(.6);badPose=true;run(.9);check(status.phase=='SENSOR_RECOVERY' and status.departurePending,'pending plan retained');check(not command('recover-depart','depart',{planId='pending-recovery'}),'clearance refused during recovery');badPose=false;run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive(),'restored pending plan does not auto-depart')
 check(command('pending-recovery-hold','hold'),'cancel pending route');run(.6)
-check(flight('cancel-recovery',d),'armed route before recovery cancellation');run(2);badPose=true;run(.8);check(command('cancel-during-recovery','hold'),'hold cancels in recovery');badPose=false;run(4);check(status.phase=='HOLD' and not status.destination and not status.recovering and noDrive(),'no auto-resume after captain hold')
+check(flight('cancel-recovery',d),'armed route before recovery cancellation');run(2);badPose=true;run(.8);check(command('cancel-during-recovery','hold'),'hold cancels in recovery');badPose=false;run(4);check(status.phase=='HOLD' and not status.destination and not status.recovering and noDrive(),'no automatic resume after HOLD')
 check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(1.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
 -- Arrival on a separate short mission, with radar loss during descent.
 check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(8);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');contact=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
@@ -236,7 +287,7 @@ pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('long-gap',d),'new route after arrival');run(45);clock=clock+4;run(.8)
 check(status.phase=='SENSOR_RECOVERY' and not status.faultLatched and noDrive(),'four-second scheduler gap enters recovery, not hardware fault')
 run(3.8);check(not status.recovering and not status.faultLatched and status.flightId=='long-gap','four-second gap recovers within total ten-second budget')
--- Captain audio preference is independent of route, fault handling and motor control.
+-- Bridge audio preference is independent of route, fault handling and motor control.
 local savedId=status.flightId;local savedPhase=status.phase;local initialRevision=status.audioRevision
 check(status.announcementsEnabled==true,'audio on by default')
 check(not command('bad-audio','set_announcements',{enabled='false'}),'nonboolean audio command rejected')
@@ -244,15 +295,15 @@ local function outsider()
  local p=B.packet('command',{id='outsider-audio',command='set_announcements',data={enabled=false}},2)
  for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',99,p,B.protocol) end end
 end
-outsider();run(.6);check(status.announcementsEnabled and not acks['outsider-audio'],'noncaptain audio command ignored')
-check(command('mute','set_announcements',{enabled=false}),'captain can mute during active flight');run(.6)
+outsider();run(.6);check(status.announcementsEnabled and not acks['outsider-audio'].ok,'incompatible audio command rejected')
+check(command('mute','set_announcements',{enabled=false}),'a Bridge can mute during active flight');run(.6)
 check(status.announcementsEnabled==false and status.audioRevision==initialRevision+1,'mute propagated in status')
 check(status.flightId==savedId and status.phase==savedPhase,'mute does not modify flight')
 check(command('mute-again','set_announcements',{enabled=false}),'explicit repeated mute accepted');run(.6)
 check(status.audioRevision==initialRevision+1,'same setting does not increment revision')
-check(command('unmute','set_announcements',{enabled=true}),'captain can unmute');run(.6)
+check(command('unmute','set_announcements',{enabled=true}),'a Bridge can unmute');run(.6)
 check(status.announcementsEnabled and status.audioRevision==initialRevision+2,'unmute propagated')
-check(status.audioSkipFlightId==savedId and #status.audioSkipEvents==#status.announcements,'unmute snapshot covers historical ledger')
+check(status.audioSkipFlightId==savedId and status.audioSkipThrough==#status.announcements,'unmute snapshot covers historical ledger')
 check(command('mute','set_announcements',{enabled=false}),'duplicate original command returns saved ack');run(.6)
 check(status.announcementsEnabled,'old duplicate cannot mute again')
 check(command('mute-next','set_announcements',{enabled=false}),'mute again');check(command('hold-muted','hold'),'hold while muted');run(.6)
@@ -262,9 +313,9 @@ check(status.announcementsEnabled==false and status.departurePending,'mute survi
 local function reboot()
  tasks={};status=nil;acks={};epochBase=epochBase+10000000;clock=0;sequence=0;commandPackets={}
  for _,module in ipairs({'domination_engine','domination_sensors','domination_radar','domination_control','domination_blackbox','domination_mission','domination_recorder'}) do package.loaded[module]=nil end
- assert(loadfile('core/domination_core.lua'))('0');run(1)
+ assert(loadfile('core/domination_core.lua'))();run(1)
 end
-local function saved()return assert(textutils.unserialize(disk.files['/blackbox.txt']))end
+local function saved()return assert(textutils.unserialize(disk.files['/data/blackbox.txt']))end
 local writes=disk.writes;run(3);check(disk.writes==writes,'no periodic disk writes in unchanged phase')
 check(saved().phase=='WAIT_CLEARANCE' and saved().pending and not saved().authorized,'pending checkpoint not authorized')
 reboot();run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive() and not status.announcementsEnabled,'pending and mute survive reboot without departure')
@@ -275,25 +326,25 @@ pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('reboot-cruise',d),'route authorized before reboot');run(45)
 check(saved().authorized and saved().destination.z==50000,'active destination stored')
 reboot();check(status.audioSilent and noDrive(),'startup revalidation silent and stops propulsion');run(45)
-check(not status.resumePending,'full restart automatically revalidates existing authority')
+check(not status.recovering,'full restart automatically revalidates existing authority')
 check(not command('wrong-resume','resume',{planId='wrong'}),'unsolicited resume rejected')
 check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.flightId=='reboot-cruise' and status.destination.z==50000,'active flight resumes after reboot')
-check(status.audioSkipFlightId=='reboot-cruise' and #status.audioSkipEvents>=2,'prior calls suppressed on restart')
+check(status.audioSkipFlightId=='reboot-cruise' and status.audioSkipThrough>=2,'prior calls suppressed on restart')
 check(command('hold-before-arrival','hold'),'cancel active route')
 pose.position.x=0;pose.position.z=0;pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01
 check(flight('restore-arrival',{x=0,z=0,clearance=1,heading=0}),'new arrival route');run(8)
 pose.position.y=80;contact.distance=.99;run(9);check(status.phase=='ARRIVED' and saved().phase=='ARRIVED','arrival checkpoint')
 local ledger=table.concat(saved().announcements,',')
-reboot();run(18);check(not status.resumePending,'parked arrival automatically revalidates');check(status.phase=='ARRIVED' and noDrive() and table.concat(status.announcements,',')==ledger,'restart at arrival retains position and events')
+reboot();run(18);check(not status.recovering,'parked arrival automatically revalidates');check(status.phase=='ARRIVED' and noDrive() and table.concat(status.announcements,',')==ledger,'restart at arrival retains position and events')
 pose.position.z=-100;pose.position.y=80;contact.distance=.99;reboot();run(5)
-check(not status.resumePending,'displaced legacy arrival automatically revalidates');run(5)
+check(not status.recovering,'displaced legacy arrival automatically revalidates');run(5)
 check(status.phase=='DEPART' and status.returning and status.audioSilent and status.destination.z==0,'displaced arrival reacquires original position silently')
 check(saved().returning and saved().arrived,'return intent persisted')
-reboot();run(10);check(not status.resumePending and status.audioSilent and status.destination.z==0 and noDrive(),'reboot during return remains silent and revalidates automatically')
+reboot();run(10);check(not status.recovering and status.audioSilent and status.destination.z==0 and noDrive(),'reboot during return remains silent and revalidates automatically')
 pose.position.y=C.cruiseY;contact.distance=pose.position.y-79-.01;run(12)
 pose.position.z=0;run(12);pose.position.y=80;contact.distance=.99;run(12)
 check(status.phase=='ARRIVED' and not status.returning and table.concat(status.announcements,',')==ledger,'return completes without adding announcements')
-check(command('hold-final','hold'),'captain cancels restored arrival');reboot();run(5);check(status.phase=='HOLD' and not status.destination and noDrive(),'hold survives reboot without resuming')
+check(command('hold-final','hold'),'a Bridge cancels restored arrival');reboot();run(5);check(status.phase=='HOLD' and not status.destination and noDrive(),'hold survives reboot without resuming')
 -- Calibrated LZ 01 Overworld sea-level arrival and silent recovery of an older checkpoint.
 C.seaHullOffset=calibratedOffset;assert(calibratedOffset==18)
 pose.position.y=C.cruiseY;contact.distance=pose.position.y-52-.01
@@ -302,9 +353,9 @@ check(status.phase=='DESCEND' and status.arrivalY==82,'Core clamps seabed arriva
 pose.position.y=82;contact.distance=29.99;run(12)
 check(status.phase=='ARRIVED' and status.seaLimitedArrival and math.abs(status.groundClearance-30)<.01,'Core reaches sea floor despite deep radar return')
 check(saved().phase=='ARRIVED' and saved().arrivalY==82,'sea-limited arrival persisted')
-local seaLedger=table.concat(saved().announcements,',');local oldArrival=saved();oldArrival.arrivalY=53;disk.files['/blackbox.txt']=textutils.serialize(oldArrival)
+local seaLedger=table.concat(saved().announcements,',');local oldArrival=saved();oldArrival.arrivalY=53;disk.files['/data/blackbox.txt']=textutils.serialize(oldArrival)
 pose.position.y=81;contact.distance=28.99;reboot();run(8)
-check(not status.resumePending,'legacy arrival automatically revalidated');run(8)
+check(not status.recovering,'legacy arrival automatically revalidated');run(8)
 check(status.phase~='ARRIVED' and status.returning and status.audioSilent and noDrive(),'below-floor legacy arrival recovers silently without horizontal drive')
 pose.position.y=82;contact.distance=29.99;run(12)
 check(status.phase=='ARRIVED' and not status.returning and saved().arrivalY==82 and table.concat(status.announcements,',')==seaLedger,'recovered at floor without new calls')

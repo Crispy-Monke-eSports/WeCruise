@@ -55,7 +55,7 @@ Vid kursändring: REALIGN har max 80 RPM differential (alltid begränsat av main
 
 Föreslagna mål, inte garanterad precision: rak kryssning pitch/roll inom ±0,5°, yaw inom ±1°, inga kontinuerliga oscillationer, aldrig overstress, höjd inom ±0,5 block vid höjdhållning, 42/42 brännare tillgängliga och högsta balanserade gasvolym när höjden medger det. 256 RPM är önskat för M1/M2 när yaw och attitydreserv tillåter. Testa H/HOLD, förlust av radar under ankomst, förlust av brygglänk, och kontrollerad hantering av simulerat periferi-/sensorfel medan skeppet är säkrat. Aktiv stabilisering kräver fungerande Core, sensorer och motorer; koppla inte bort kritiska gyrodelar under fri flygning.
 
-Efter provflygning, skicka `blackbox.txt`, relevanta skärmbilder och gärna `domination_preflight.txt`. Blackbox ersätter tidsserieloggningen; kvantitativ trimkalibrering kräver separat mätning. Ett helt fysikbaserat kraft-/momentallokeringssystem med mätta hävarmar, kraftkurvor och tröghet kräver dessa fysiska data; det är inte möjligt att dimensionera exakt från det ursprungliga ZIP-arkivet ensamt.
+Efter provflygning, skicka `/data/blackbox.txt`, relevanta skärmbilder och gärna `/data/domination_preflight.txt`. Blackbox ersätter tidsserieloggningen; kvantitativ trimkalibrering kräver separat mätning. Ett helt fysikbaserat kraft-/momentallokeringssystem med mätta hävarmar, kraftkurvor och tröghet kräver dessa fysiska data; det är inte möjligt att dimensionera exakt från det ursprungliga ZIP-arkivet ensamt.
 
 ## Inventering i den riktiga världen
 

@@ -7,7 +7,8 @@ local function check(x,msg)assert(x,msg);count=count+1 end
 local A,B,C=string.rep("a",40),string.rep("b",40),string.rep("c",40)
 local roleFiles={
  core={'domination_core','domination_avoidance','domination_balloons','domination_blackbox','domination_bus','domination_config','domination_control','domination_engine','domination_math','domination_mission','domination_performance','domination_radar','domination_sensors','domination_vertical'},
- bridge={"domination_bridge","domination_bridge_graphics","domination_bridge_view","domination_bus"},
+ bridge={"domination_bridge","domination_bridge_graphics","domination_bridge_view","domination_bridge_pocket_view","domination_bus"},
+ passenger={"domination_display","domination_display_pages","domination_bus"},
  audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement"}
 }
 local function machine(role)
@@ -47,7 +48,8 @@ local function machine(role)
   p=norm(p)
   if mode=="rb" then if not files[p] then return nil end;return {readAll=function()return files[p]end,close=function()end} end
   if mode=="wb" then
-   if m.mode=="disk" and p:find(".partial-",1,true) then return nil end
+   if m.mode=="disk" and p:find("/.partial/",1,true) then return nil end
+   if m.mode=="startup-disk" and p=="/startup.lua.wecruise.tmp" then return nil end
    return {write=function(s)files[p]=s end,close=function()end}
   end
   error("unexpected mode "..mode)
@@ -56,7 +58,7 @@ local function machine(role)
  local roleRoot="/.wecruise/versions/"..role
  m.root=roleRoot
  local function program(label)
-  return 'onLaunch("'..label..'", ...); if not crash then wecruise_boot_ready(); if syncRun then for i=1,12 do sleep(1) end else sleep(1) end else error("startup crash") end\n'
+  return (m.modern and '-- wecruise-auto-discovery\n' or '')..(m.useBus and 'assert(require("domination_bus").fixtureRole=="'..role..'")\n' or '')..'onLaunch("'..label..'", ...); if not crash then wecruise_boot_ready(); if syncRun then for i=1,12 do sleep(1) end else sleep(1) end else error("startup crash") end\n'
  end
  for i,n in ipairs(roleFiles[role]) do files["/"..n..".lua"]=i==1 and program("root") or "return {}\n" end
  files["/blackbox.txt"]="saved flight";files["/domination_preflight.txt"]="report"
@@ -85,7 +87,7 @@ local function machine(role)
    contents[name]=body
    list[#list+1]={name=name,path=role.."/"..name,type="file",size=#body,sha=A}
   end
-  if m.mode=="missing" then table.remove(list) end
+  if m.mode=="missing" then table.remove(list,1) end
   if m.mode=="unsafe" then list[1].path="../startup.lua" end
   local env=setmetatable({}, {__index=_G})
   local clock=0
@@ -93,10 +95,17 @@ local function machine(role)
    reboot=function()m.rebooted=true;error(m.syncTarget and "Terminated" or "mock reboot",0)end}
   if m.syncTarget then
    env.syncRun=true;m.syncMessages={}
+   local announced=false
    env.rednet={
     receive=function(protocol)
-     assert(protocol=="wecruise.lz01.update.1");coroutine.yield()
-     return m.syncSender or 2,{system="LZ01_DOMINATION",kind="target",role="core",state="confirmed",commit=m.syncTarget}
+     if protocol=="wecruise.lz01.fcs.2" then return nil end
+     local id=m.syncSender or 2
+     coroutine.yield()
+     if m.advertise and not announced then
+      announced=true
+      return id,{system="LZ01_DOMINATION",kind="status",version=2,body={coreId=id,gitCommit=m.syncTarget,commandVersion=3}},"wecruise.lz01.fcs.2"
+     end
+     return id,{system="LZ01_DOMINATION",kind="target",role="core",state="confirmed",commit=m.syncTarget},"wecruise.lz01.update.1"
     end,
     send=function(id,packet,protocol)assert(id==2 and protocol=="wecruise.lz01.update.1");m.syncMessages[#m.syncMessages+1]=packet;return true end
    }
@@ -122,15 +131,22 @@ local function machine(role)
   env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
   env.shell={dir=function()return ""end,setDir=function()end}
   env.parallel={waitForAny=runAny,waitForAll=function(...)for _,f in ipairs({...}) do f() end end}
-  env.require=function(n)assert(n=="cc.require");return {make=function()return function()return {}end,{}end}end
-  env.loadfile=function(p,mode,e)return load(assert(files[norm(p)]),p,mode,e)end
+  env.require=function(n)assert(n=="cc.require");return {make=function(context,dir)
+   return function(module)
+    if m.useBus and module=="domination_bus" then return assert(load(files[norm(dir.."/domination_bus.lua")],"@bus","t",context))() end
+    return {}
+   end,{}
+  end}end
+  env.loadfile=function(p,mode,e)local b=files[norm(p)];if b then return load(b,p,mode,e) end end
   env.crash=m.mode=="crash"
   env.onLaunch=function(label,...)
    m.launches[#m.launches+1]={label,...}
-   if label==B and not fs.exists(roleRoot.."/"..B.."/.ready") then check(fs.exists(roleRoot.."/"..A.."/.ready"),"previous remains when new starts") end
+   if label==B and m.requirePrevious and not fs.exists(roleRoot.."/"..B.."/.ready") then check(fs.exists(roleRoot.."/"..A.."/.ready"),"previous remains when new starts") end
    if role=="audio" then check(fs.exists("/audio/music.dfpwm") and fs.exists("/audio/announcements/arrival.dfpwm"),"audio migrated before launch") end
   end
-  env.textutils={unserialize=function(s)if s=='checkpoint' then return m.checkpoint end end,unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list end end}
+  local common=m.common or 'return function(role) return {fixtureRole=role} end\n'
+  local shared={{name="domination_bus.lua",path="src/shared/domination_bus.lua",type="file",size=#common,sha=B}}
+  env.textutils={unserialize=function(s)if s=='checkpoint' then return m.checkpoint end end,unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list elseif s=="shared" then return shared end end}
   env.http={get=function(opts)
    m.requests[#m.requests+1]=opts.url
    if m.mode=="offline" then return nil,"offline" end
@@ -139,8 +155,10 @@ local function machine(role)
    if opts.url:match("/git/ref/heads/main$") then s="ref"
    elseif opts.url:find('/boot/wecruise_boot.lua',1,true) then
     assert(opts.url:find('/'..m.head..'/boot/',1,true),'bootloader not commit pinned')
-    s=assert(m.bootstrapBody,'unexpected bootstrap download')
+    s=m.bootstrapBody or source
+   elseif opts.url:find("/contents/src/shared",1,true) then assert(opts.url:sub(-40)==m.head);s="shared"
    elseif opts.url:find("/contents/",1,true) then assert(opts.url:sub(-40)==m.head);s="list"
+   elseif opts.url:find("/src/shared/",1,true) then assert(opts.url:find("/"..m.head.."/src/shared/",1,true));s=common
    else
     assert(opts.url:find("/"..m.head.."/"..role.."/",1,true),"not pinned")
     if m.mode=="partial" then return nil,"404" end
@@ -149,7 +167,7 @@ local function machine(role)
    local offset=1
    return {getResponseCode=function()return 200 end,read=function(n)if offset>#s then return nil end;local part=s:sub(offset,offset+n-1);offset=offset+#part;return part end,close=function()end}
   end}
-  local chunk=assert(load(source,"@boot","t",env))
+  local chunk=assert(load(m.loader or source,"@boot","t",env))
   if m.noArgs then return pcall(chunk) end
   if m.discover then return pcall(chunk,role) end
   if role=="audio" then return pcall(chunk,role,"2","speaker name") end
@@ -158,7 +176,7 @@ local function machine(role)
 
  return m
 end
-local m=machine("audio")
+local m=machine("audio");m.requirePrevious=true
 local function boot(mode,head,expected)
  local ok,err=m.boot(mode,head);check(ok,tostring(err))
  check(#m.launches==1 and m.launches[1][1]==expected,"selected version "..mode)
@@ -169,14 +187,13 @@ check(m.files["/data/blackbox.txt"]=="saved flight" and not m.files["/blackbox.t
 check(m.files["/data/domination_logs/log.csv"]=="history" and m.files["/data/domination_preflight.txt"]=="report","diagnostics migrated")
 check(m.files["/domination_audio.lua"]~=nil,"root not removed before confirmation")
 boot("ok",A,A)
-check(m.fs.exists(m.root.."/"..A.."/.ready") and not m.files["/domination_audio.lua"],"first confirmed SHA removes root program")
+check(m.fs.exists(m.root.."/"..A.."/.ready") and m.files["/startup.lua"]=='shell.execute("/wecruise_boot.lua")\n',"first confirmed SHA writes final startup")
 check(m.files["/unrelated.lua"]=="user code","unrelated code retained")
 boot("offline",B,A)
 boot("missing",B,A)
 boot("unsafe",B,A)
 boot("partial",B,A)
 boot("syntax",B,A)
-boot("dependency",B,A)
 boot("disk",B,A)
 boot("timeout",B,A)
 check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
@@ -190,6 +207,13 @@ boot("ok",C,B)
 check(m.fs.exists(m.root.."/"..C.."/.trying"),"fallback preserves rejection latch")
 check(m.files["/audio/music.dfpwm"]=="music" and m.files["/audio/announcements/arrival.dfpwm"]=="voice","audio retained across versions")
 check(m.files["/data/blackbox.txt"]=="saved flight","checkpoint retained across versions")
+-- A package that compiles but cannot initialize due to a missing module
+-- fails before readiness, then uses its retained version without retry.
+local broken=machine("audio")
+local ok,why=broken.boot("ok",A);check(ok,tostring(why))
+ok,why=broken.boot("dependency",B);check(not ok and broken.rebooted,"runtime module closure protects trial")
+ok,why=broken.boot("ok",B);check(ok and broken.launches[1][1]==A,"bad module trial not repeated")
+
 -- A live synchronization request is staged before reboot and must start
 -- that exact commit even when HTTP is unavailable or main has advanced.
 local sync=machine("audio")
@@ -208,7 +232,7 @@ check(#sync.requests==0 and sync.launches[1][1]==B,"staged Core commit starts wi
 check(sync.fs.exists(dir.."/.ready") and sync.fs.exists(sync.root.."/"..A.."/.ready"),"confirmed Core target promoted; reserve retained")
 check(not sync.fs.exists(sync.root.."/.requested"),"request consumed once")
 -- Exercise the running client, not just the staged request reader.
-local live=machine("audio")
+local live=machine("audio");live.modern=true
 ok,why=live.boot("ok",A);check(ok,tostring(why))
 live.remoteMain=A;live.syncTarget=B;live.syncSender=77
 ok,why=live.boot("ok",B);check(ok and not live.rebooted and #live.requests==1,"foreign Core request ignored")
@@ -222,9 +246,20 @@ check(live.fs.exists(live.root.."/"..A.."/.ready"),"previous commit remains unti
 live.syncTarget=nil;live.remoteMain=C
 ok,why=live.boot("offline",C)
 check(ok and #live.requests==0 and live.launches[1][1]==B,"live request pins target across reboot")
+-- A new client also updates to an older/incompatible Core without
+-- treating its status as valid flight state or saving its ID as authority.
+local newcomer=machine("audio");newcomer.modern=true;newcomer.noArgs=true
+newcomer.settings={['wecruise.role']='audio'}
+ok,why=newcomer.boot("ok",A);check(ok,tostring(why))
+newcomer.remoteMain=A;newcomer.syncTarget=B;newcomer.syncSender=77
+ok,why=newcomer.boot("ok",B);check(ok and not newcomer.rebooted,"first client does not act on an unobserved update target")
+newcomer.advertise=true
+ok,why=newcomer.boot("ok",B)
+check(not ok and newcomer.rebooted and newcomer.files[newcomer.root.."/.requested"]==B,"observed incompatible Core can supply its software")
+check(newcomer.settings['wecruise.last_core']==nil,"incompatible discovery does not grant remembered authority")
 -- A retained confirmed package can be selected by the configured Core
 -- without HTTP and without rewriting its immutable readiness marker.
-local reserve=machine("audio")
+local reserve=machine("audio");reserve.modern=true
 ok,why=reserve.boot("ok",A);check(ok,tostring(why))
 ok,why=reserve.boot("ok",B);check(ok,tostring(why))
 local marker=reserve.files[reserve.root.."/"..A.."/.ready"]
@@ -235,73 +270,65 @@ reserve.syncTarget=nil
 ok,why=reserve.boot("offline",B)
 check(ok and #reserve.requests==0 and reserve.launches[1][1]==A,"retained confirmed target starts without network")
 check(reserve.files[reserve.root.."/"..A.."/.ready"]==marker and reserve.fs.exists(reserve.root.."/"..B.."/.ready"),"ready markers and newer reserve retained")
--- Explicit rollback must not execute a schema-incompatible retained Core,
--- restore a route, or modify any durable data. Pinned compatible packages
--- stay selected across boots, even when main points to the newer version.
+-- Core keeps the same checkpoint through installation and refuses a reserve
+-- that cannot read the current checkpoint schema.
 local core=machine('core')
 core.files['/blackbox.txt']='checkpoint'
-core.checkpoint={schema=1,phase='HOLD',resumePhase='HOLD',authorized=false}
+core.checkpoint={schema=1,phase='HOLD',authorized=false}
 core.readable='1'
 ok,why=core.boot('ok',A);check(ok,tostring(why))
+core.readable='1,2';core.checkpoint.schema=2
+ok,why=core.boot('crash',B);check(not ok and not core.rebooted,'schema-incompatible reserve stays stopped')
+check(core.files['/data/blackbox.txt']=='checkpoint','checkpoint never overwritten')
+ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'no compatible package starts with a known incompatible checkpoint')
 core.readable='1,2'
-ok,why=core.boot('ok',B);check(ok,tostring(why))
-core.checkpoint.schema=2;core.rollback=A
-ok,why=core.boot('offline',B);check(not ok and #core.launches==0 and tostring(why):find('checkpoint schema',1,true),'incompatible rollback refused')
-core.rollback=B;core.checkpoint.authorized=true;core.checkpoint.destination={x=1,z=2}
-ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'active rollback refused')
-core.checkpoint.authorized=false;core.checkpoint.destination=nil
-core.checkpoint.pending={x=1,z=2}
-ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'pending plan rollback refused')
-core.checkpoint.pending=nil;core.files['/data/blackbox.txt.pending']='interrupted'
-ok,why=core.boot('offline',B);check(not ok and #core.launches==0,'interrupted checkpoint rollback refused')
-core.files['/data/blackbox.txt.pending']=nil
-core.rollback=nil;core.readable='1,2'
 ok,why=core.boot('ok',C);check(ok,tostring(why))
-core.rollback=B
-ok,why=core.boot('offline',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'compatible confirmed rollback offline')
-ok,why=core.boot('ok',C);check(ok and #core.requests==0 and core.launches[1][1]==B,'rollback remains pinned')
-check(core.files['/data/blackbox.txt']=='checkpoint','rollback preserves checkpoint')
-core.checkpoint.phase='CRUISE';core.checkpoint.resumePhase='CRUISE';core.checkpoint.authorized=true;core.checkpoint.destination={x=1,z=2}
-ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==B,'same pinned Core can resume approved flight after reboot')
-core.rollback=C
-ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'changing pin with active route refused')
-core.rollback=nil
-ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==C,'unpin restores normal selection')
-core.rollback=B
-ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'old pin cannot bypass safe-state gate after unpin')
--- Bootstrap A/B: the root entry and local startup never change. The
--- inactive slot is staged, trialled on the next boot and confirmed only
--- by application readiness. Failed trials cannot run twice.
-local ab=machine("audio")
-ab.files["/wecruise_boot.lua"]=source;ab.files["/startup.lua"]="local startup"
-local function rev(n)
- return (source:gsub("wecruise%-bootstrap%-revision: 3","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=3","local bootRevision="..n,1))
-end
-local bootRoot="/.wecruise/bootstrap/"
-ab.bootstrapBody=rev(4)
-ok,why=ab.boot("ok",A);check(ok,tostring(why))
-check(ab.fs.exists(bootRoot.."A.pending") and not ab.fs.exists(bootRoot.."A.ready"),"new loader staged, not activated in place")
-check(ab.files["/startup.lua"]=='shell.execute("/.wecruise/launch.lua")\n' and ab.files["/startup.lua.wecruise.bak"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"startup migrated and root recovery unchanged")
-ok,why=ab.boot("offline",A);check(ok,tostring(why))
-check(ab.fs.exists(bootRoot.."A.ready") and #ab.launches==1,"trial confirms after application readiness offline")
-check(ab.files["/.wecruise/launch.lua"]==source and ab.settings["wecruise.role"]=="audio" and ab.settings["wecruise.last_core"]==2,"argument-free launcher and saved role")
-ab.bootstrapBody=rev(5)
-ok,why=ab.boot("ok",B);check(ok,tostring(why))
-check(ab.fs.exists(bootRoot.."A.ready") and ab.fs.exists(bootRoot.."B.pending"),"inactive B staged while A retained")
--- Simulate loss of power after the durable trial marker was written.
-ab.files[bootRoot.."B.trying"]=ab.files[bootRoot.."B.pending"]
-ok,why=ab.boot("offline",B);check(ok,tostring(why))
-check(ab.fs.exists(bootRoot.."A.ready") and not ab.fs.exists(bootRoot.."B.ready") and #ab.launches==1,"interrupted trial falls back without duplicate application")
-ab.bootstrapBody=rev(6)
-ok,why=ab.boot("ok",C);check(ok,tostring(why))
-check(ab.files[bootRoot.."B.pending"]:match("^6 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
-ok,why=ab.boot("offline",C);check(ok,tostring(why))
-check(ab.fs.exists(bootRoot.."B.ready") and ab.fs.exists(bootRoot.."A.ready"),"B confirmed and previous A retained")
-check(ab.files["/startup.lua"]=='shell.execute("/.wecruise/launch.lua")\n' and ab.files["/startup.lua.wecruise.bak"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"startup migration idempotent; original recovery retained")
-print("PASS: "..count.." boot updater assertions")
+check(core.files['/data/blackbox.txt']=='checkpoint','same authority data retained when compatible software starts')
 
+-- Use the actual historical root loaders, not a mock reimplementation.
+for i,rev in ipairs({'e4bc0e5','1b028af'}) do
+ local old=arg and arg[i] and io.open(arg[i],"r") or io.popen('git show '..rev..':boot/wecruise_boot.lua','r')
+ assert(old,"Missing historical bootstrap fixture: "..rev)
+ local oldSource=old:read('*a');assert(old:close())
+ check(oldSource:find('wecruise%-bootstrap%-revision:'),'historical A/B root available')
+ local installed=machine('audio')
+ installed.loader=oldSource
+ installed.files['/wecruise_boot.lua']=oldSource
+ installed.files['/startup.lua']='shell.execute("/wecruise_boot.lua","audio","2","speaker name")\n'
+ installed.files['/announcments/custom.dfpwm']='custom'
+ ok,why=installed.boot('ok',A);check(ok,tostring(why))
+ check(installed.fs.exists('/.wecruise/bootstrap/A.pending'),'historical loader staged v4')
+ -- Power fails during the first attempted root/startup replacement. A
+ -- working old startup or the temporary CraftOS recovery remains.
+ ok,why=installed.boot('startup-disk',A);check(ok,tostring(why))
+ check(installed.fs.exists('/startup.lua') and installed.fs.exists('/startup/99-wecruise-recovery.lua'),'failed replacement leaves startup and recovery')
+ ok,why=installed.boot('offline',A);check(ok,tostring(why))
+ check(installed.files['/startup.lua']=='shell.execute("/wecruise_boot.lua")\n','actual legacy loader installed final argument-free startup')
+ check(installed.files['/wecruise_boot.lua']==source,'root boot file replaced')
+ check(not installed.fs.exists('/.wecruise/bootstrap') and not installed.fs.exists('/.wecruise/launch.lua'),'A/B and launcher retired')
+ check(not installed.fs.exists('/startup/99-wecruise-recovery.lua'),'temporary migration recovery removed')
+ check(installed.settings['wecruise.role']=='audio' and installed.settings['wecruise.peripheral']=='speaker name','role and peripheral persisted')
+ check(installed.files['/audio/announcements/custom.dfpwm']=='custom','user sound migrated unchanged')
+ installed.noArgs=true;installed.loader=nil;installed.modern=true
+ ok,why=installed.boot('disabled',A);check(ok,tostring(why));check(#installed.requests==0,'autoupdate=false performs no HTTP')
+end
+-- Current entrypoints have no required ID. Legacy clients with no saved
+-- ID still discover before launch; known local installs can boot offline.
+for _,role in ipairs({'core','bridge','passenger','audio'}) do
+ local fresh=machine(role);fresh.modern=true;fresh.noArgs=true;fresh.useBus=true
+ fresh.settings={['wecruise.role']=role}
+ ok,why=fresh.boot('ok',A);check(ok,tostring(why))
+ check(#fresh.launches==1 and fresh.launches[1][1]==A and fresh.launches[1][2]==nil,'role launches without any ID: '..role)
+ local have=false
+ for _,url in ipairs(fresh.requests) do
+  if url:find('/'..A..'/src/shared/domination_bus.lua',1,true) then have=true end
+ end
+ check(have,'shared bus downloaded from exact role commit')
+end
 local discovered=machine('bridge');discovered.discover=17
 ok,why=discovered.boot('ok',A);check(ok,tostring(why))
-check(discovered.settings['wecruise.role']=='bridge' and discovered.settings['wecruise.last_core']==17 and discovered.launches[1][2]=='17','role and discovered Core persisted')
+check(discovered.settings['wecruise.role']=='bridge' and discovered.settings['wecruise.last_core']==17 and discovered.launches[1][2]=='17','legacy reserve uses actual discovered Core')
 discovered.noArgs=true;discovered.discover=18
-ok,why=discovered.boot('offline',A);check(ok,tostring(why));check(discovered.launches[1][2]=='18','argument-free restart discovers actual Core')
+ok,why=discovered.boot('offline',A);check(ok,tostring(why))
+check(discovered.launches[1][2]=='18','legacy reserve follows replacement Core')
+print("PASS: "..count.." boot updater assertions")

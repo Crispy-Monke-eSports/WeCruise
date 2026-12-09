@@ -1,5 +1,7 @@
 # Teknisk flygreferens: LZ 01 Domination
 
+> Historisk referens för v1.4.0, inte en installations- eller driftsinstruktion för aktuellt WeCruise. Se [README](README.md) för dagens drift.
+
 Gäller WeCruise FCS v1.4.0 för Minecraft. För installation och första flygning, se [README](README.md). För stegvisa kontroller i spelet, se [kalibreringsguiden](CALIBRATION.md).
 
 ## Ballongreglering

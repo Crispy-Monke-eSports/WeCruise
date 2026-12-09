@@ -1,5 +1,7 @@
 # WeCruise 2.0 migration status
 
+> Historiska migrationsanteckningar och uppmätningar. Aktuellt beteende beskrivs i [README](../../README.md) och [driftsguiden](../../boot/README.md).
+
 Baseline: [062fb1d](https://github.com/Crispy-Monke-eSports/WeCruise/tree/062fb1d74afa57ee9b5ea021a0dcf430e25e12bc), v1.6.1. Development on main; no physical tests have been performed here.
 
 ## Stage 0 inventory

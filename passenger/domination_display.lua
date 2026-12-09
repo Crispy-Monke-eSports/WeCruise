@@ -1,11 +1,13 @@
 -- WeCruise Passenger Information System 0.3.6. Read-only Rednet telemetry.
+-- wecruise-auto-discovery
 -- Destination-first passenger display with phase-dependent journey slides.
 local B=require('domination_bus')
 local Pages=require('domination_display_pages')
-local args={...}; local core=tonumber(args[1])
-assert(core and core>=0 and core==math.floor(core),'Användning: domination_display CORE_ID [monitor_namn]')
-B.open()
-local mon=args[2] and peripheral.wrap(args[2]) or peripheral.find('monitor')
+local args={...}
+local monitor=wecruise_peripheral or args[2]
+local discovery=B.discovery(os.clock,os.epoch and function()return os.epoch('utc')end,wecruise_core_id or tonumber(args[1]))
+pcall(B.open)
+local mon=monitor and peripheral.wrap(monitor) or peripheral.find('monitor')
 local monitorName=mon and peripheral.getName(mon)
 assert(mon and mon.isColor(),'En avancerad monitor krävs')
 local palette={0xf9f7f2,0xe9a856,0x0096a9,0x00bcd4,0xd9d6d3,0x76d5b0,0x125461,0x24374b,0xa8bacb,0x00899a,0xc9c2bd,0x172637,0x596c78,0x143a45,0xe16e70,0x101c2c}
@@ -105,7 +107,7 @@ local compact={
 local narrow={[' ']='0000000',['.']='0000002',[',']='0000224',[':']='0020200'}
 local accented={a={'04','0A','04','00'},b={'00','0A','00','00'},c={'00','0A','00','00'}}
 local base={a='A',b='A',c='O'}
-local W,H,screen,seen,status;local statusTracker=B.statusTracker()
+local W,H,screen,seen,status
 local function clamp(n,a,b)return math.max(a,math.min(b,n))end
 local function finite(n)return type(n)=='number' and n==n and math.abs(n)<math.huge end
 local function rect(x,y,w,h,bg)
@@ -629,11 +631,14 @@ local function draw()
 end
 mon.setTextScale(0.5)
 local function receive()
+ local warned
  while true do
-  local id,p=rednet.receive(B.protocol)
-  if id==core and B.valid(p,'status') then
-   local view=B.clientView(p.body,'passenger')
-   if view and statusTracker:accept(p.body) then status=view;seen=os.clock() end
+  local id,p=rednet.receive(B.protocol,1)
+  if not id then pcall(B.open)
+  elseif B.valid(p,'status') then
+   local accepted,reason=discovery:accept(id,p.body)
+   if accepted then status=p.body;seen=os.clock();warned=nil
+   elseif reason and reason~=warned then print(reason);warned=reason end
   end
  end
 end

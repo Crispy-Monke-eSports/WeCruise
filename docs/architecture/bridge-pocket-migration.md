@@ -1,5 +1,7 @@
 # WeCruise – Bridge Pocket Migration
 
+> Historisk migrationsrapport. Kaptenbyte, fasta ID:n och installationssteg nedan gäller inte aktuell drift. Se [README](../../README.md) och [installationsguiden](../../boot/README.md).
+
 Status: implementation tillagd i Pocket Bridge-PR; fysisk installation, main-diagnostik och Minecraft-verifiering återstår. Implementationsbas: f822f05a3650651137cd1e3168495d017df57c58. Planen nedan är historisk designreferens; avvikelser och faktisk kod anges sist.
 Mål: ersätt stationär Advanced Computer som kaptensterminal med Advanced Pocket Computer. Pocket-first mobilappskänsla, permanent bottennavigation. Core #2, Passenger, Audio och A/B-distribution kvarstår. Planen omfattar även explicit direkt godkänd avgång, enligt operatörens senaste instruktion.
 

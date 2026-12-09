@@ -1,7 +1,7 @@
 -- Direct flight authority must be persisted before the private draft is published.
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local F=require('domination_flight_manager');local X=require('domination_blackbox')
-local E=require('domination_flight_events');local T=require('domination_telemetry')
+local E=require('domination_flight_events')
 local Audio=assert(loadfile('audio/domination_audio_events.lua'))()
 local C=require('domination_config');C.fixedRadarLayout=false
 local disk=dofile('tests/mock_blackbox_fs.lua')
@@ -25,10 +25,10 @@ assert(not f:prepareDirect(target,pose,'replacement'))
 local g=F.new();local pending=assert(g:prepareDirect(target,pose,'superseded'));local gen=g.generation
 g:requestHold();assert(not g:commitDirect(pending,gen) and not g:contract().movementAuthorized)
 local a=Audio.new();Audio.sync(a,{phase='STANDBY'})
-E.emit(draft,'flight.departed')
-local st=T.attach({phase='DEPART',flightId='direct',announcements=E.audioLedger(draft),announcementsEnabled=true})
-Audio.sync(a,st.audioView);local job=Audio.pop(a);assert(job and job.name=='departure' and not Audio.pop(a))
-Audio.sync(a,st.audioView);assert(not Audio.pop(a))
+E.emit(draft,'departure')
+local st={phase='DEPART',flightId='direct',announcements=E.audioLedger(draft),announcementsEnabled=true}
+Audio.sync(a,st);local job=Audio.pop(a);assert(job and job.name=='departure' and not Audio.pop(a))
+Audio.sync(a,st);assert(not Audio.pop(a))
 local w=F.new();assert(w:plan(target,pose,'wait'));assert(not w:contract().movementAuthorized and E.audioLedger(w:view())[1]=='before_departure')
 assert(w:clearance({planId='wait',planRevision=1},pose));assert(w:contract().movementAuthorized)
 local bad=X.snapshot(w:view(),true,false,nil,1);bad.departureMode='invalid';assert(not X.save(bad))
