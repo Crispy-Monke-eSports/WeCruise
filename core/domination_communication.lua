@@ -9,7 +9,7 @@ local function expired(cmd,utc)
 end
 local function trimData(cmd)
  local d=cmd.data or {}
- if cmd.command=='plan' or cmd.command=='go' then
+ if cmd.command=='plan' or cmd.command=='go' or cmd.command=='plan_and_depart' then
   return {x=type(d.x)=='number' and d.x or nil,z=type(d.z)=='number' and d.z or nil,
    clearance=type(d.clearance)=='number' and d.clearance or nil,
    label=type(d.label)=='string' and d.label:sub(1,48) or nil,

@@ -13,7 +13,7 @@ local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
 local Z=require('domination_balloons')
 local function startRecording(m,resume,parked,allowReplace)
- local plan=State.copy(m.dest);if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
+ local plan=State.copy(m.dest);plan.departureMode=m.departureMode or 'wait';if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
  Rec.begin(m.flightId,plan,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume,parked,allowReplace)
 end
 local brakeState={}
@@ -47,7 +47,7 @@ local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
- st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
+ st.directDepartureAvailable=true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
@@ -70,9 +70,14 @@ local rawCount,netCount,rejected=0,0,0
 -- Checkpoint remains independent from the asynchronous Flight Recorder.
 local checkpointKey=saved and X.key(saved) or nil
 local checkpointError=loadError
-local function checkpoint()
+local directPending=false
+local function checkpoint(draft)
+ -- Never overwrite a staged approval with an unrelated checkpoint.
+ if directPending and not draft then return true end
  if checkpointError then return false,checkpointError end
- local d=X.snapshot(flight:view(),announcementsEnabled,recovery~=nil or flight.bootResume,flight.faultReason,os.clock())
+ local d
+ if draft then d=X.snapshot(draft,announcementsEnabled,false,nil,os.clock())
+ else d=X.snapshot(flight:view(),announcementsEnabled,recovery~=nil or flight.bootResume,flight.faultReason,os.clock()) end
  if sample then d.lastPose={x=sample.x,y=sample.y,z=sample.z,heading=sample.heading} end
  if recovery then d.recoveryReason=recovery.reason end
  local k=X.key(d)
@@ -159,7 +164,7 @@ end
 local function safetyContext(s,g)
  local contract=flight:contract()
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
-  bootResume=flight.bootResume,holdPending=flight.holdPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
+  bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
 end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
@@ -247,11 +252,12 @@ local function navigate()
  while true do
   local cycleStarted=os.clock()
   local s=sample;local gen=flight.generation
-  if not recovery and poseFresh(s) then
+  if not directPending and not recovery and poseFresh(s) then
    local started=os.clock();local ok,result=pcall(R.sample,s);local finished=os.clock()
    local scan=ok and result or {kind='RADAR ERROR',ready=false}
    local accepted,discardReason
-   if recovery then accepted=false;discardReason='RECOVERY_ACTIVE'
+   if directPending then accepted=false;discardReason='APPROVAL_PENDING'
+   elseif recovery then accepted=false;discardReason='RECOVERY_ACTIVE'
    else accepted,discardReason=estimator:publishRadar(scan,s,gen,flight.generation,started,finished) end
    Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,discardReason=discardReason,error=not ok and tostring(result) or nil})
    if accepted then
@@ -364,6 +370,35 @@ local function receive()
   end
  end
 end
+local function approveDirect(cmd)
+ if flight.holdPending then return false,'HOLD pending' end
+ local draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id)
+ if not draft then return false,msg end
+ -- Revoke existing leases and fence motion/navigation while durable
+ -- approval is staged. No WAIT_CLEARANCE or pre-departure is published.
+ flight:clearIntent();local generation=flight.generation
+ directPending=true
+ local called,ok,why=pcall(checkpoint,draft)
+ directPending=false
+ if not called or not ok then
+  local reason=tostring(called and why or ok)
+  if flight.faultLatched then flight:checkpointFailed('Blackbox unavailable: '..reason)
+  else fault('Blackbox unavailable: '..reason) end
+  return false,'Blackbox write failed; flight inhibited'
+ end
+ if recovery or not poseFresh(sample) or flight.generation~=generation or flight.holdPending
+  or E.health.blockDrive or E.health.gyroFault or not E.health.time or os.clock()-E.health.time>C.healthTimeout
+  or E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then
+  flight:hold(poseFresh(sample) and sample or nil,'Direct departure superseded',false)
+  persist()
+  return false,'Direct departure superseded; holding'
+ end
+ if not flight:commitDirect(draft,generation) then
+  flight:hold(poseFresh(sample) and sample or nil,'Direct departure superseded',false);persist()
+  return false,'Direct departure superseded; holding'
+ end
+ return true,'Flight planned and departure cleared'
+end
 local function executeCommand(cmd)
  local ok,msg
  if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
@@ -390,7 +425,7 @@ local function executeCommand(cmd)
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:changeArrivalHeight(cmd.data) end
  elseif cmd.command=='resume' then
   ok,msg=false,'Accepted flights revalidate automatically after restart'
- elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' and cmd.command~='test_flight' then ok,msg=false,'Unknown command'
+ elseif cmd.command~='go' and cmd.command~='plan' and cmd.command~='depart' and cmd.command~='plan_and_depart' and cmd.command~='test_flight' then ok,msg=false,'Unknown command'
  elseif recovery or flight.bootResume then ok,msg=false,'Sensor recovery active; wait for stable pose'
  elseif not poseFresh(sample) then ok,msg=false,'Waiting for ship pose'
  elseif cmd.command=='go' or cmd.command=='plan' then
@@ -400,6 +435,11 @@ local function executeCommand(cmd)
   if E.health.blockDrive or E.health.gyroFault or E.health.degraded or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
   elseif E.gas.fault or not E.gas.ready or not E.gas.time or os.clock()-E.gas.time>4 then ok,msg=false,'Burner health not ready'
   else ok,msg=flight:startTest(sample,cmd.id) end
+  if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
+ elseif cmd.command=='plan_and_depart' then
+  if E.health.blockDrive or E.health.gyroFault or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
+  elseif E.gas.fault or not E.gas.time or os.clock()-E.gas.time>math.max(4,C.gasInterval*4) then ok,msg=false,'Burner health not ready'
+  else ok,msg=approveDirect(cmd) end
   if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
  elseif not flight:view().pending or not flight:matches(cmd.data) then ok,msg=false,'No matching pending flight plan revision'
  elseif E.health.blockDrive or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'

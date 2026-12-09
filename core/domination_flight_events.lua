@@ -21,7 +21,11 @@ function E.advance(m,s)
  end
 end
 function E.audioLedger(m)
- local events={};for i,name in ipairs(m.announcements or {}) do events[i]=name end
+ local events={};for _,name in ipairs(m.announcements or {}) do
+  -- Preserve the durable planned milestone, but omit it from the audio view
+  -- for a plan that was cleared immediately.
+  if m.departureMode~='direct' or name~='before_departure' then events[#events+1]=name end
+ end
  return events
 end
 function E.domainLedger(id,ledger)
