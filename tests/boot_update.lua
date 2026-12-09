@@ -120,6 +120,9 @@ local function machine(role)
    if m.mode=="timeout" then while true do coroutine.yield()end end
    local s
    if opts.url:match("/git/ref/heads/main$") then s="ref"
+   elseif opts.url:find('/boot/wecruise_boot.lua',1,true) then
+    assert(opts.url:find('/'..m.head..'/boot/',1,true),'bootloader not commit pinned')
+    s=assert(m.bootstrapBody,'unexpected bootstrap download')
    elseif opts.url:find("/contents/",1,true) then assert(opts.url:sub(-40)==m.head);s="list"
    else
     assert(opts.url:find("/"..m.head.."/"..role.."/",1,true),"not pinned")
@@ -247,4 +250,32 @@ core.rollback=nil
 ok,why=core.boot('offline',C);check(ok and core.launches[1][1]==C,'unpin restores normal selection')
 core.rollback=B
 ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'old pin cannot bypass safe-state gate after unpin')
+-- Bootstrap A/B: the root entry and local startup never change. The
+-- inactive slot is staged, trialled on the next boot and confirmed only
+-- by application readiness. Failed trials cannot run twice.
+local ab=machine("audio")
+ab.files["/wecruise_boot.lua"]=source;ab.files["/startup.lua"]="local startup"
+local function rev(n)
+ return (source:gsub("wecruise%-bootstrap%-revision: 1","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=1","local bootRevision="..n,1))
+end
+local bootRoot="/.wecruise/bootstrap/"
+ab.bootstrapBody=rev(2)
+ok,why=ab.boot("ok",A);check(ok,tostring(why))
+check(ab.fs.exists(bootRoot.."A.pending") and not ab.fs.exists(bootRoot.."A.ready"),"new loader staged, not activated in place")
+check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"stable startup and root recovery unchanged")
+ok,why=ab.boot("offline",A);check(ok,tostring(why))
+check(ab.fs.exists(bootRoot.."A.ready") and #ab.launches==1,"trial confirms after application readiness offline")
+ab.bootstrapBody=rev(3)
+ok,why=ab.boot("ok",B);check(ok,tostring(why))
+check(ab.fs.exists(bootRoot.."A.ready") and ab.fs.exists(bootRoot.."B.pending"),"inactive B staged while A retained")
+-- Simulate loss of power after the durable trial marker was written.
+ab.files[bootRoot.."B.trying"]=ab.files[bootRoot.."B.pending"]
+ok,why=ab.boot("offline",B);check(ok,tostring(why))
+check(ab.fs.exists(bootRoot.."A.ready") and not ab.fs.exists(bootRoot.."B.ready") and #ab.launches==1,"interrupted trial falls back without duplicate application")
+ab.bootstrapBody=rev(4)
+ok,why=ab.boot("ok",C);check(ok,tostring(why))
+check(ab.files[bootRoot.."B.pending"]:match("^4 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
+ok,why=ab.boot("offline",C);check(ok,tostring(why))
+check(ab.fs.exists(bootRoot.."B.ready") and ab.fs.exists(bootRoot.."A.ready"),"B confirmed and previous A retained")
+check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"no startup or root replacement")
 print("PASS: "..count.." boot updater assertions")

@@ -1,4 +1,7 @@
--- Local bootstrap; managed programs live in commit directories, not at root.
+-- wecruise-bootstrap-api: 1
+-- wecruise-bootstrap-revision: 1
+-- Stable root entry plus two independently verified bootloader slots.
+-- Managed programs live in commit directories, not at root.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
 local RAW="https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/"
 local roles={
@@ -101,6 +104,131 @@ local function get(url,limit)
 end
 local function json(url)
  local t=textutils.unserializeJSON(get(url,262144));assert(type(t)=="table","Invalid GitHub JSON");return t
+end
+-- A/B bootstrap. The original root file remains an immutable recovery
+-- entry; startup.lua keeps the same invocation and local arguments.
+local bootRevision=1
+local bootDir="/.wecruise/bootstrap"
+local inner=rawget(_ENV,"wecruise_boot_inner")==true
+local runningSlot=rawget(_ENV,"wecruise_boot_slot")
+local bootStarted=rawget(_ENV,"wecruise_boot_started")
+local bootConfirm=rawget(_ENV,"wecruise_boot_confirm")
+local function bodyRevision(body)
+ if type(body)~="string" or #body>131072 or not body:match("^%-%- wecruise%-bootstrap%-api: 1\n") then return nil end
+ local n=tonumber(body:match("\n%-%- wecruise%-bootstrap%-revision: (%d+)\n"))
+ if n and n>=1 and n<=2147483647 and n%1==0 then return n end
+end
+local function slotPath(slot,suffix)return join(bootDir,slot..suffix) end
+local function slotInfo(slot,marker)
+ local ok,info=pcall(function()
+  local p=slotPath(slot,".lua")
+  local raw=read(slotPath(slot,marker))
+  local rev,commit,size=raw:match("^(%d+) ([0-9a-f]+) (%d+)\n$")
+  rev,size=tonumber(rev),tonumber(size)
+  if not rev or not hash(commit) or not size or size<=0 or size>131072 or fs.getSize(p)~=size then return nil end
+  local body=read(p)
+  if bodyRevision(body)~=rev or not load(body,"@"..p,"t",{}) then return nil end
+  return {slot=slot,rev=rev,commit=commit,size=size,marker=raw,path=p}
+ end)
+ return ok and info or nil
+end
+local function bestReady()
+ local best
+ for _,slot in ipairs({"A","B"}) do
+  local info=slotInfo(slot,".ready")
+  if info and (not best or info.rev>best.rev) then best=info end
+ end
+ return best
+end
+local function bestPending()
+ local best
+ for _,slot in ipairs({"A","B"}) do
+  if not fs.exists(slotPath(slot,".trying")) then
+   local info=slotInfo(slot,".pending")
+   if info and not slotInfo(slot,".ready") and (not best or info.rev>best.rev) then best=info end
+  end
+ end
+ return best
+end
+local function runSlot(info,trial)
+ local started=false
+ local ok,value=pcall(function()
+  if trial then write(slotPath(info.slot,".trying"),info.marker) end
+  local env=setmetatable({}, {__index=_ENV})
+  env.wecruise_boot_inner=true;env.wecruise_boot_slot=info.slot
+  env.wecruise_boot_started=function()started=true end
+  env.wecruise_boot_confirm=function()
+   if trial and not slotInfo(info.slot,".ready") then
+    -- A partial ready marker is invalid; the durable trying marker then
+    -- causes the selector to retain the previous confirmed slot.
+    write(slotPath(info.slot,".ready"),info.marker)
+    log("Bootloader "..info.slot.." revision "..info.rev.." confirmed")
+   end
+  end
+  local chunk=assert(loadfile(info.path,"t",env))
+  return chunk(role,table.unpack(args))
+ end)
+ -- Never launch another flight application after entering the first one.
+ -- Operator termination also propagates without fallback.
+ if started or value=="Terminated" then
+  if not ok then error(value,0) end
+  return true,value
+ end
+ log("Bootloader "..info.slot.." failed before application start; retaining recovery entry")
+ return false
+end
+if not inner then
+ local current=bestReady();local pending=bestPending()
+ local minimum=math.max(bootRevision,current and current.rev or 0)
+ if pending and pending.rev>minimum then
+  local ok,value=runSlot(pending,true);if ok then return value end
+ end
+ if current and current.rev>bootRevision then
+  local ok,value=runSlot(current,false);if ok then return value end
+ end
+end
+local checkedPath=join(bootDir,".checked-"..tostring(bootRevision))
+local function stageBootstrap(commit)
+ -- Existing installations must opt in once by replacing the root loader.
+ -- Never alter startup.lua or the root recovery file after that.
+ if not autoEnabled() or not hash(commit) or not http or not fs.exists("/wecruise_boot.lua") then return end
+ if inner and not slotInfo(runningSlot,".ready") then return end
+ if fs.exists(checkedPath) and read(checkedPath)==commit then return end
+ local body=get(RAW..commit.."/boot/wecruise_boot.lua",131072)
+ local rev=bodyRevision(body)
+ assert(rev,"Unsupported bootloader metadata")
+ assert(load(body,"@bootstrap candidate","t",{}),"Invalid bootloader syntax")
+ fs.makeDir(bootDir)
+ local current=bestReady()
+ local newest=math.max(bootRevision,current and current.rev or 0)
+ -- Never retry a failed or already staged revision. A fixed revision must
+ -- be increased in the repository to authorize a new trial.
+ for _,slot in ipairs({"A","B"}) do
+  local p=slotInfo(slot,".pending")
+  if p then newest=math.max(newest,p.rev) end
+ end
+ if rev>newest then
+  local active=runningSlot or (current and current.slot)
+  local slot=active=="A" and "B" or "A"
+  for _,suffix in ipairs({".ready",".pending",".trying",".lua"}) do
+   local p=slotPath(slot,suffix);if fs.exists(p) then fs.delete(p) end
+  end
+  write(slotPath(slot,".lua"),body)
+  assert(loadfile(slotPath(slot,".lua"),"t",{}),"Installed bootloader syntax")
+  write(slotPath(slot,".pending"),rev.." "..commit.." "..#body.."\n")
+  assert(slotInfo(slot,".pending"),"Invalid staged bootloader")
+  log("Bootloader "..slot.." revision "..rev.." staged for next restart")
+ end
+ write(checkedPath,commit)
+end
+local function checkBootstrap(commit)
+ if not autoEnabled() or not fs.exists("/wecruise_boot.lua") then return end
+ local done=false
+ local ok,why=pcall(function()
+  parallel.waitForAny(function()stageBootstrap(commit);done=true end,function()sleep(5)end)
+ end)
+ if not ok and why=="Terminated" then error(why,0) end
+ if not ok or not done then log("Bootloader update deferred: "..tostring(why or "deadline")) end
 end
 local previous,gen=confirmed()
 local requestPath=join(root,".requested")
@@ -344,7 +472,10 @@ local function build(commit)
   end
   return normal(n)
  end
- local ready=false;env.wecruise_boot_ready=function()ready=true end
+ local ready=false;env.wecruise_boot_ready=function()
+  ready=true
+  if bootConfirm then local ok,why=pcall(bootConfirm);if not ok then log('Bootloader confirmation deferred: '..tostring(why)) end end
+ end
  local chunk,e=loadfile(path,"t",env);assert(chunk,e)
  return chunk,function()return ready end
 end
@@ -416,6 +547,7 @@ local function coordinate(chosen,ready,isCandidate)
      log("Running version retained while downloading")
      local prepared,why=boundedPrepare(target,chosen)
      if prepared then
+      checkBootstrap(prepared)
       local ok,e=pcall(saveRequest,prepared)
       if ok then
        sendSync(peer,"status",target,"restarting",chosen)
@@ -453,6 +585,7 @@ if role=="core" and not compatible(chosen) then
  assert(previous and compatible(previous),'No compatible confirmed Core package; preserve data and repair installation')
  chosen=previous
 end
+if selected and not pinned and not fs.exists(requestPath) then checkBootstrap(chosen) end
 local candidate=chosen and chosen~=previous and not readyGeneration(chosen)
 local ok,chunk,ready=pcall(build,chosen)
 if ok and candidate then
@@ -465,6 +598,7 @@ log("Launching "..entry.." from "..(chosen or "initial local installation")..(re
 if candidate then log("Waiting for application readiness before deleting previous version") end
 local cwd=shell.dir();shell.setDir("")
 local ran,result=pcall(function()
+ if bootStarted then bootStarted() end
  if not candidate then
   -- Finish interrupted cleanup only for an already confirmed version.
   if chosen then local good,e=pcall(cleanup,chosen,false);if not good then log("Cleanup deferred: "..tostring(e)) end end
