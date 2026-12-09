@@ -105,7 +105,13 @@ function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
 end
 -- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
- if g then g=V.protect(s,g) end -- never integrate a stale target below the sea floor
+ if g then g=V.protect(s,g) end
+ local mode=g and g.testActuation and require('domination_test_flight').gasMode(g.testActuation)
+ if mode=='HOLD' then return nil,previous or {} end
+ if mode=='DRAIN' then
+  local targets={};for _,key in ipairs(Z.order) do for _,name in ipairs(Z.zones[key].names) do targets[name]=0 end end
+  return targets,{testActuation=g.testActuation,total=0,allocatedTotal=0}
+ end -- never integrate a stale target below the sea floor
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true
  local allocate=independent and Z.allocateIndependent or Z.allocate

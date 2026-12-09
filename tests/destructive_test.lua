@@ -1,0 +1,24 @@
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config');local T=require('domination_test_flight');local S=require('domination_safety');local F=require('domination_control');local Z=require('domination_balloons')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+local s={x=433,y=185,z=63,time=1,dt=.05,heading=0,tilt=40,pitch=40,roll=0,pitchRate=10,rollRate=0,yawRate=10,rate=10,speed=0,vyWorld=-1,vxWorld=0,vzWorld=0,pressure=1,poseRevision=1,radarRevision=1}
+H.pose(s);H.scan(s,60)
+local goal={x=s.x,y=s.y,z=s.z,heading=0,testStage='TOTAL_LOSS',testActuation='TOTAL_LOSS',brakeOnly=true}
+local i={generation=1,validUntil=2,goal=goal}
+local ctx={generation=1,movementAuthorized=true,activeRoute=true,testStage='TOTAL_LOSS',health={}}
+local sup=S.new()
+local g,d=sup:evaluate(s,i,ctx,1.1);assert(g.testActuation=='TOTAL_LOSS')
+local out=F.step(F.new(),s,g,{})
+for _,rpm in pairs(out) do assert(rpm==0,'all motors cut even under extreme tilt') end
+local targets,plan=Z.plan({},s,g,{},nil,.5);assert(plan.testActuation=='TOTAL_LOSS')
+local count=0;for _,v in pairs(targets) do assert(v==0);count=count+1 end;assert(count==C.burnerCount)
+s.radarRevision=2;assert(S.valid(d,s,1,1.1,{}),'authorized pulse ignores radar restriction')
+assert(not S.valid(d,s,2,1.1,{}) and not S.valid(d,s,1,1.1,{gyroFault=true}),'generation and real faults win')
+local gasGoal=S.gasGoal(s,i,ctx,1.1);assert(gasGoal.testActuation=='TOTAL_LOSS')
+ctx.testStage='TRIAL_RECOVER';assert(not S.gasValid(s,i,i,gasGoal,ctx,1.1),'old drain cannot survive stage change')
+g=sup:evaluate(s,i,ctx,1.1);assert(not g.testActuation,'forged or stale stage stripped')
+ctx.testStage='TOTAL_LOSS';ctx.movementAuthorized=false;g=sup:evaluate(s,i,ctx,1.1);assert(not g.testActuation,'no route authority')
+ctx.movementAuthorized=true;ctx.holdPending=true;g=sup:evaluate(s,i,ctx,1.1);assert(not g.testActuation,'HOLD wins')
+ctx.holdPending=false;ctx.testStage='BANKED_PORT';i.goal.testStage='BANKED_PORT';g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
+assert(math.abs(out.M1)==C.mainMax and out.M1==-out.M2 and math.abs(out.T1)==C.sideMax and out.S1~=out.S2,'max combined yaw, lateral and roll despite normal limits')
+print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

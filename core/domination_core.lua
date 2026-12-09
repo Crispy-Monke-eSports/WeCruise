@@ -188,7 +188,7 @@ end
 local function safetyContext(s,g)
  local contract=flight:contract()
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
-  bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),health=E.healthForFlight(os.clock(),g)}
+  bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)

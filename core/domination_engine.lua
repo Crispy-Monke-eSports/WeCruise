@@ -222,7 +222,7 @@ function E.setGas(g,s,stillValid,refresh)
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
      if stillValid and not stillValid() then return end
-     local target=A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
      if target~=r.target and not pendingGas[r.name] then
       r.requested=targets[r.name];r.attempted=target
       local result=Gateway.burner(r.name,target,stillValid)

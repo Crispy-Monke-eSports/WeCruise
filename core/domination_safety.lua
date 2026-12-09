@@ -5,7 +5,18 @@ local A=require('domination_math')
 local V=require('domination_vertical')
 local State=require('domination_state')
 local Estimator=require('domination_estimator')
+local Test=require('domination_test_flight')
 local S={};S.__index=S
+-- Never trust a marker on an incoming goal. Only Core's current authorized
+-- mission stage can grant an experimental actuator mode.
+local function experimental(g,ctx,h,now,intent)
+ if not g then return nil end
+ g.testActuation=nil
+ if ctx.movementAuthorized and not ctx.faultLatched and not ctx.bootResume and not ctx.holdPending and not ctx.recovery and not h.blockDrive and not h.gyroFault and intent and now<=intent.validUntil and ctx.testStage==g.testStage then
+  g.testActuation=Test.actuation(ctx.testStage)
+ end
+ return g.testActuation
+end
 function S.new() return setmetatable({revision=0},S) end
 local function stopGoal(p)
  return {x=p.x,y=p.y,z=p.z,heading=p.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
@@ -52,6 +63,8 @@ function S:evaluate(pose,intent,ctx,now)
  d.requestedGoal=State.copy(g)
  local lost=g and g.arrivalAligned and not V.arrivalSafe(pose,g)
  local safe=V.protect(pose,g)
+ local mode=experimental(safe,ctx,h,now,usingIntent and intent or nil)
+ if mode then reason('DESTRUCTIVE_TEST_'..mode) end
  if g and g.arrivalAligned and safe and not safe.arrivalAligned then lost=true end
  if lost then
   d.arrivalLost=true;reason('ARRIVAL_PERMISSION_LOST')
@@ -94,6 +107,9 @@ function S.valid(d,pose,generation,now,health)
  if not d or d.generation~=generation or not Estimator.fresh(pose,now)
   or now<d.producedAt or now>d.validUntil or pose.poseRevision~=d.poseRevision then return false end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false end
+ -- Intentional crash pulses are not collision-limited. Pose freshness,
+ -- real hardware health and the generation lease above remain mandatory.
+ if d.goal and d.goal.testActuation then return true end
  if pose.radarRevision~=d.radarRevision and d.goal then
   local safe=V.protect(pose,d.goal)
   if not safe or (not d.goal.radarHold and safe.radarHold)
@@ -116,6 +132,7 @@ function S.gasGoal(pose,intent,ctx,now)
  local g=State.copy(intent.goal)
  if g.arrivalAligned and not V.arrivalSafe(pose,g) then return nil end
  local safe=V.protect(pose,g)
+ experimental(safe,ctx,ctx.health,now,intent)
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
  return safe
 end
@@ -124,6 +141,8 @@ function S.gasValid(pose,original,latest,g,ctx,now)
   or now>original.validUntil then return false end
  local safe=S.gasGoal(pose,latest,ctx,now)
  if not safe or not g then return false end
+ if safe.testActuation~=g.testActuation then return false end
+ if g.testActuation then return true end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
  -- Do not keep descending toward a superseded lower target.
  if g.y and g.y<pose.y then
