@@ -49,7 +49,7 @@ function K.protect(s,g)
  if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
  local radius=gaps.radius or 80
- local limit=10+brake(speed,P.brake(s),C.brakeDelay)
+ local limit=10+brake(speed,P.brake(s,true),C.brakeDelay)
  local hullLow=G.lowest(s)
  local upLimit=4+brake(math.max(0,vy),C.climbBrake*P.factor(s),1)
  if f then

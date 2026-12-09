@@ -8,8 +8,8 @@ function P.factor(s)
  local p=P.physics(s);local pressure=A.finite(s.pressure) and A.clamp(s.pressure/C.pressureReference,.1,1) or .5
  return math.min(1,p and C.referenceMass/p.mass or .5)*pressure
 end
-function P.brake(s)
- return C.brakeAccel*P.factor(s)*(s.brakeFactor or 1)
+function P.brake(s,emergency)
+ return (emergency and C.emergencyBrakeAccel or C.brakeAccel)*P.factor(s)*(s.brakeFactor or 1)
 end
 function P.turn(s)
  local p=P.physics(s);local ratio=p and p.inertia and C.referenceYawInertia/p.inertia[2][2] or .5

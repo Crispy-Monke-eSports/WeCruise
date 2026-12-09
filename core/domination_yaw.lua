@@ -6,10 +6,12 @@ function M.step(f,s,g,dt,heading,err,hard,max,use)
  local ff=C.feedforward
  -- Heading hold is active even in standby, independent of translation.
  local turn=g and g.alignTurn
- local yawBudget=turn and (g.testTurn and math.min(C.mainMax,(g.testIndex or 1)>=4 and 192 or 128) or C.alignYawMax) or C.yawMax
+ local normalTurn=g and (g.avoidance or g.arrivalPrecision or g.searchMovement)
+ local testProfile=g and g.testTurn and g.testTurnProfile
+ local yawBudget=turn and (testProfile=='LEGACY' and 80 or testProfile=='FAST' and 192 or normalTurn and 80 or C.alignYawMax) or C.yawMax
  if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
- local rateCap=(turn and (g.testTurn and ((g.testIndex or 1)>=4 and 5 or 4) or C.alignRate) or 1)*P.turn(s)/(1+0.10*s.speed)
+ local rateCap=(turn and (testProfile=='LEGACY' and 3 or testProfile=='FAST' and 5 or normalTurn and 3 or C.alignRate) or 1)*P.turn(s)/(1+0.10*s.speed)
  if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
  -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))

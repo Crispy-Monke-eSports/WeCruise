@@ -42,7 +42,7 @@ return {
  -- Mixer in equivalent force units: 1=linear approximation, 2=quadratic model.
  -- Set only after measuring thrust vs RPM. Neutral RPM is not a calibrated hover point.
  thrustExponent=1,
- brakeAccel=0.18, brakeDelay=3, referenceSpeed=8, -- conservative until measured
+ brakeAccel=0.36, emergencyBrakeAccel=0.45, brakeDelay=3, referenceSpeed=8, -- conservative service/emergency models; real trials 1.6-1.8 b/s^2
  -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
@@ -58,9 +58,9 @@ return {
  feedforward={pitchMain=1.5,rollMain=0,pitchSide=0,rollSide=0,yawSide=-0.30},
  yawKp=0.18,yawKd=60,yawKi=0.3,yawTrimMax=12,
  -- Turn in place before cruise, with a gentler rate near the target and at speed.
- alignRate=3,alignAccel=0.7,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
- mainSlew=24,mainFall=96,sideSlew=32,yawSlew=24,
- recoveryRamp=8,limitFall=110,stableDwell=3,
+ alignRate=4.5,alignAccel=0.7,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
+ mainSlew=36,mainFall=96,sideSlew=32,yawSlew=24,
+ recoveryRamp=12,limitFall=110,stableDwell=3,
  reprobeDwell=20,reprobeRamp=2,
  -- A disturbance is one episode: freeze acceleration, then reduce if it persists.
  throttleHoldDwell=1.5,throttleReduceRate=28,throttleLearnFraction=0.15,throttleLearnMin=16,
@@ -78,13 +78,13 @@ return {
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
 
  -- limits
- mainMax=256, sideMax=128, yawMax=40, alignYawMax=80, degradedMax=96,
+ mainMax=256, sideMax=128, yawMax=40, alignYawMax=128, degradedMax=96,
  liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
  gasMax=500,
  guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
  seaLevelY=63,seaClearance=1,seaBrakeDelay=1,
  takeoffRise=5,takeoffClearance=6, minTravelClearance=3,
- climbMax=1.4,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
+ climbMax=1.8,verticalHighClearance=45,verticalLowClearance=6,verticalAccel=0.22,climbBrake=0.12,
  descentMax=1.5,descentBrake=0.10,descentCushion=5,descentNear=0.18,descentFinal=0.08,
  -- Local low-altitude corrections only: no reverse search or wide-angle turn.
  arrivalPrecisionDistance=1,arrivalPrecisionHeading=3,arrivalPrecisionSpeed=.15,arrivalPrecisionRPM=12,arrivalPrecisionGap=.75,
@@ -110,7 +110,10 @@ return {
  approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,
  arrivalTargetLowerRate=.35,arrivalControlMargin=.20,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
  -- Cruise drag compensation stays below the live stopping envelope.
- cruiseSpeedMargin=.3,cruiseSpeedIntegral=8,cruiseSpeedBiasMax=220,cruiseBiasRelease=80,
+ cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,cruiseBiasRelease=80,
+ maneuverSoftTilt=3,maneuverSoftRate=3,maneuverYawRate=4.5,maneuverMinClearance=18,
+ dynamicCruiseDistance=240,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
+ gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,
  radarRepeatVertical=.10,radarRepeatHorizontal=.20, -- detect reused terrain ranges during near-vertical movement
@@ -128,5 +131,5 @@ return {
  -- Initial recorder resource policy; validate actual server capacity and throughput.
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
- buildId='migration-flightfix-20261208',
+ buildId='passenger-performance-20261209',
 }

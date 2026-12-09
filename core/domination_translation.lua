@@ -26,8 +26,12 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    and not health.degraded and not warning and not hardFault and math.abs(err)<3
    and speedGoal>C.cruiseSpeedMargin and distance>C.approachHeadingLockDistance
   trackingGoal=safeLongCruise and math.max(0,speedGoal-C.cruiseSpeedMargin) or speedGoal
-  if not safeLongCruise or s.speed>=speedGoal then f.cruiseBias=0
-  elseif f.lastCruiseGoal and trackingGoal<f.lastCruiseGoal-.05 then f.cruiseBias=0 end
+  if not safeLongCruise then f.cruiseBias=0
+  elseif f.lastCruiseGoal and trackingGoal<f.lastCruiseGoal-.05 then
+   -- Retain learned drag compensation during small target changes; release
+   -- it quickly only when the actual stopping envelope is shrinking.
+   f.cruiseBias=slew(f.cruiseBias or 0,0,C.cruiseBiasRelease,dt)
+  end
   f.lastCruiseGoal=safeLongCruise and trackingGoal or nil
   cruiseBiasActive=not not safeLongCruise
   local factor=trackingGoal/math.max(distance,0.001)
@@ -39,10 +43,14 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local sideCap=math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
   local demand=(g.travel and 120 or 45)*forwardError
   detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=(g.travel and 180 or 110)*sideError;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
-  if cruiseBiasActive and s.speed<speedGoal then
+  if cruiseBiasActive then
    local bias=f.cruiseBias or 0
-   if forwardError<0 then bias=slew(bias,0,C.cruiseBiasRelease,dt)
-   elseif demand+bias<cap then bias=clamp(bias+C.cruiseSpeedIntegral*forwardError*dt,0,C.cruiseSpeedBiasMax) end
+   -- PI drag compensation: preserve the steady-state RPM across the target
+   -- speed, with anti-windup at the allocation cap. Do not reset on each
+   -- overshoot; that was the recurring acceleration/coast cycle.
+   if forwardError<0 or demand+bias<cap then
+    bias=clamp(bias+C.cruiseSpeedIntegral*forwardError*dt,0,C.cruiseSpeedBiasMax)
+   end
    f.cruiseBias=bias
    demand=demand+bias
    if forwardError>0 then
@@ -56,7 +64,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   -- Only the explicit experimental acceleration goal requests a step to
   -- full available power. Latest protected speed, stability and allocation
   -- still apply; the normal cruise feedback and gains remain unchanged.
-  if safeLongCruise and g.testStage=='ACCEL' and s.speed<speedGoal-.15 and forwardError>0 then
+  if safeLongCruise and g.testStage=='ACCEL' and g.testAccelMethod=='STEP' and s.speed<speedGoal-.15 and forwardError>0 then
    demand=cap;detail.testFullPower=true
   end
   detail.forwardDemandBeforeLimit=demand
@@ -64,7 +72,18 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   -- A live speed limit is not merely a tuning target. Remove forward
   -- demand immediately if already at/above the available envelope.
   if g.travel and s.speed>=speedGoal then m=C.forwardSign*math.min(0,m*C.forwardSign) end
+  -- Controlled service counter-thrust for a shrinking destination envelope;
+  -- actual force is still limited by stability and the live motor allocation.
+  -- No reverse acceleration is introduced at rest.
+  local along=s.vxWorld*math.sin(a)+s.vzWorld*math.cos(a)
+  if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
+   m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/1.2,0,1)))
+  end
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
+  if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
+  if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
+   m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(-C.sideSign*sideError*-110,-sideCap,sideCap)
+  end
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the
    -- measured body-axis velocity, taper near zero, never initiate reverse

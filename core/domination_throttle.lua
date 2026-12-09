@@ -9,7 +9,13 @@ function M.step(f,s,g,health,dt,use,scale)
  if g and g.fullCruise and not health.degraded and not health.gyroFault and use<C.pitchReserveUse and scale>=1 and tiltRate<1 and math.abs(s.roll)<C.softTilt then
   pitchSoft=C.softTilt+(C.pitchSoftMax-C.softTilt)*clamp(1-use/C.pitchReserveUse,0,1)
  end
- local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>C.softTilt or s.tilt>math.max(pitchSoft,C.softTilt)+0.3 or tiltRate>C.softRate or math.abs(s.yawRate)>(g and g.alignTurn and C.alignRate+1 or C.softRate) or use>0.73
+ -- Only a protected alignment maneuver receives relaxed transient attitude
+ -- thresholds. Cruise and precision/arrival hold retain their existing limits.
+ local maneuver=g and g.alignTurn and not g.travel and not g.arrivalAligned and not g.arrivalPrecision and not g.rotationBlocked and not g.avoidance and not g.searchMovement
+ local rollSoft=maneuver and C.maneuverSoftTilt or C.softTilt
+ local rateSoft=maneuver and C.maneuverSoftRate or C.softRate
+ if maneuver then pitchSoft=C.maneuverSoftTilt end
+ local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>rollSoft or s.tilt>math.max(pitchSoft,rollSoft)+0.3 or tiltRate>rateSoft or math.abs(s.yawRate)>(g and g.alignTurn and C.alignRate+1 or C.softRate) or use>0.73
  local warning=attitudeWarning or math.abs(s.vyWorld)>2
  local cruise=g and g.travel and g.fullCruise and not f.precision and not g.brakeOnly
  local actualMain=math.abs(f.appliedMain or f.main)
@@ -57,7 +63,7 @@ function M.step(f,s,g,health,dt,use,scale)
   if cruise and f.stable>=C.reprobeDwell then f.learnedCap=math.min(C.mainMax,f.learnedCap+C.reprobeRamp*dt) end
  end
  f.limit=math.min(max,f.limit)
- local accelScale=clamp(1-0.65*math.max(math.abs(s.pitch)/pitchSoft,math.abs(s.roll)/C.softTilt,tiltRate/C.softRate),C.throttleMinSlewFraction,1)
+ local accelScale=clamp(1-0.65*math.max(math.abs(s.pitch)/pitchSoft,math.abs(s.roll)/rollSoft,tiltRate/rateSoft),C.throttleMinSlewFraction,1)
  -- Precision and braking do not inherit cruise learning. Hard faults still win.
  if hardFault or severe then f.precisionLimit=0
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)

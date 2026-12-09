@@ -139,7 +139,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  if waitFastRamp then desired=math.max(0,desired) end
  local error=desired-s.vyWorld
  -- Anticipate overshoot even when a full balloon has a long fill/empty time.
- local projected=s.y+s.vyWorld*C.ceilingBrake
+ local projected=s.y+s.vyWorld*(s.vyWorld<0 and C.gasSinkLookahead or C.ceilingBrake)
  if s.vyWorld>0 and projected>g.y then error=math.min(error,-C.altitudeKp*(projected-g.y)) end
  if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
@@ -159,8 +159,21 @@ function Z.plan(state,s,g,diag,previous,dt)
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
- if waitFastRamp or (s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked or g.arrivalBraking or (g.arrivalAligned and g.descentLimit==0))) then step=math.max(0,step) end
- total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)
+ local sink=math.max(0,-s.vyWorld)
+ local permitted=math.max(0,-desired)
+ local verticalBrake=sink>.12 and (sink>permitted+.15 or g.radarDescentBlocked or g.arrivalBraking or V.seaSinkLimit(s)==0 or (g.arrivalAligned and projected<=g.y))
+ if waitFastRamp or verticalBrake then step=math.max(0,step) end
+ -- Reinflate before the altitude target is reached. A high collective or
+ -- actual overspeed is evidence of missing lift, even if the commanded
+ -- gas target has already started rising. Never deflate during this episode.
+ if verticalBrake and not g.radarClimbBlocked then
+  step=math.max(step,C.gasBrakeMinStep, C.gasKp*math.max(0,sink-permitted)/pressure)
+  if diag and diag.collective and diag.collective>=C.gasBrakeCollective then
+   step=math.max(step,C.gasBrakeRise*.6)
+  end
+ end
+ local rise=verticalBrake and C.gasBrakeRise or C.gasRise
+ total=A.clamp(total+A.clamp(step,-C.gasFall,rise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
  local trim=p.trim or 0
@@ -216,7 +229,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  for _,key in ipairs(Z.order) do
   local z=state.zones[key];local fraction=Z.zones[key].capacity/Z.capacity
   local delta=volumes[key]-z.commanded
-  local lim=(delta>=0 and C.gasRise or C.gasFall)*dt*fraction+(release and C.gasPitchRelease or C.gasPitchSlew)*dt
+  local lim=(delta>=0 and rise or C.gasFall)*dt*fraction+(release and C.gasPitchRelease or C.gasPitchSlew)*dt
   local nextVol=z.commanded+A.clamp(delta,-lim,lim)
   applied[key]=nextVol
   if independent and math.abs(delta)>1e-9 then alpha=math.min(alpha,lim/math.abs(delta)) end
@@ -232,6 +245,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

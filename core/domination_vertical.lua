@@ -20,6 +20,8 @@ function V.arrivalSinkLimit(s,y)
  local gap=math.max(0,s.y-y)
  local a,delay=C.descentBrake*P.factor(s),C.seaBrakeDelay
  local v=math.max(0,-(s.vyWorld or 0))
+ -- Keep the conservative vertical stopping model: the test showed sink
+ -- overshoot, not evidence for faster permitted descent.
  local braking=v>0 and gap<=v*delay+v*v/(2*a)
  if braking then return 0,true end
  return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay),false
