@@ -8,8 +8,8 @@ local A,B,C=string.rep("a",40),string.rep("b",40),string.rep("c",40)
 local roleFiles={
  core={'domination_core','domination_avoidance','domination_balloons','domination_blackbox','domination_bus','domination_config','domination_control','domination_engine','domination_math','domination_mission','domination_performance','domination_radar','domination_sensors','domination_vertical'},
  bridge={"domination_bridge","domination_bridge_graphics","domination_bridge_view","domination_bridge_pocket_view","domination_bus"},
- passenger={"domination_display","domination_display_pages","domination_bus"},
- audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement"}
+ passenger={"domination_display","domination_display_pages","domination_bus","domination_audio_service","domination_audio_events","domination_audio_player"},
+ audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement","domination_audio_service"}
 }
 local function machine(role)
  local files,dirs={}, {["/"]=true}
@@ -146,6 +146,12 @@ local function machine(role)
   end
   local common=m.common or 'return function(role) return {fixtureRole=role} end\n'
   local shared={{name="domination_bus.lua",path="src/shared/domination_bus.lua",type="file",size=#common,sha=B}}
+  local sharedBodies={["domination_bus.lua"]=common}
+  if role=="audio" or role=="passenger" then
+   for _,name in ipairs({"domination_audio_service.lua","domination_audio_events.lua","domination_audio_player.lua"}) do
+    sharedBodies[name]="return {}\n";shared[#shared+1]={name=name,path="src/shared/"..name,type="file",size=#sharedBodies[name],sha=B}
+   end
+  end
   env.textutils={unserialize=function(s)if s=='checkpoint' then return m.checkpoint end end,unserializeJSON=function(s)if s=="ref" then return {object={type="commit",sha=m.remoteMain or m.head}} elseif s=="list" then return list elseif s=="shared" then return shared end end}
   env.http={get=function(opts)
    m.requests[#m.requests+1]=opts.url
@@ -158,7 +164,7 @@ local function machine(role)
     s=m.bootstrapBody or source
    elseif opts.url:find("/contents/src/shared",1,true) then assert(opts.url:sub(-40)==m.head);s="shared"
    elseif opts.url:find("/contents/",1,true) then assert(opts.url:sub(-40)==m.head);s="list"
-   elseif opts.url:find("/src/shared/",1,true) then assert(opts.url:find("/"..m.head.."/src/shared/",1,true));s=common
+   elseif opts.url:find("/src/shared/",1,true) then assert(opts.url:find("/"..m.head.."/src/shared/",1,true));s=assert(sharedBodies[opts.url:match("/([^/]+)$")])
    else
     assert(opts.url:find("/"..m.head.."/"..role.."/",1,true),"not pinned")
     if m.mode=="partial" then return nil,"404" end
@@ -324,6 +330,12 @@ for _,role in ipairs({'core','bridge','passenger','audio'}) do
   if url:find('/'..A..'/src/shared/domination_bus.lua',1,true) then have=true end
  end
  check(have,'shared bus downloaded from exact role commit')
+ if role=='audio' or role=='passenger' then
+  for _,name in ipairs({'domination_audio_service.lua','domination_audio_events.lua','domination_audio_player.lua'}) do
+   local found=false;for _,url in ipairs(fresh.requests) do if url:find('/'..A..'/src/shared/'..name,1,true) then found=true end end
+   check(found and fresh.fs.exists(fresh.root..'/'..A..'/'..name),'shared audio dependency installed: '..role..'/'..name)
+  end
+ end
 end
 local discovered=machine('bridge');discovered.discover=17
 ok,why=discovered.boot('ok',A);check(ok,tostring(why))

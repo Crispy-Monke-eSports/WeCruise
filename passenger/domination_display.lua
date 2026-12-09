@@ -3,6 +3,8 @@
 -- Destination-first passenger display with phase-dependent journey slides.
 local B=require('domination_bus')
 local Pages=require('domination_display_pages')
+local Audio=require('domination_audio_service')
+local audio=Audio.new('passenger')
 local args={...}
 local monitor=wecruise_peripheral or args[2]
 local discovery=B.discovery(os.clock,os.epoch and function()return os.epoch('utc')end,wecruise_core_id or tonumber(args[1]))
@@ -637,7 +639,7 @@ local function receive()
   if not id then pcall(B.open)
   elseif B.valid(p,'status') then
    local accepted,reason=discovery:accept(id,p.body)
-   if accepted then status=p.body;seen=os.clock();warned=nil
+   if accepted then status=p.body;seen=os.clock();warned=nil;audio:sync(p.body)
    elseif reason and reason~=warned then print(reason);warned=reason end
   end
  end
@@ -675,4 +677,4 @@ local function ui()
   sleep(0.1)
  end
 end
-parallel.waitForAny(receive,ui,touch)
+parallel.waitForAny(receive,ui,touch,function()audio:run()end)

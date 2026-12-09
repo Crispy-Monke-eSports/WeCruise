@@ -5,7 +5,9 @@ local dfpwm = require('cc.audio.dfpwm')
 local P={}
 function P.play(speaker,musicPath,voicePath,cancel)
     cancel=cancel or function() return false end
-    assert(speaker and speaker.playAudio, 'Ingen hogtalare hittades')
+    local targets=speaker and speaker.playAudio and {speaker} or speaker
+    assert(type(targets)=='table' and #targets>0, 'Ingen hogtalare hittades')
+    local live={};for _,s in ipairs(targets) do live[#live+1]=s end
 for _, path in ipairs({musicPath, voicePath}) do
     assert(fs.exists(path) and not fs.isDir(path), 'Filen saknas: '..path)
     assert(fs.getSize(path) > 0, 'Tom ljudfil: '..path)
@@ -93,11 +95,27 @@ local function run()
             buffer[i] = math.max(-128, math.min(127, math.floor(value+0.5)))
             g = g+step
         end
-        while true do
+        -- Decode/mix once. Each speaker accepts this chunk at most once.
+        -- A detached or stalled speaker must not block the rest of the ship.
+        local pending={};for _,s in ipairs(live) do pending[s]=true end
+        local deadline=os.clock()+2
+        while next(pending) do
             if cancel() then return false end
-            if speaker.playAudio(buffer, SPEAKER_VOLUME) then break end
-            -- Poll with a yielding tick so cancellation also works if a speaker is detached.
-            sleep(0.05)
+            for i=#live,1,-1 do
+                local s=live[i]
+                if pending[s] then
+                    if cancel() then return false end
+                    local ok,accepted=pcall(s.playAudio,buffer,SPEAKER_VOLUME)
+                    if cancel() then return false end
+                    if ok and accepted then pending[s]=nil
+                    elseif not ok or os.clock()>=deadline then
+                        pending[s]=nil;table.remove(live,i)
+                        if s.stop then pcall(s.stop) end
+                    end
+                end
+            end
+            if #live==0 then return false end
+            if next(pending) then sleep(0.05) end
         end
         pos = pos + count
     end

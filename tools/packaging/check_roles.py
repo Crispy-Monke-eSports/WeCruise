@@ -11,6 +11,7 @@ ROLES = ("core", "bridge", "passenger", "audio")
 REQUIRE = re.compile(r"""\brequire\s*\(?\s*['"]((?:domination_|wecruise_)[A-Za-z0-9_]+)['"]""")
 NAME = re.compile(r"[A-Za-z0-9_]+\.lua\Z")
 BUS = "domination_bus.lua"
+AUDIO_SHARED = {"domination_audio_service.lua", "domination_audio_events.lua", "domination_audio_player.lua"}
 BRIDGE_ALIAS = "domination_bridge_view.lua"
 LEGACY_BUS_HEADER = "-- Compatibility copy for bootstrap revisions 1–3; the current installer uses src/shared/domination_bus.lua.\n"
 # Revision 1–3 fetch their next bootstrap only after installing a role.
@@ -56,6 +57,12 @@ def inspect(root=ROOT, syntax=False):
                 raise ValueError(f"{role}/{name}: old bootstrap missing {sorted(deps - legacy.keys())}")
         files = {n: p for n, p in legacy.items() if n not in {BUS, BRIDGE_ALIAS}}
         files[BUS] = shared
+        if role in {"audio", "passenger"}:
+            for name in AUDIO_SHARED:
+                canonical = root / "src/shared" / name
+                if name not in legacy or legacy[name].read_bytes() != canonical.read_bytes():
+                    raise ValueError(f"{role}/{name}: temporary audio copy differs from canonical source")
+                files[name] = canonical
         if not 0 < len(entries) <= 48 or not required <= files.keys():
             raise ValueError(f"{role}: incomplete or oversized listing")
         total = 0

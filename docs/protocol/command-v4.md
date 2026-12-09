@@ -28,3 +28,5 @@ Core revalidates already approved flights automatically after restart. A pending
 ## One status payload
 
 Bridge, Passenger and Audio consume the same status. Passenger reads the relevant canonical fields without changing the existing visual layout. Audio keys are an ordered list of occurrences for one flight; each occurrence is identified by its flight ID and index. The mute/restart state carries the last skipped index. Recorder streams and checkpoint persistence are independent of this broadcast.
+
+Passenger may also play announcements, and multiple Audio computers can consume the same canonical status independently. Each playback client deduplicates occurrences locally and applies the same mute, cancellation and silent-recovery state. No additional network message or flight authority is introduced. Audio assets remain local; exact audio sample synchronization between computers is not guaranteed.

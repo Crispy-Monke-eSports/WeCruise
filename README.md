@@ -1,6 +1,6 @@
 # WeCruise för LZ 01 Domination
 
-WeCruise styr ett enda luftskepp i Minecraft med CC:Tweaked och Create Aeronautics. Core styr motorer och brännare. En eller flera Bridge-datorer kan begära en flygåtgärd; bara Core kan godkänna och utföra den. Passenger visar resan och Audio spelar utrop. De kan inte styra skeppet.
+WeCruise styr ett enda luftskepp i Minecraft med CC:Tweaked och Create Aeronautics. Core styr motorer och brännare. En eller flera Bridge-datorer kan begära en flygåtgärd; bara Core kan godkänna och utföra den. Passenger visar resan och kan spela utrop. En eller flera Audio-datorer spelar samma utrop. De kan inte styra skeppet.
 
 ## Installation och uppdatering
 
@@ -21,7 +21,7 @@ Förlorad Bridge-länk avbryter inte en godkänd färd. Efter omstart eller sens
 ## Passenger, Audio och felsökning
 
 - **Passenger:** fasstyrt bildspel och pekskärmsvyer. Tryck på WE-logotypen för att navigera. Kontrollera skärmen i den monitorstorlek som används ombord.
-- **Audio:** lägg musik i `/audio/music.dfpwm` och utrop i `/audio/announcements/`. Ljudfel påverkar inte flygningen. Följ [installationsguiden](boot/README.md) för äldre ljudfiler.
+- **Passenger och Audio:** anslut högtalare och lägg samma musik i `/audio/music.dfpwm` och utrop i `/audio/announcements/` på varje uppspelande dator. Lokala högtalare hittas automatiskt. Flera Audio-datorer kan användas. Ljudfel påverkar inte flygningen eller passagerardisplayen. Se [installationsguiden](boot/README.md) för trådbundna högtalare.
 - **Core:** beständig checkpoint i `/data/blackbox.txt`, preflightrapport i `/data/domination_preflight.txt` och [Flight Recorder](docs/recorder/README.md) för senaste flygningen i `/data/flight_recorder/latest/`. Kopiera hela inspelningskatalogen vid felsökning; återställ inte gamla checkpoints över en aktiv installation.
 
 ## Teknisk referens

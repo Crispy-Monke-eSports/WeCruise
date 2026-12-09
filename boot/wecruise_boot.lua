@@ -1,5 +1,5 @@
 -- wecruise-bootstrap-api: 1
--- wecruise-bootstrap-revision: 4
+-- wecruise-bootstrap-revision: 5
 -- The revision header is only for the old A/B loader to reach this migration.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
 local RAW="https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/"
@@ -142,17 +142,22 @@ local function prepare(commit)
   total=total+f.size;assert(total<=524288,"Role too large")
   names[f.name]=true;files[#files+1]=f
  end
- for _,f in ipairs(list) do
-  assert(type(f)=="table" and type(f.name)=="string","Invalid directory entry")
-  local shim=f.name=="domination_bus.lua" or f.name=="domination_bridge_view.lua"
-  if f.name:match("%.lua$") and (not currentLayout or not shim) then add(f,role) end
- end
+ local shared,sharedNames={},{}
  if currentLayout then
-  local shared=json(API.."/contents/src/shared?ref="..commit)
-  for _,f in ipairs(shared) do
-   if f.name=="domination_bus.lua" then add(f,"src/shared");break end
+  local audioClient=role=="audio" or role=="passenger"
+  for _,f in ipairs(json(API.."/contents/src/shared?ref="..commit)) do
+   if f.name=="domination_bus.lua" or (audioClient and
+    (f.name=="domination_audio_service.lua" or f.name=="domination_audio_events.lua" or f.name=="domination_audio_player.lua")) then
+    shared[#shared+1]=f;sharedNames[f.name]=true
+   end
   end
  end
+ for _,f in ipairs(list) do
+  assert(type(f)=="table" and type(f.name)=="string","Invalid directory entry")
+  local shim=currentLayout and (sharedNames[f.name] or f.name=="domination_bridge_view.lua")
+  if f.name:match("%.lua$") and not shim then add(f,role) end
+ end
+ for _,f in ipairs(shared) do add(f,"src/shared") end
  for _,name in ipairs(required) do assert(names[name..".lua"],"Missing required file "..name) end
  local stage=join(root,".partial");local lines={}
  fs.makeDir(root)
