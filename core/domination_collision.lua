@@ -77,7 +77,7 @@ function K.protect(s,g)
  end
  local turnMargin=radius+5
  local turnAngle=math.abs(A.angle(heading,s.heading))
- if g.localManeuver and not g.travel and not g.avoidance and speed<=C.localManeuverSpeed and turnAngle<=C.localManeuverHeading and yaw<=C.alignRate+1 then
+ if g.localManeuver and not g.travel and not g.avoidance and speed<=C.localManeuverSpeed and turnAngle<=C.localManeuverHeading and yaw<=4 then
   -- An angular arc cannot sweep farther than radius times angle (radians).
   -- Include reaction and conservative yaw stopping distance.
   local swept=turnAngle+yaw+yaw*yaw/(2*math.max(.1,C.alignAccel*P.factor(s)))

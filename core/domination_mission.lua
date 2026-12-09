@@ -119,7 +119,7 @@ function M.resume(m,s)
   m.localManeuver=localY~=nil
   if localY then m.effectiveCruiseY=localY;m.dynamicCruise=nil elseif wasLocal then m.effectiveCruiseY=C.cruiseY end
   if m.dynamicCruise and not localY and not Guidance.dynamicAltitude(s,m.dest) then m.effectiveCruiseY=C.cruiseY;m.dynamicCruise=nil end
-  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,P.cruise(m))
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,P.cruise(m));m.departBraking=s.speed>.3 or nil
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end

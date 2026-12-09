@@ -260,7 +260,7 @@ function T.step(m,s,gas,diag,now)
  if range(s)>T.radius then return abort('TEST_AREA') end
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
-  g.y=math.max(q.y,V.floorY(s));g.climbLimit=1.4;g.descentLimit=.35;g.emergencyBrake=true
+  g.y=math.max(q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true
   if stopped(s) and good and gaps.ready and math.abs(s.y-g.y)<=1 then
    if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
    q.trial=q.trial+1;stage(q,s,'TRIAL_PREP')
@@ -318,7 +318,7 @@ function T.step(m,s,gas,diag,now)
   m.phase='ALT_HOLD';g.testBrakeMethod=method.brake
   q.brakePeakTilt=math.max(q.brakePeakTilt or 0,s.tilt)
   local elapsed=s.time-q.stageSince;local distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z))
-  local fallback=elapsed>=35 or range(s)+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))>T.radius-100 or gaps.fore<30+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
+  local fallback=(method.brake~='EMERGENCY' and diag.emergencyBrake==true) or elapsed>=35 or range(s)+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))>T.radius-100 or gaps.fore<30+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
   if fallback and not q.brakeFallback then q.brakeFallback=true;q.brakeMeasured={seconds=elapsed,distance=distance,endSpeed=s.speed} end
   g.emergencyBrake=method.brake=='EMERGENCY' or q.brakeFallback
   if s.speed<=.15 then
@@ -356,7 +356,7 @@ function T.step(m,s,gas,diag,now)
    if q.stage=='NAV_CRAB' then
     -- Same 6-block displacement relative to the original heading, reverse direction.
     local h=math.rad(n.heading);q.nav={x=s.x-6*math.cos(h),z=s.z+6*math.sin(h),heading=n.heading,started=s.time};stage(q,s,'NAV_TURN')
-   else q.nav=nil;q.y=math.min(C.guardY-15,C.cruiseY+55);stage(q,s,'UP') end
+   else q.nav=nil;q.heading=s.heading%360;q.verticalX=nil;q.verticalZ=nil;q.y=math.min(C.guardY-15,C.cruiseY+55);stage(q,s,'UP') end
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   end
  elseif q.stage=='UP' or q.stage=='DOWN' then
