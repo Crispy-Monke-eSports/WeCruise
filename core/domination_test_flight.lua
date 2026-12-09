@@ -149,6 +149,23 @@ function T.abort(m,s,reason)
  end
  stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
 end
+-- A measured overload terminates just the current direct experiment.
+function T.interruptOverstress(m,s)
+ local q=m.testFlight
+ if not q or not T.experimental(q.stage) then return false end
+ q.faultResults=q.faultResults or {}
+ q.faultResults[#q.faultResults+1]={name=q.stage,reason='KINETIC_OVERSTRESS',interrupted=true,
+  seconds=math.max(0,s.time-q.stageSince),peakTilt=math.max(q.trialPeakTilt or 0,s.tilt),
+  peakYaw=math.max(q.trialPeakYaw or 0,math.abs(s.yawRate)),peakSpeed=math.max(q.trialPeakSpeed or 0,s.speed),
+  peakSink=math.max(q.trialPeakSink or 0,-s.vyWorld),drop=q.trialY and math.max(0,q.trialY-math.min(q.trialMinY or s.y,s.y)) or nil,endY=s.y}
+ if q.stage=='FULL_FORWARD' then
+  q.faultResults[#q.faultResults+1]={name='FULL_BRAKE',reason='NO_CONTINUOUS_ACCELERATION',interrupted=true}
+  q.trial=modes.FULL_BRAKE
+ end
+ q.y=math.max(C.cruiseY,A.clamp(s.y,C.minY,C.guardY));q.recoveryY=nil
+ stage(q,s,'TRIAL_RECOVER');m.phase='ALT_HOLD';m.message='Test overload measured - recovering'
+ return true
+end
 -- Rebase monotonic timers after a computer reboot. Keep completed results
 -- and the authorized destination; never resume a raw actuator pulse blindly.
 function T.resume(m,s)

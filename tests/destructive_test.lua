@@ -38,4 +38,9 @@ for _,mode in ipairs({'SIDE_PORT','SIDE_STARBOARD'})do
  assert(out.M1==0 and out.M2==0 and out.T1==isolated.T1,'supervised isolated T1 command reaches allocation')
 end
 assert(T.motorOverride('SIDE_PORT').T1==-T.motorOverride('SIDE_STARBOARD').T1)
+local mission={testFlight=T.new(s,true),phase='ALT_HOLD'}
+mission.testFlight.trial=19;mission.testFlight.stage='OVERDRIVE_BANK_PORT'
+assert(T.interruptOverstress(mission,s))
+assert(mission.testFlight.stage=='TRIAL_RECOVER' and mission.testFlight.faultResults[1].reason=='KINETIC_OVERSTRESS' and mission.testFlight.faultResults[1].interrupted)
+assert(not T.interruptOverstress(mission,s),'same overload is not recorded twice')
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

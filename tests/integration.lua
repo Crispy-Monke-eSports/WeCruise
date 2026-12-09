@@ -277,7 +277,11 @@ attitude('y',0);run(4);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD'
 stallBearing='ship_propeller_bearing_aft_port_1';run(12);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and math.abs(targets.M1)<=C.degradedMax,'sustained actual bearing stop caps cruise without false latching')
 stallBearing=nil;run(30);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'rotation recovery restores envelope')
 -- Hardware fault: propulsion stopped, gyro remains best effort, no automatic route resume.
-stress=true;run(1.5);check(status.phase=='FAULT' and noDrive(),'overstress latches fault');stress=false;run(2);check(status.phase=='FAULT' and status.leveling and noDrive(),'recovered gyro but no route resume')
+local stressFlight=status.flightId
+stress=true;run(1.5);check(status.phase~='FAULT' and noDrive(),'temporary overload stops drive without losing route')
+stress=false;run(8);check(not status.faultLatched and status.flightId==stressFlight and status.leveling,'temporary overload recovers automatically')
+stress=true;run(6.5);check(status.phase=='FAULT' and noDrive(),'persistent overstress still latches fault')
+stress=false;run(2);check(status.phase=='FAULT' and status.leveling and noDrive(),'persistent fault does not auto-resume')
 check(flight('go2',d),'re-arm after health recovery');run(45)
 local priorEvents=table.concat(status.announcements,',');local priorId=status.flightId
 clock=clock+0.8;run(0.7)
@@ -307,7 +311,7 @@ connected=41;run(2);check(not flight('reject',d),'missing burner prevents new fl
 check(command('pending-recovery','plan',d),'pending route before recovery');run(.6);badPose=true;run(.9);check(status.phase=='SENSOR_RECOVERY' and status.departurePending,'pending plan retained');check(not command('recover-depart','depart',{planId='pending-recovery'}),'clearance refused during recovery');badPose=false;run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive(),'restored pending plan does not auto-depart')
 check(command('pending-recovery-hold','hold'),'cancel pending route');run(.6)
 check(flight('cancel-recovery',d),'armed route before recovery cancellation');run(2);badPose=true;run(.8);check(command('cancel-during-recovery','hold'),'hold cancels in recovery');badPose=false;run(4);check(status.phase=='HOLD' and not status.destination and not status.recovering and noDrive(),'no automatic resume after HOLD')
-check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(1.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
+check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(6.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'persistent hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
 -- Arrival on a separate short mission, with radar loss during descent.
 check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(15);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');terrainRefY=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
 pose.position.y=82;terrainRefY=80;run(14);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')

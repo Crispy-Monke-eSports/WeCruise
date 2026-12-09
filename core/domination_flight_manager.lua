@@ -82,6 +82,12 @@ function F:startTest(pose,id)
  m.planRevision=1
  self:clearIntent();self.store:publish(m);return true,'Test flight authorized; automatic base return'
 end
+function F:interruptTestOverstress(pose)
+ if not self:contract().movementAuthorized then return false end
+ local m=self.store:snapshot()
+ if not require('domination_test_flight').interruptOverstress(m,pose) then return false end
+ self:clearIntent();self.store:publish(m);return true
+end
 function F:abortTest(pose,reason)
  local m=self.store:snapshot();if not m.testFlight or m.testFlight.stage=='ABORT' or m.testFlight.stage=='RETURN' then return false end
  require('domination_test_flight').abort(m,pose,reason);self:clearIntent();self.store:publish(m);return true

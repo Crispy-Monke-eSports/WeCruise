@@ -45,3 +45,5 @@ The next authorized campaign runs historic trial indices 19,20,21,22,18,23. Rest
 ### Low-altitude retest campaign
 
 The next newly authorized campaign repeats historic indices 9–15, then 19–22, 18 and 23, without repeating completed high-altitude tests. The selection threshold is recorded starting lower radar clearance below 45 blocks in the 163df9c report, not a new flight-envelope gate. Best-effort recovery toward Y185 is extended to 180 seconds for this campaign. Existing checkpoints retain their prior selection. If altitude cannot be restored, continue and record actual conditions; classify any low-altitude results separately.
+
+A transient kinetic overload during a direct pulse is recorded as KINETIC_OVERSTRESS (interrupted) and advances through normal TRIAL_RECOVER. Do not retry the same extreme command automatically. Motor readback failures and persistent overload (5 seconds) still latch FAULT. The normal recovery regulator applies learned reduced actuator caps; later exact direct experiments remain distinct tests.

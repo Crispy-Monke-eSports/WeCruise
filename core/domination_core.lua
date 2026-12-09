@@ -221,6 +221,9 @@ local function stabilize()
     flight:restoreHold(s);restoreHold=false;persist()
    end
    if recovery then recoveryGood(s) end
+   if E.health.transientOverstress and not E.gas.fault and flight:interruptTestOverstress(s) then
+    Rec.event('test.kinetic_overstress',{issues=E.health.issues,caps=E.health.stressCaps,time=s.time});persist()
+   end
    local intent=flight:intentView(os.clock())
    local g,decision,safetyInput=evaluateRecorded(s,intent)
    if decision.arrivalLost then
@@ -256,16 +259,16 @@ local function stabilize()
    elseif stale then
     report('Level','Motor command superseded - propulsion corrected')
    elseif h.gyroFault then
-    report('Level','Gyro health unavailable or failed');if flight:view().dest and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
+    report('Level','Gyro health unavailable or failed');if flight:view().dest and not h.transientOverstress and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
    else
     report('Level',nil)
     if not bootReady and not flight.faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
      bootReady=true;runtime:setMode('READY');if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
-   if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and (E.health.blockDrive or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
+   if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and ((E.health.blockDrive and not E.health.transientOverstress) or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
-  if recovery and flight:view().dest and ((E.health.time and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
+  if recovery and flight:view().dest and ((E.health.time and not E.health.transientOverstress and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   -- Main-thread peripheral writes may already have yielded for a tick.
   -- Do not add a second mandatory tick to an iteration that already took one.
   E.loopWork=os.clock()-start;runtime:heartbeat('Level',start)

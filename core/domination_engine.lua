@@ -20,6 +20,39 @@ validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 local zeroSince,discrepancies,stallSince={},{},{}
+-- The cap is learned per actuator group, with symmetric lift/main allocation.
+-- Keep it for this Core session; only slowly probe upward after a quiet minute.
+local stressSince,stressCaps,stressLast,stressProbe={},{},{},{}
+local function stressGroup(n) return C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main' end
+local groupMax={lift=C.liftMax,side=C.sideMax,main=C.mainMax}
+local function derate(snapshot,now)
+ local affected={}
+ for n,m in pairs(snapshot.motors) do
+  if m.overstress==true then
+   affected[n]=true
+   if m.network~=nil then
+    for other,row in pairs(snapshot.motors) do if row.network==m.network then affected[other]=true end end
+   end
+  end
+ end
+ local reductions={}
+ for n in pairs(affected) do
+  local m=snapshot.motors[n];local group=stressGroup(n)
+  local base=math.min(stressCaps[group] or groupMax[group],math.abs(E.cmd[n] or m.target or groupMax[group]))
+  if not A.finite(base) then base=0 end
+  local cap=math.max(0,math.floor(base*.75))
+  reductions[group]=math.min(reductions[group] or groupMax[group],cap)
+ end
+ for group,max in pairs(groupMax) do
+  if reductions[group] then
+   stressCaps[group]=reductions[group];stressLast[group]=now;stressProbe[group]=now
+  elseif stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
+   stressCaps[group]=math.min(max,stressCaps[group]+1);stressProbe[group]=now
+   if stressCaps[group]>=max then stressCaps[group]=nil end
+  end
+ end
+ snapshot.stressCaps={lift=stressCaps.lift,main=stressCaps.main,side=stressCaps.side}
+end
 local function apply(out,refresh,lease,experiment)
  local jobs,errors={},{};local stale=false
  for _,n in ipairs(names) do
@@ -70,8 +103,15 @@ function E.pollHealth()
     -- Revision capture and health policy stay here; raw reads belong to HAL.
     H.motor(motor,m)
     m.expected=expected
-    if m.overstress==true then error('overstressed network') end
     assert(A.finite(m.target),m.targetError or 'invalid target')
+    if m.overstress==true then
+     stressSince[motor]=stressSince[motor] or os.clock()
+     zeroSince[motor]=nil;discrepancies[motor]=nil
+     m.stressSeconds=os.clock()-stressSince[motor]
+     m.transientOverstress=m.stressSeconds<5
+     error('overstressed network')
+    end
+    stressSince[motor]=nil
     local now=os.clock();local stable=expected~=nil and not inFlight and not writing[motor] and revision==revisions[motor]
      and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
     if stable and math.abs(m.target-expected)>C.motorTolerance then
@@ -102,7 +142,12 @@ function E.pollHealth()
   end
  end
  parallelJobs(jobs)
- snapshot.time=os.clock();E.health=snapshot;return snapshot
+ snapshot.time=os.clock()
+ derate(snapshot,snapshot.time)
+ local transient=#snapshot.issues>0
+ for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
+ snapshot.transientOverstress=transient
+ E.health=snapshot;return snapshot
 end
 function E.healthForFlight(now,g)
  local h=E.health
@@ -113,12 +158,35 @@ function E.healthForFlight(now,g)
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps}
 end
 function E.update(s,g,lease)
  local h=E.healthForFlight(s.time,g)
  if not s.pressure then h.degraded=true end
  local out,diag=F.step(E.controller,s,g,h)
+ -- Derate normal outputs symmetrically to preserve the intended pitch,
+ -- roll and differential yaw ratios. Direct test commands are deliberately
+ -- unmodified; their overload interrupts the pulse in Core.
+ local caps=h.stressCaps or {};local groups={lift={},main={},side={}}
+ for n,v in pairs(out) do
+  if not (diag.testOverride and diag.testOverride[n]~=nil) then
+   local list=groups[stressGroup(n)];list[#list+1]=n
+  end
+ end
+ for group,list in pairs(groups) do
+  local cap=caps[group]
+  if cap then
+   local peak=0;for _,n in ipairs(list)do peak=math.max(peak,math.abs(out[n]))end
+   if peak>cap then for _,n in ipairs(list)do out[n]=A.round(out[n]*cap/peak)end end
+  end
+ end
+ diag.stressCaps=caps;diag.stressLimited=true
+ if not caps.lift and not caps.main and not caps.side then diag.stressLimited=false end
+ if caps.main then
+  E.controller.appliedMain=(out.M1+out.M2)/2;E.controller.main=E.controller.appliedMain
+  E.controller.yaw=(out.M1-out.M2)/2;diag.appliedMain=E.controller.appliedMain
+ end
+ if caps.side then E.controller.side=out.T1 end
  -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
  local ok,err,stale=apply(out,false,lease,diag.testOverride and diag.testActuation or nil)
