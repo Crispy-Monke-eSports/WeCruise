@@ -37,7 +37,9 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   cruiseBiasActive=not not safeLongCruise
   local factor=trackingGoal/math.max(distance,0.001)
   local a=math.rad(s.heading);local dx,dz=ex*factor-s.vxWorld,ez*factor-s.vzWorld
-  local sideError=math.cos(a)*dx-math.sin(a)*dz
+  local sideVelocity=math.cos(a)*s.vxWorld-math.sin(a)*s.vzWorld
+  local sideTarget=(math.cos(a)*ex-math.sin(a)*ez)*factor
+  local sideError=sideTarget-sideVelocity
   local forwardError=math.sin(a)*dx+math.cos(a)*dz
   local turnScale=clamp(1-math.abs(err)/65,0.15,1)
   local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
@@ -87,7 +89,20 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
    m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/1.2,0,1)))
   end
-  t=clamp(C.sideSign*sideGain*sideError,-sideCap,sideCap)
+  local sideFF=0
+  if strongSide and math.abs(sideTarget)>.001 then
+   -- Isolated tests show asymmetric lateral drag. Use only a fraction of
+   -- the estimated steady RPM, pressure/load corrected, so the feedback
+   -- does not have to create a large steady velocity error.
+   local gain=sideTarget>0 and C.localSideFFPositive or C.localSideFFNegative
+   local correction=math.sqrt(clamp(C.localSideReferenceFactor/P.factor(s),.5,2))
+   local alongSide=sideVelocity*(sideTarget>0 and 1 or -1)
+   local fade=clamp((math.abs(sideTarget)-alongSide)/C.localSideFFBand,0,1)
+   sideFF=clamp(sideTarget*gain*correction,-sideCap,sideCap)*fade
+  end
+  detail.sideTarget=sideTarget;detail.sideVelocity=sideVelocity;detail.sideFeedforward=sideFF
+  t=clamp(C.sideSign*(sideGain*sideError+sideFF),-sideCap,sideCap)
+  if strongSide and math.abs(sideVelocity)>=math.abs(sideTarget) and t*C.sideSign*sideVelocity>0 then t=0 end
   if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
   if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
    m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
@@ -115,6 +130,11 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   else
    f.main=slew(f.main,m,math.abs(m)<math.abs(f.main) and C.mainFall or C.mainSlew*accelScale,dt)
   end
+  -- Never keep driving an already overspeed lateral axis while slewing
+  -- toward braking. A sign reversal then uses the normal bounded ramp.
+  if strongSide and t*f.side<=0 and math.abs(f.side)>0 and
+   math.abs(detail.sideVelocity or 0)>=math.abs(detail.sideTarget or 0) and
+   f.side*C.sideSign*(detail.sideVelocity or 0)>0 then f.side=0 end
   f.side=slew(f.side,t,strongSide and C.localSideSlew or C.sideSlew,dt)
   f.main=clamp(f.main,-driveCap,driveCap)
   -- Revoke high lateral authority in the same tick when entering a lower

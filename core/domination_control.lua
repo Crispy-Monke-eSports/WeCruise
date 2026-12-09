@@ -23,8 +23,12 @@ function F.step(f,s,g,health)
   if not (g and g.reverseAuthorized) and s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)<=0.15 then f.main=0 end
  end
  local yaw=round(f.yaw)
- local individualCap=math.min(C.mainMax,math.max(driveCap,math.abs(yaw)))
- if g and g.precisionDriveLimit then individualCap=math.min(individualCap,translationDetail.strongSide and math.max(g.precisionDriveLimit,math.abs(yaw)) or g.precisionDriveLimit) end
+ -- A lateral maneuver needs independent differential yaw compensation.
+ -- Reserve that differential without stealing its small common forward
+ -- command; never increase the common longitudinal budget itself.
+ local strongSide=translationDetail.strongSide
+ local individualCap=math.min(C.mainMax,strongSide and driveCap+math.abs(yaw) or math.max(driveCap,math.abs(yaw)))
+ if g and g.precisionDriveLimit then individualCap=math.min(individualCap,strongSide and g.precisionDriveLimit+math.abs(yaw) or g.precisionDriveLimit) end
  local room=math.max(0,individualCap-math.abs(yaw))
  local main=round(clamp(f.main,-room,room))
  -- Apply feedforward for the new, actually allocated propulsion command in the same tick.

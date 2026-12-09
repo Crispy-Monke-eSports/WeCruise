@@ -104,6 +104,12 @@ return {
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
  -- Short forward/lateral maneuvers at observed safe height, not full cruise.
  localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=48,localSideRPM=256,localSideKp=800,localSideSlew=96,localSideYawMax=96,
+ -- Isolated T1 at Y185: about .33/.42 b/s and 1.36 deg/s residual yaw.
+ -- Provisional partial drag feedforward; feedback and speed envelope win.
+ localSideFFPositive=430,localSideFFNegative=540,localSideReferenceFactor=.60,localSideFFBand=.05,
+ localSideYawFF=-.23,localSideYawSlew=64,localSideYawTrimMax=24,
+ -- Emergency-only collective reserve; ordinary liftHigh stays 56 RPM.
+ liftRecoverySink=1.5,liftRecoveryError=.6,liftRecoveryFullError=2,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.

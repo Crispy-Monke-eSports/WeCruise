@@ -57,4 +57,34 @@ assert(math.abs(side.side)<=64,'blocked corridor revokes high T1 authority')
 side.side=256;localGoal.localTranslation=false;localGoal.brakeOnly=false;localGoal.arrivalPrecision=true
 Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,12,false,1)
 assert(math.abs(side.side)<=12,'arrival retains fine precision budget')
+-- Measured T1 drag feedforward is local only, sign-correct, and
+-- removed as the actual body-axis velocity reaches its target.
+localGoal={x=6,z=0,y=185,heading=0,localManeuver=true,localTranslation=true,reverseAuthorized=true,speedLimit=.35,precisionDriveLimit=48}
+side=F.new();s.vxWorld=.20;s.speed=.20
+local _,_,_,_,_,_,_,_,_,dff=Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,24,false,1)
+assert(dff.sideFeedforward>0 and dff.sideP>0,'positive lateral feedforward under target')
+s.vxWorld=.35;s.speed=.35;side.side=-256
+local _,tcmd,_,_,_,_,_,_,_,atLimit=Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,24,false,1)
+assert(atLimit.sideFeedforward==0 and tcmd*C.sideSign<=1e-8 and side.side*C.sideSign<=1e-8,'no positive T1 drive at lateral speed limit')
+localGoal.x=-6;s.vxWorld=-.2;s.speed=.2
+local _,_,_,_,_,_,_,_,_,neg=Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,24,false,1)
+assert(neg.sideFeedforward<0 and math.abs(neg.sideFeedforward)>dff.sideFeedforward,'asymmetric measured lateral feedforward')
+local Yaw=require('domination_yaw')
+side.side=256;side.yTrim=0;s.yawRate=0
+local _,_,_,_,_,_,yd=Yaw.step(side,s,localGoal,.1,0,0,false,256,0,true)
+assert(math.abs(yd.sideFF-256*C.localSideYawFF)<1e-8,'local yaw compensation uses new calibration')
+local _,_,_,_,_,_,ordinaryYaw=Yaw.step(side,s,{travel=true,fullCruise=true},.1,0,0,false,256,0,false)
+assert(ordinaryYaw.sideFF==256*C.feedforward.yawSide,'cruise yaw feedforward unchanged')
+local Vertical=require('domination_vertical_regulator')
+s.vxWorld=0;s.speed=0;s.vyWorld=-5.276;s.y=185;H.scan(s,70)
+local vg={x=0,z=0,y=185,heading=0,climbLimit=.6,descentLimit=0}
+local _,_,_,_,lift,_,_,_,vd=Vertical.step(F.new(),s,vg,{},.1,0,0)
+assert(vd.liftRecovery==1 and vd.liftCeiling==64 and math.abs(lift.S1)==64,'excessive sink uses full available collective')
+local _,_,_,_,_,_,_,_,blocked=Vertical.step(F.new(),s,{x=0,z=0,y=185,heading=0,radarClimbBlocked=true},{},.1,0,0)
+assert(blocked.liftCeiling==56,'overhead obstruction forbids additional collective')
+local _,_,_,_,_,_,_,_,fault=Vertical.step(F.new(),s,vg,{gyroFault=true},.1,0,0)
+assert(fault.liftCeiling==56,'gyro fault forbids additional collective')
+s.vyWorld=0
+local _,_,_,_,_,_,_,_,steady=Vertical.step(F.new(),s,vg,{},.1,0,0)
+assert(steady.liftCeiling==56 and steady.liftRecovery==0,'ordinary cruise collective unchanged')
 print('PASS: passenger low altitude, turn corridor, cruise stability and predictive gas braking')
