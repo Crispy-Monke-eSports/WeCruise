@@ -105,6 +105,7 @@ row.rangeStarted,row.rangeFinished,row.contactStarted,row.contactFinished=15,15,
 local group={distance=100,ready=true}
 R.record('radar',{snapshot={hits={down_0=hit},readings={down_0=row},groups={fore=group},obstacles={fore=group},downReadings={down_0={raw=1,kind='terrain'}}}})
 local goal={x=1,y=2,z=3};R.record('safety',{goal=goal,decision={goal=goal,requestedGoal=goal},replay={intent={goal=goal}}})
+R.record('navigation',{mission={testFlight={results={1}},phase='CRUISE'},replay={before={testFlight={results={1}},phase='REALIGN'}}})
 R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording')
 local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
 assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
@@ -113,6 +114,8 @@ assert(data.obstaclesFromGroups and not data.obstacles and data.downReadingsFrom
 assert(data.readings.down_0.sameAcquisitionTime and not data.readings.down_0.finished and data.readings.down_0.started==15)
 local safety=textutils.unserializeJSON(files[path..'safety.jsonl']:match('token%d+')).data
 assert(safety.goalFromDecision and not safety.goal and safety.decision.requestedGoalFromIntent and not safety.decision.requestedGoal)
+local navrow=textutils.unserializeJSON(files[path..'navigation.jsonl']:match('token%d+')).data
+assert(navrow.replay.beforeFromMission[1]=='testFlight' and not navrow.replay.before.testFlight and navrow.replay.before.phase=='REALIGN' and navrow.mission.testFlight.results[1]==1)
 R.finish('ARRIVED');now=30;R.tick();assert(manifest().completed,'normal arrival tail closes')
 local countBefore=manifest().written.events
 local savedPose=manifest().written.pose or 0

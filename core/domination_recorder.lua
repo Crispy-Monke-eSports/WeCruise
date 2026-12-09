@@ -128,6 +128,18 @@ function R.record(name,data,critical)
   end
  end
  if name=='radar' and type(row.snapshot)=='table' then compactRadar(row.snapshot) end
+ if name=='navigation' and type(row.mission)=='table' and type(row.replay)=='table' and type(row.replay.before)=='table' then
+  local before=row.replay.before;local aliases={}
+  -- The large arrival assessment and accumulated test results often match
+  -- exactly. Encode each unchanged top-level field once, never across rows.
+  for k,v in pairs(before) do
+   if type(k)=='string' and row.mission[k]~=nil and equal(v,row.mission[k]) then aliases[#aliases+1]=k end
+  end
+  if #aliases>0 then
+   table.sort(aliases);for _,k in ipairs(aliases) do before[k]=nil end
+   row.replay.beforeFromMission=aliases
+  end
+ end
  if name=='safety' and type(row.decision)=='table' then
   local d=row.decision;local intent=row.replay and row.replay.intent
   if row.goal~=nil and equal(row.goal,d.goal) then row.goal=nil;row.goalFromDecision=true end
@@ -243,7 +255,7 @@ local function requireSpace(a,path,stage,required)
  return free
 end
 local function schema()
- return {version=1,replayContextVersion=1,exactAliasesVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
+ return {version=1,replayContextVersion=1,exactAliasesVersion=2,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
 -- JSON object key order is not a property of the recorded values.
 local function sameMetadata(a,b)

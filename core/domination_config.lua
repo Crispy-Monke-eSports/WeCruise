@@ -42,7 +42,7 @@ return {
  -- Mixer in equivalent force units: 1=linear approximation, 2=quadratic model.
  -- Set only after measuring thrust vs RPM. Neutral RPM is not a calibrated hover point.
  thrustExponent=1,
- brakeAccel=0.36, emergencyBrakeAccel=0.45, brakeDelay=3, referenceSpeed=8, -- conservative service/emergency models; real trials 1.6-1.8 b/s^2
+ brakeAccel=0.45, emergencyBrakeAccel=0.60, brakeDelay=3, referenceSpeed=8, -- conservative service/emergency models; real trials 1.6-1.8 b/s^2
  -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
@@ -58,7 +58,7 @@ return {
  feedforward={pitchMain=1.5,rollMain=0,pitchSide=0,rollSide=0,yawSide=-0.30},
  yawKp=0.18,yawKd=60,yawKi=0.3,yawTrimMax=12,
  -- Turn in place before cruise, with a gentler rate near the target and at speed.
- alignRate=4.5,alignAccel=0.7,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
+ alignRate=5,alignAccel=0.7,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
  mainSlew=36,mainFall=96,sideSlew=32,yawSlew=24,
  recoveryRamp=12,limitFall=110,stableDwell=3,
  reprobeDwell=20,reprobeRamp=2,
@@ -78,7 +78,7 @@ return {
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
 
  -- limits
- mainMax=256, sideMax=128, yawMax=40, alignYawMax=128, degradedMax=96,
+ mainMax=256, sideMax=128, yawMax=40, alignYawMax=192, degradedMax=96,
  liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
  gasMax=500,
  guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
@@ -103,7 +103,7 @@ return {
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
  -- Short forward/lateral maneuvers at observed safe height, not full cruise.
- localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=24,
+ localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=48,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.

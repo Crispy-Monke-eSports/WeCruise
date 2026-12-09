@@ -72,7 +72,7 @@ function F:startTest(pose,id)
  if not Test.eligible(pose) then return false,'Test kräver stillastående skepp och friska sensorer' end
  local m=self.store:snapshot();local ok,msg=M.plan(m,Test.base(),pose,id);if not ok then return false,msg end
  ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
- m.testFlight=Test.new(pose)
+ m.testFlight=Test.new(pose,true)
  if Test.atBase(pose) then
   m.localManeuver=nil;m.dynamicCruise=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
  else

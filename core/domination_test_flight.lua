@@ -95,12 +95,19 @@ function T.atBase(s)
  local hover=R.hoverClearance(s)
  return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and hover>=1-1e-6 and hover<=1+.35 and T.eligible(s)
 end
-function T.new(s)
- return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
+function T.new(s,remaining)
+ local q={version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
+ if remaining then
+  q.remainingOnly=true;q.trial=modes.YAW_STARBOARD
+  q.priorResultsCommit='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a'
+ end
+ return q
 end
 function T.valid(q)
  if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
+ if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
+ if q.remainingOnly and (q.priorResultsCommit~='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' or not q.trial or q.trial<modes.YAW_STARBOARD) then return false end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
  if q.stage=='REVALIDATE' and not ({CLIMB=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
@@ -195,6 +202,10 @@ function T.step(m,s,gas,diag,now)
  local trial=trials[q.trial or 0];local method=methods[q.index]
  local function abort(reason)
   local phase=q.stage
+  if q.remainingOnly and phase=='CLIMB' and reason~='TEST_TIME_LIMIT' then
+   q.climbOutcome=reason;q.y=A.clamp(s.y,C.minY,C.guardY);stage(q,s,'TRIAL_PREP')
+   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true;return g
+  end
   local comparison=phase=='CLIMB' or phase=='TURN' or phase=='ACCEL' or phase=='BRAKE' or phase=='SETTLE'
   local nav=phase=='NAV_PREP' or phase=='NAV_CRAB' or phase=='NAV_TURN' or phase=='NAV_FORWARD'
   if reason~='TEST_TIME_LIMIT' and (comparison or nav or phase=='UP' or phase=='DOWN') then
@@ -345,7 +356,9 @@ function T.step(m,s,gas,diag,now)
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
   g.departureSettling=math.abs(s.y-q.y)<=P.departTolerance()
-  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and good then stage(q,s,'TURN') end
+  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and good then
+   stage(q,s,q.remainingOnly and 'TRIAL_PREP' or 'TURN')
+  end
  elseif q.stage=='TURN' then
   m.phase='REALIGN';g.alignTurn=true;g.testTurn=true;g.testTurnProfile=method.turn
   q.turnPeakYaw=math.max(q.turnPeakYaw or 0,math.abs(s.yawRate));q.turnPeakTilt=math.max(q.turnPeakTilt or 0,s.tilt)

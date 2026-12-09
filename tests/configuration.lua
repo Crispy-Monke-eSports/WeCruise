@@ -7,7 +7,7 @@ local function compare(old,new,path)
   check(type(new)=='table',path..' table preserved')
   for k,v in pairs(old)do
    -- These two historical fields selected/configured the deleted single-radar model.
-   local changed={brakeAccel=.36,alignRate=4.5,alignYawMax=128,mainSlew=36,recoveryRamp=12,climbMax=1.8,cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,buildId='passenger-performance-20261209'}
+   local changed={brakeAccel=.45,alignRate=5,alignYawMax=192,localManeuverRPM=48,mainSlew=36,recoveryRamp=12,climbMax=1.8,cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,buildId='passenger-performance-20261209'}
    if path=='baseline' and changed[k]~=nil then check(new[k]==changed[k],k..' calibrated after recorded flight')
    elseif path=='baseline' and k=='recorderCriticalQueue' then check(new[k]==256,'critical recorder queue intentionally increased')
    elseif path=='baseline' and (k=='fixedRadarLayout' or k=='arrivalDwell' or k=='localManeuverCone') then check(new[k]==nil,k..' removed')

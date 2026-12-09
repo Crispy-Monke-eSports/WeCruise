@@ -56,6 +56,14 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(data["goal"], goal)
         self.assertEqual(data["decision"]["requestedGoal"], goal)
         self.assertIsNot(data["goal"], data["decision"]["goal"])
+        nav = {"mission": {"testFlight": {"results": [1]}, "phase": "CRUISE"},
+               "replay": {"before": {"phase": "REALIGN"}, "beforeFromMission": ["testFlight"]}}
+        expand_exact_aliases("navigation", nav)
+        self.assertEqual(nav["replay"]["before"], {"phase": "REALIGN", "testFlight": {"results": [1]}})
+        self.assertIsNot(nav["replay"]["before"]["testFlight"], nav["mission"]["testFlight"])
+        all_same = {"mission": {"phase": "HOLD"}, "replay": {"before": [], "beforeFromMission": ["phase"]}}
+        expand_exact_aliases("navigation", all_same)
+        self.assertEqual(all_same["replay"]["before"], {"phase": "HOLD"})
         empty = {"snapshot": {"readings": []}}
         expand_exact_aliases("radar", empty)
         self.assertEqual(empty, {"snapshot": {"readings": []}})

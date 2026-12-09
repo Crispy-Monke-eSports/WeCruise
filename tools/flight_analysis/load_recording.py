@@ -41,6 +41,16 @@ def expand_exact_aliases(stream, data):
             if row.pop("sameAcquisitionTime", False):
                 for key in ("finished", "rangeStarted", "rangeFinished", "contactStarted", "contactFinished"):
                     row[key] = row["started"]
+    if stream == "navigation" and isinstance(data.get("replay"), dict):
+        replay = data["replay"]
+        aliases = replay.pop("beforeFromMission", None)
+        if aliases is not None:
+            before = replay["before"]
+            # An entirely aliased Lua table may serialize as an empty array.
+            if before == []:
+                before = replay["before"] = {}
+            for key in aliases:
+                before[key] = deepcopy(data["mission"][key])
     if stream == "safety" and isinstance(data.get("decision"), dict):
         decision = data["decision"]
         if data.pop("goalFromDecision", False):
