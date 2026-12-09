@@ -15,7 +15,7 @@ function M.step(f,s,g,health,dt,use,scale)
  local rollSoft=maneuver and C.maneuverSoftTilt or C.softTilt
  local rateSoft=maneuver and C.maneuverSoftRate or C.softRate
  if maneuver then pitchSoft=C.maneuverSoftTilt end
- local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>rollSoft or s.tilt>math.max(pitchSoft,rollSoft)+0.3 or tiltRate>rateSoft or math.abs(s.yawRate)>(g and g.alignTurn and C.alignRate+1 or C.softRate) or use>0.73
+ local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>rollSoft or s.tilt>math.max(pitchSoft,rollSoft)+0.3 or tiltRate>rateSoft or math.abs(s.yawRate)>(maneuver and C.alignRate+1 or g and g.alignTurn and 4 or C.softRate) or use>0.73
  local warning=attitudeWarning or math.abs(s.vyWorld)>2
  local cruise=g and g.travel and g.fullCruise and not f.precision and not g.brakeOnly
  local actualMain=math.abs(f.appliedMain or f.main)

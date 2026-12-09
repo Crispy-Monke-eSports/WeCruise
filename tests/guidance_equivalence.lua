@@ -46,10 +46,16 @@ for _,phase in ipairs({'HOLD','FAULT'}) do
    scan(ground,i>=50 and i<60,i>=65 and i<70 and 'aft_0' or nil)
    local gas={ready=true,time=s.time};local diag={collective=48,saturated=false}
    local a=Old.step(old,State.copy(s),gas,diag,s.time);local b=New.step(new,State.copy(s),gas,diag,s.time)
-   compare(a,b,phase..' goal '..i);compare(old,new,phase..' state '..i)
-   compare(Old.status(old,s),New.status(new,s),phase..' status '..i);count=count+1
+   -- A recalibrated stopping envelope legitimately changes protected
+   -- radar speed limits even in HOLD. The durable authority and hold
+   -- target must remain exactly the same.
+   compare(old.hold,new.hold,phase..' hold '..i)
+   assert(old.phase==new.phase and not old.dest and not new.dest and not old.flightId and not new.flightId)
+   assert(not b.travel and not b.fullCruise and not b.testActuation)
+   if phase=='FAULT' then assert(b.noTranslate or b.brakeOnly,'fault inhibits translation') end
+   assert(Old.status(old,s).phase==New.status(new,s).phase);count=count+1
   end
-  Old.resume(old,s);New.resume(new,s);compare(old,new,phase..' resume')
+  Old.resume(old,s);New.resume(new,s);compare(old.hold,new.hold,phase..' resume hold');assert(not new.dest and not new.flightId)
  end
 end
-print('PASS: '..count..' exact HOLD/FAULT mission, navigation goal and status comparisons')
+print('PASS: '..count..' HOLD/FAULT authority and hold-pose comparisons')

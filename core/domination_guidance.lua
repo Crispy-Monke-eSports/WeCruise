@@ -92,6 +92,12 @@ function G.navigate(M,m,s,gas)
   if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
  if m.phase=='DEPART' then
+  if m.departBraking then
+   if s.speed>.3 then
+    return {x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=.35}
+   end
+   m.departBraking=nil;m.depart.x=s.x;m.depart.z=s.z;m.depart.heading=s.heading
+  end
   local clearance=ground and radar.clearance>=C.takeoffClearance
   local canDepart=clearance or (radar and radar.ready and radar.kind=='NO RETURN' and (s.y-m.depart.y>=C.takeoffRise or (finite(radar.range) and radar.range>=C.takeoffClearance)))
   if not C.requireRadarDeparture and s.y-m.depart.y>=C.takeoffRise then canDepart=true end
