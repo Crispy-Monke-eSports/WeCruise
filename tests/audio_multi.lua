@@ -3,6 +3,22 @@ package.path='src/shared/?.lua;'..package.path
 local P=require('domination_audio_player')
 local function check(ok,msg)assert(ok,msg)end
 local clock=0;os.clock=function()return clock end;sleep=function(t)clock=clock+t end
+local timers,id={},0
+os.startTimer=function(t)id=id+1;timers[id]=clock+t;return id end
+os.cancelTimer=function(i)timers[i]=nil end
+os.pullEvent=function()return coroutine.yield()end
+parallel={waitForAll=function(...)
+ local threads={}
+ local function resume(co,...)local ok,e=coroutine.resume(co,...);assert(ok,e)end
+ for _,fn in ipairs({...})do local co=coroutine.create(fn);threads[#threads+1]=co;resume(co)end
+ while true do
+  local active=false;for _,co in ipairs(threads)do if coroutine.status(co)~='dead' then active=true end end
+  if not active then return end
+  local earliest,at;for k,v in pairs(timers)do if not at or v<at then earliest,at=k,v end end
+  assert(earliest,'expected pending timer');clock=math.max(clock,at);timers[earliest]=nil
+  for _,co in ipairs(threads)do if coroutine.status(co)~='dead' then resume(co,'timer',earliest)end end
+ end
+end}
 package.loaded['cc.audio.dfpwm']={make_decoder=function()return function(raw)
  local samples={};for i=1,#raw*8 do samples[i]=1 end;return samples
 end end}

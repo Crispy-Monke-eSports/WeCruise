@@ -60,7 +60,7 @@ local OUTRO = FADE_UP + MUSIC_HOLD + FADE_OUT
 local voiceEnd = INTRO + fs.getSize(voicePath) * 8
 local finish = voiceEnd + OUTRO
 if start then
-    if utc()>start+100 then print('Audio skipped: missed start');return false end
+    if utc()>start+1000 then print('Audio skipped: missed start');return false end
     if finish/48>opts.endUtc-opts.startUtc then print('Audio skipped: voice exceeds scheduled slot');return false end
     if opts.music or opts.voice then
         if not matches(musicPath,opts.music,cancel) or not matches(voicePath,opts.voice,cancel) then
@@ -149,14 +149,15 @@ local function run()
             end
             if cancel() then return false end
             local skew=utc()-start
-            if skew>100 then print('Audio skipped: preparation late '..skew..'ms');return false end
+            if skew>1000 then print('Audio skipped: preparation late '..skew..'ms');return false end
             print('Audio start offset: '..skew..'ms')
         end
         -- Independent workers share the mixed PCM and a bounded lag budget.
         local firstAccepted, dropped=nil,{}
-        local deadline=os.clock()+2.5
-        -- Abandon an underrun rather than audibly replaying far behind peers.
-        local latest=start and start+pos/48+500
+        local deadline=os.clock()+4
+        -- Once playback has begun, server tick lag affects all ship clients.
+        -- Do not drop a healthy speaker merely because UTC advanced faster
+        -- than CraftOS; isolate it by its actual buffer response instead.
         local tasks={}
         for i,s in ipairs(live) do
             tasks[i]=function()
@@ -167,7 +168,7 @@ local function run()
                 end
                 while not cancel() do
                     local now=os.clock()
-                    if now>=deadline or (latest and utc()>latest) or (firstAccepted and now-firstAccepted>=0.15) then
+                    if now>=deadline or (firstAccepted and now-firstAccepted>=0.75) then
                         drop('buffer timeout');return
                     end
                     local ok,accepted=pcall(s.playAudio,buffer,SPEAKER_VOLUME)
@@ -175,7 +176,7 @@ local function run()
                     if not ok then drop('peripheral error');return end
                     if accepted then
                         now=os.clock()
-                        if (latest and utc()>latest) or (firstAccepted and now-firstAccepted>=0.15) then drop('late acceptance');return end
+                        if (firstAccepted and now-firstAccepted>=0.75) then drop('late acceptance');return end
                         firstAccepted=firstAccepted or now
                         return
                     end

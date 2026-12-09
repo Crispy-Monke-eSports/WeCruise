@@ -62,11 +62,18 @@ local a,b,slow=speaker('a'),speaker('b'),speaker('slow',true)
 local opts={startUtc=2000,endUtc=28000,volume=1.5,music=P.describe('music'),voice=P.describe('voice')}
 assert(P.play({a,b,slow},'music','voice',nil,opts))
 assert(a.start==2000 and b.start==2000,'same scheduled initial acceptance')
-assert(slow.stops==1 and slow.calls<=3,'stalled speaker isolated quickly')
+assert(slow.stops==1 and slow.calls<=9,'stalled speaker isolated quickly')
 assert(a.volume==1.5 and #a.buffers==#b.buffers and #a.buffers>1)
 for i,buf in ipairs(a.buffers)do assert(buf==b.buffers[i],'one mixed buffer shared across speakers')end
-local late=speaker('late');now=2300
+local modestLag=speaker('lag');now=2500
+assert(P.play(modestLag,'music','voice',nil,opts) and modestLag.start==2500,'modest scheduler delay no longer drops whole announcement')
+local late=speaker('late');now=3500
 assert(not P.play(late,'music','voice',nil,opts) and late.calls==0)
+-- UTC may advance during playback even if the local peripheral remains healthy.
+local lagged=speaker('server-lag');now=0
+local accept=lagged.playAudio
+lagged.playAudio=function(buffer,volume)local ok=accept(buffer,volume);now=now+1200;return ok end
+assert(P.play(lagged,'music','voice',nil,opts) and #lagged.buffers>10,'server lag after start does not silence a healthy speaker')
 local mismatch=speaker('mismatch');now=0
 local old=opts.voice;opts.voice={bytes=old.bytes,checksum='0:0'}
 assert(not P.play(mismatch,'music','voice',nil,opts) and mismatch.calls==0)

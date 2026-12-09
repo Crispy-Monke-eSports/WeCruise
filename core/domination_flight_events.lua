@@ -92,14 +92,14 @@ function E.audioSchedule(s,st)
   for i=s.cursor+1,count do
    local name=ledger[i]
    if E.validName(name) then
-    local start=math.max(now+2000,s.tail)
+    local start=math.max(now+5000,s.tail)
     local manifest=s.manifest
     local voice=manifest and manifest.voices[name]
     local known=manifest and asset(manifest.music) and asset(voice)
     local duration=known and (25500+math.ceil(voice.bytes/6)) or s.slot
     local entry={name=name,startUtc=start,endUtc=start+duration}
     if known then entry.music=manifest.music;entry.voice=voice end
-    s.entries[i]=entry;s.tail=entry.endUtc+500
+    s.entries[i]=entry;s.tail=entry.endUtc+2000
    end
   end
  end

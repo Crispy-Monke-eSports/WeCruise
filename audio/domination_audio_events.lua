@@ -33,7 +33,7 @@ function A.sync(a,st)
    and type(entry.startUtc)=='number' and type(entry.endUtc)=='number'
    and entry.startUtc%1==0 and entry.endUtc%1==0
    and entry.endUtc>entry.startUtc and entry.endUtc-entry.startUtc<=3600000
-   and type(st.statusUtc)=='number' and entry.startUtc>=st.statusUtc-100
+   and type(st.statusUtc)=='number' and entry.startUtc>=st.statusUtc-1000
   if enabled and type(name)=='string' and #name<=64 and name:match('^[a-z][a-z0-9_%-]*$')
    and ((scheduled and valid) or (not scheduled and (not first or (st.departurePending and name=='before_departure')))) then
    a.queue[#a.queue+1]={id=id,name=name,ordinal=i,generation=a.generation,

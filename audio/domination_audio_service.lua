@@ -61,12 +61,12 @@ function S:run()
     local targets=speakers(self.role,self.legacy)
     local voice=announcements..job.name..'.dfpwm'
     if #targets==0 then
-     if self.role=='audio' then print('No speaker; skipped '..job.name) end
+     print('No speaker; skipped '..job.name)
      return
     end
     if not exists(voice) then print('Ljudfil saknas; hoppar över '..job.name);return end
     if not exists(music) then print('Bakgrundsmusiken saknas; hoppar över '..job.name);return end
-    if job.startUtc and os.epoch('utc')>job.startUtc+350 then print('Audio skipped: stale '..job.name);return end
+    if job.startUtc and os.epoch('utc')>job.startUtc+1250 then print('Audio skipped: stale '..job.name);return end
     self.active=targets
     print('Playing '..job.name..' #'..tostring(job.ordinal))
     local completed=P.play(#targets==1 and targets[1] or targets,music,voice,function()return not A.current(self.state,job) end,
