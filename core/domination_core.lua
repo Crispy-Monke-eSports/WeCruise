@@ -542,10 +542,9 @@ local function display()
   local st=status()
   term.clear()
   term.setCursorPos(1,1)
-  print(B.ship..' | CORE v1.6.1')
-  print('Captain #'..captain..' | '..(link or 'No modem'))
+  print('Core #'..os.getComputerID()..' | Captain #'..captain..' | '..(link or 'No modem'))
   print((st and st.phase or flight:view().phase)..' | '..(st and (st.faultReason or st.message) or flight:view().message))
-  if flight:view().returning then print(C.fixedRadarLayout and 'Revalidating parked arrival - audio silent' or 'Returning to saved arrival - audio silent') end
+  if flight:view().returning then print('Revalidating arrival') end
   if recovery then print(string.format('Sensor: %.1fs / stable %.1fs',os.clock()-recovery.started,recovery.stableSince and os.clock()-recovery.stableSince or 0)) end
   if st then
    if link then

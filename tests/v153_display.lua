@@ -11,6 +11,12 @@ for _,phase in ipairs({'CRUISE','ALT_HOLD'}) do
  check(not P.progress({phase=phase,destination={},departurePending=true}),'pending departure hides progress')
  check(not P.progress({phase=phase,destination={},returning=true}),'return to saved arrival hides progress')
 end
+for _,phase in ipairs({'OFFLINE','SENSOR_RECOVERY','FAULT','ESTOP'}) do
+ local slides=P.auto({phase=phase});check(#slides==1 and slides[1]=='overview','no irrelevant slides in '..phase)
+end
+for _,phase in ipairs({'STANDBY','WAIT_CLEARANCE','SEARCH_SITE','WAIT_CAPTAIN_DECISION','ARRIVED','HOLD'}) do
+ for _,id in ipairs(P.auto({phase=phase})) do check(id~='overview' and id~='arrival','no repeated phase slide in '..phase) end
+end
 local coord=0;for _,id in ipairs(P.manual) do check(id~='x' and id~='z','no single-coordinate menu entry');if id=='coordinates' then coord=coord+1 end end
 check(coord==1,'one combined coordinate view')
 for _,id in ipairs(P.auto({phase='STANDBY'})) do check(id~='x' and id~='z','no single coordinate auto slide') end

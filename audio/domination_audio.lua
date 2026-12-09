@@ -23,8 +23,7 @@ local function getSpeaker() if args[2] then return peripheral.wrap(args[2]) end;
 assert(getSpeaker(),'No speaker attached')
 B.open()
 local state=A.new();local statusTracker=B.statusTracker()
-print('WeCruise Audio | LZ 01 Domination')
-print('Listening to Core #'..core)
+print('Audio | Core #'..core)
 local function receive()
  while true do
   local id,p=rednet.receive(B.protocol)
