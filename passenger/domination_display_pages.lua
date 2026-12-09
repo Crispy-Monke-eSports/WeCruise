@@ -11,7 +11,7 @@ local phases={
  ARRIVED={'elapsed','clearance','heading'},HOLD={'speed','altitude','clearance'},SENSOR_RECOVERY={'overview'},FAULT={'overview'},ESTOP={'overview'}
 }
 function P.auto(s)
- if s.departurePending and s.phase~='FAULT' and not s.recovering then return phases.WAIT_CLEARANCE end
+ if s.departurePending and s.phase~='FAULT' and s.phase~='ESTOP' and not s.recovering then return phases.WAIT_CLEARANCE end
  return phases[s.phase] or phases.OFFLINE
 end
 function P.progress(s)

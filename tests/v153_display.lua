@@ -17,6 +17,7 @@ end
 for _,phase in ipairs({'STANDBY','WAIT_CLEARANCE','SEARCH_SITE','WAIT_CAPTAIN_DECISION','ARRIVED','HOLD'}) do
  for _,id in ipairs(P.auto({phase=phase})) do check(id~='overview' and id~='arrival','no repeated phase slide in '..phase) end
 end
+check(P.auto({phase='ESTOP',departurePending=true})[1]=='overview','emergency status outranks pending clearance')
 local coord=0;for _,id in ipairs(P.manual) do check(id~='x' and id~='z','no single-coordinate menu entry');if id=='coordinates' then coord=coord+1 end end
 check(coord==1,'one combined coordinate view')
 for _,id in ipairs(P.auto({phase='STANDBY'})) do check(id~='x' and id~='z','no single coordinate auto slide') end

@@ -251,7 +251,7 @@ local function header(h)
  end
  logoHit={x=1,y=1,w=lw+4,h=h-1}
  local x=lw+5;local w=W-x
- big(x,1+pad,w,h-1-2*pad,'LZ 01 Domination',C.white,C.head,2)
+ if not big(x,1+pad,w,h-1-2*pad,'LZ 01 Domination',C.white,C.head,2) then big(x,1+pad,w,h-1-2*pad,'LZ 01',C.white,C.head,1) end
  rect(1,h,W,1,C.head)
 end
 local function metricSlide(x,y,w,h,title,value,subtitle)
@@ -292,6 +292,12 @@ local motorNames={
 local function motorSlide(x,y,w,h,s)
  rect(x,y,w,h,C.panel)
  local motors=type(s.motors)=='table' and s.motors or {}
+ if h<6 then
+  local m=motorNames[math.floor(os.clock()/5)%#motorNames+1]
+  if h>=2 then nativeText(x,y,w,1,m[1]..' RPM',C.muted,C.panel);big(x,y+1,w,h-1,rpm(motors[m[1]]),C.white,C.panel,1)
+  else nativeText(x,y,w,h,m[1]..' '..rpm(motors[m[1]]),C.white,C.panel) end
+  return
+ end
  -- Schematic view: bow at top, port on left, starboard on right.
  local th=3
  if not big(x+1,y+1,w-2,th,'MOTORVARV/MIN - KOMMANDO',C.muted,C.panel,1,true) then big(x+1,y+1,w-2,th,'MOTORER VARV/MIN',C.muted,C.panel,1,true) end
@@ -299,7 +305,7 @@ local function motorSlide(x,y,w,h,s)
  if w<42 or rh<11 then
   local half=math.floor((w-3)/2);local step=math.floor(rh/4)
   if step<2 or half<13 then
-   local m=motorNames[math.floor(os.clock()/5/7)%#motorNames+1]
+   local m=motorNames[math.floor(os.clock()/5)%#motorNames+1]
    big(x+1,ry,w-2,math.max(1,math.floor(rh/2)),m[2]..' '..m[1],C.muted,C.panel,1,true)
    big(x+1,ry+math.max(1,math.floor(rh/2)),w-2,math.max(0,rh-math.max(1,math.floor(rh/2))),rpm(motors[m[1]]),C.white,C.panel,2,true)
    return
@@ -469,7 +475,7 @@ local function draw()
  local progress=s.phase=='ARRIVED' and 1 or (d and finite(s.progress) and clamp(s.progress,0,1) or 0)
  local dest=d and type(d.label)=='string' and d.label~='' and d.label or (d and 'Destination' or (fresh and 'Ingen destination' or ''))
  -- Pending clearance is already visible in the phase; don't label the destination twice.
- if s.departurePending and s.phase~='FAULT' and not s.recovering then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
+ if s.departurePending and s.phase~='FAULT' and s.phase~='ESTOP' and not s.recovering then phase='INVÄNTAR KLARTECKEN' elseif s.phase=='DEPART' and s.radarReady==false then phase='INVÄNTAR RADAR' end
  if s.returning and s.phase~='FAULT' and s.phase~='ESTOP' and not s.recovering then phase='ÅTERTAR POSITION' end
  local statusText=phase
  if Pages.progress(s) then statusText=phase..' / '..math.floor(progress*100+0.5)..'%' end
@@ -486,8 +492,10 @@ local function draw()
    local val=({x=grouped(s.x,1),z=grouped(s.z,1),altitude=number(s.y,1),clearance=number(s.hoverClearance or s.centerClearance or (not s.clearanceModel and s.groundClearance),1),speed=number(s.speed,2),heading=heading(s.heading) or '--',distance=grouped(s.distanceRemaining,0),eta=eta(s.etaSeconds),elapsed=eta(s.elapsed),balloon=grouped(s.gasVolume,0),motors=rpm((s.motors or {}).M1)})[manualPage]
    metricSlide(1,2,W,H-1,Pages.labels[manualPage],val or '--',nil)
   else
-   big(1,2,W,math.max(1,math.floor((H-1)/2)),dest,C.white,C.navy,2)
-   local yy=2+math.max(1,math.floor((H-1)/2));big(1,yy,W,H-yy+1,phase,phaseColor(s.phase),C.navy,1)
+   if d then
+    local dh=math.floor((H-1)/2);big(1,2,W,dh,dest,C.white,C.navy,2)
+    big(1,2+dh,W,H-1-dh,phase,phaseColor(s.phase),C.navy,1)
+   else big(1,2,W,H-1,phase,phaseColor(s.phase),C.navy,1) end
   end
   screen.setVisible(true);return
  end
