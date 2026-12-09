@@ -4,6 +4,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
 local T={version=3,radius=1200,seconds=3600}
+local latestEvidence='163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b'
 local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
 -- A/B comparisons use the same nominal speed and alternating directions.
 -- Store actual entry speed and achieved power: never compare unlike runs blindly.
@@ -101,8 +102,8 @@ end
 function T.new(s,remaining)
  local q={version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
  if remaining then
-  q.remainingOnly=true;q.trial=modes.YAW_STARBOARD
-  q.priorResultsCommit='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a'
+  q.remainingOnly=true;q.trial=modes.OVERDRIVE_BANK_PORT
+  q.priorResultsCommit=latestEvidence
  end
  return q
 end
@@ -110,7 +111,10 @@ function T.valid(q)
  if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
- if q.remainingOnly and (q.priorResultsCommit~='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' or not q.trial or q.trial<modes.YAW_STARBOARD) then return false end
+ if q.remainingOnly then
+  local first=q.priorResultsCommit==latestEvidence and modes.GAS_DRAIN or q.priorResultsCommit=='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' and modes.YAW_STARBOARD
+  if not first or type(q.trial)~='number' or q.trial<first then return false end
+ end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
  if q.stage=='REVALIDATE' and not ({CLIMB=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
@@ -186,6 +190,15 @@ local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and m
 -- an admission condition. Limit waiting rather than abandoning the campaign.
 local function trialSettled(s,q)
  return stopped(s) or s.time-q.stageSince>=10
+end
+local function nextTrial(q)
+ -- Complete the remaining actuator experiments before the deliberate
+ -- loss-of-lift trials, retaining their historic numeric identities.
+ if q.priorResultsCommit==latestEvidence then
+  if q.trial==modes.OVERDRIVE_PITCH_DOWN then return modes.GAS_DRAIN end
+  if q.trial==modes.GAS_DRAIN then return modes.TOTAL_LOSS end
+ end
+ return q.trial+1
 end
 local function goal(s,q)
  local up,down=V.limits(s,q.y,false)
@@ -322,12 +335,19 @@ function T.step(m,s,gas,diag,now)
  -- leases still decide whether a command can actually be delivered.
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
-  g.y=math.max(q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true;g.testSettle=true
-  if trialSettled(s,q) then
-   if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
-   q.trial=q.trial+1;q.y=A.clamp(s.y,C.minY,C.guardY);stage(q,s,'TRIAL_PREP')
+  local latest=q.priorResultsCommit==latestEvidence
+  -- Restore altitude after a large drop, without making successful
+  -- recovery an admission condition. Avoid descending from FULL_LIFT.
+  if latest then
+   q.recoveryY=q.recoveryY or math.max(C.cruiseY,A.clamp(s.y,C.minY,C.guardY))
   end
-  m.message='TEST RECOVERY '..q.trial..'/'..#trials;return g
+  g.y=math.max(q.recoveryY or q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true;g.testSettle=true
+  local recoveringHeight=latest and s.y<C.cruiseY-2 and s.time-q.stageSince<90
+  if trialSettled(s,q) and not recoveringHeight then
+   if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
+   q.trial=nextTrial(q);q.y=A.clamp(s.y,C.minY,C.guardY);q.recoveryY=nil;stage(q,s,'TRIAL_PREP')
+  end
+  m.message='TEST RECOVERY '..q.trial..'/'..#trials..(recoveringHeight and ' CLIMB' or '');return g
  end
  if q.stage=='TRIAL_PREP' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true

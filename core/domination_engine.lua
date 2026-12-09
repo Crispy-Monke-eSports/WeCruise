@@ -222,6 +222,10 @@ function E.setGas(g,s,stillValid,refresh)
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
      local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     -- Survey 163df9c: all 42 burners read back 5 after a successful
+     -- write of 0. Request the observed hardware minimum, not an
+     -- impossible setpoint. Exact readback validation remains active.
+     target=math.max(5,target)
      local lease=stillValid and function()return stillValid(target>r.target)end or nil
      if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then
