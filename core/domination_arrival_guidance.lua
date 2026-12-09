@@ -82,6 +82,10 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   -- arrival target during descent. Raise immediately on new terrain evidence;
   -- permit lowering only at a bounded rate, never below the live safe bound.
   local rawY=a.approvedArrivalY
+  -- Small positive control reserve keeps ordinary tracking undershoot above
+  -- the ordered center/hull minimum and absorbs harmless target jitter.
+  -- Do not move an arrival away from an exact sea-floor/ceiling constraint.
+  if not a.seaLimited then rawY=math.min(M.guard,rawY+C.arrivalControlMargin) end
   local dt=m.arrivalCommandTime and clamp(s.time-m.arrivalCommandTime,0,1) or 0
   target=math.max(rawY,(m.arrivalCommandY or rawY)-C.arrivalTargetLowerRate*dt)
   m.arrivalCommandY=target;m.arrivalCommandTime=s.time
@@ -89,7 +93,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   seaLimited=a.seaLimited==true
   gap=s.y-target;validTarget=target<=M.guard and target>=floor
   poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
-  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false)
+  centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false,d.clearance)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading
  -- Pause the sink at a fixed height while correcting the sub-block error.
@@ -106,7 +110,8 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    m.arrivalBlocker='POSITION_CORRECTION';m.message='Precision correction at arrival height';return g
   end
  else m.arrivalCorrectionY=nil end
- if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK then
+ if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK
+  and m.arrivalAssessment and finite(m.arrivalAssessment.observedHullClearance) and m.arrivalAssessment.observedHullClearance>=C.arrivalHullClearance then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
@@ -142,7 +147,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local localGap=m.arrivalAssessment and m.arrivalAssessment.observedHullClearance
- local measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance-M.clearanceTolerance
+ local measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance
  local settled=atHeight(M.clearanceTolerance) and measuredOK and centerOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate

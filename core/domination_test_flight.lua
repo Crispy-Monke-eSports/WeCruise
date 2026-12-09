@@ -12,7 +12,7 @@ function T.eligible(s)
 end
 function T.atBase(s)
  local hover=R.hoverClearance(s)
- return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and T.eligible(s)
+ return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and hover>=1 and hover<=1+.35 and T.eligible(s)
 end
 function T.new(s)
  return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}

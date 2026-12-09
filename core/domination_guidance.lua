@@ -10,7 +10,6 @@ function G.localAltitude(s,d,heading)
  if not s.radar or s.radar.kind~='terrain' or not finite(s.radar.surfaceRefY) then return nil end
  local dx,dz=d.x-s.x,d.z-s.z;local distance=A.norm(dx,dz)
  if distance<=1 or distance>C.localManeuverDistance or math.abs(A.angle(heading,s.heading))>C.localManeuverHeading then return nil end
- if math.abs(A.angle(math.deg(math.atan2(dx,dz)),s.heading))>C.localManeuverCone then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.down) or not finite(gaps.up) then return nil end
  for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -101,18 +100,16 @@ function G.navigate(M,m,s,gas)
  local course=dist>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
  local courseError=math.abs(A.angle(course,s.heading))
  if m.localManeuver and (m.phase=='ALT_HOLD' or m.phase=='CRUISE') then
-  local h=math.rad(m.depart.heading)
-  local along=(d.x-s.x)*math.sin(h)+(d.z-s.z)*math.cos(h)
   if dist<=1 and s.speed<.3 then
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil
-  elseif dist>C.localManeuverDistance or (dist>1 and along<-.35) then
-   -- Drift outside the certified forward maneuver: reacquire normally.
+  elseif dist>C.localManeuverDistance then
+   -- Drift outside the certified local maneuver: reacquire normally.
    m.localManeuver=nil;g.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil
    m.phase='DEPART';m.message='Local maneuver exceeded bounds - reacquiring route'
    g.x,g.z,g.heading=s.x,s.z,s.heading;g.y=m.departY;g.brakeOnly=true;return profile(s,g,false)
   else
-   m.phase='ALT_HOLD';m.message='Local forward/lateral maneuver'
+   m.phase='ALT_HOLD';m.message='Local precision maneuver';g.localTranslation=true
    g.heading=m.depart.heading;g.y=P.cruise(m);g.travel=false;g.fullCruise=false
    g.speedLimit=C.localManeuverSpeed;g.precisionDriveLimit=C.localManeuverRPM
    return profile(s,g,false)

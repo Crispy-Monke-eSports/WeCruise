@@ -106,7 +106,7 @@ s.y=86;s.radar.clearance=7;goal=H.step(M,mission,s,gas);check(mission.phase=='DE
 goal=H.climbSettled(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'departure at settled cruise altitude')
 s.y=C.cruiseY-2;s.vyWorld=0.6;goal=H.step(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise and not goal.preferGas500,'predict ceiling, preserve cruise')
 s.z=100;s.y=80;s.vyWorld=0;s.radar=nil;goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'no descent without radar')
-H.scan(s,70);goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell+0.01;goal=H.step(M,mission,s,gas);check(mission.phase=='DESCEND' and goal.y==71,'descend to requested AGL')
+H.scan(s,70);goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell+0.01;goal=H.step(M,mission,s,gas);check(mission.phase=='DESCEND' and near(goal.y,71+C.arrivalControlMargin),'descend to requested AGL with control reserve')
 s.y=160;s.radar.clearance=90;s.radar.measured=90;goal=H.step(M,mission,s,gas);check(near(goal.vlimit,C.descentMax),'high altitude faster descent')
 s.y=72;s.radar.clearance=2;s.radar.measured=2;goal=H.step(M,mission,s,gas);check(near(goal.vlimit,C.descentFinal),'slow final descent')
 s.radar=nil;goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'lost radar stops descent')

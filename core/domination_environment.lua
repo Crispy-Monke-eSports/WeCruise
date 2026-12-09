@@ -97,7 +97,7 @@ function E.hoverClearance(s)
  local hit=s.radar.hits.down_0
  return center-math.max(0,C.seaLevelY-hit.y),math.max(hit.y,C.seaLevelY),hit.y<C.seaLevelY and 'SEA_LEVEL' or 'TERRAIN'
 end
-function E.arrivalEvidence(s,requested,tolerance,seaLimited)
+function E.arrivalEvidence(s,requested,tolerance,seaLimited,minimum)
  local gaps=E.clearances(s)
  if not gaps.ready then return false,'RADAR' end
  for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do
@@ -107,6 +107,7 @@ function E.arrivalEvidence(s,requested,tolerance,seaLimited)
  if not A.finite(center) then return false,'CENTER_RADAR' end
  -- Fixed-layout arrivals verify the effective ordered clearance, including
  -- any conservative floor/obstacle margin. Never accept arbitrary excess height.
+ if center<(minimum or requested) then return false,'CENTER_TOO_LOW' end
  if math.abs(center-requested)>tolerance then
   return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'
  end

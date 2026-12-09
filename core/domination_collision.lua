@@ -100,6 +100,23 @@ function K.protect(s,g)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
   if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
  end
+ local localBlocked=false
+ if g.localTranslation then
+  local dist=A.norm(g.x-s.x,g.z-s.z)
+  localBlocked=not g.localManeuver or g.travel or g.alignTurn or g.noTranslate or g.brakeOnly or not gaps.ready or not P.physics(s) or s.brakeUnavailable
+   or dist>C.localManeuverDistance or speed>C.localManeuverSpeed+.10 or math.abs(A.angle(g.heading,s.heading))>C.localManeuverHeading
+   or math.abs(vy)>.25 or s.tilt>=2 or yaw>.5 or not low or low<C.minTravelClearance or not u or u<upLimit
+  -- A fixed-heading translation is a swept displacement in every horizontal direction.
+  -- Require full directional room for the entire displacement and braking.
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if not A.finite(gaps[n]) or gaps[n]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then localBlocked=true end
+  end
+  if not localBlocked then
+   safe.reverseAuthorized=true
+   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.localManeuverSpeed)
+   safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.localManeuverRPM,C.localManeuverRPM)
+  end
+ end
  local searchBlocked=false
  if g.testOrigin then
   local o=g.testOrigin;local r=g.testRadius
@@ -128,7 +145,7 @@ function K.protect(s,g)
   for _,gap in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[gap]) or gaps[gap]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then searchBlocked=true end end
   if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
  end
- local moving=searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local moving=localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating

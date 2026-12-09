@@ -170,7 +170,7 @@ for n=1,12 do
  updateRadar(100,2);contacts.down_2.distance=.99;s.radar=R.sample(s)
  goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
 end
-check(localLanding.phase=='ARRIVED' and not localLanding.arrivalDecisionId and near(goal.y,100),'one-block margin correction auto-arrives')
+check(localLanding.phase=='ARRIVED' and not localLanding.arrivalDecisionId and near(goal.y,100+C.arrivalControlMargin),'one-block margin correction auto-arrives')
 localLanding.phase='ALIGN';localLanding.arrivedAt=nil;localLanding.arrivalAligned=false
 missing.ship_radar_down_2=true;updateRadar(100,2)
 goal=M.step(localLanding,s,{ready=true},{collective=48,saturated=false})
@@ -186,6 +186,16 @@ for j=1,10 do
  updateRadar(short.departY,7);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
 end
 check(short.phase=='ALT_HOLD' and goal.localManeuver and not goal.fullCruise and not goal.travel and goal.speedLimit<=.35,'short maneuver maintains a local forward/lateral setpoint')
+-- Reproduce the latest 5.29-block off-axis relocation (51.66 degrees).
+s.x,s.z=0,0;updateRadar(95.17,6.29)
+local offAxis=M.new();check(M.start(offAxis,{x=-3.976,z=3.491,heading=0,clearance=1},s) and offAxis.localManeuver,'off-axis short trip avoids cruise climb')
+local reverseLocal=M.new();check(M.start(reverseLocal,{x=0,z=-4,heading=0,clearance=1},s) and reverseLocal.localManeuver,'bounded reverse local trip')
+updateRadar(reverseLocal.departY,7)
+local localGoal={x=0,z=-4,y=s.y,heading=0,localManeuver=true,localTranslation=true,speedLimit=C.localManeuverSpeed,precisionDriveLimit=C.localManeuverRPM}
+check(V.protect(s,localGoal).reverseAuthorized,'full radar permits low-speed local reverse')
+missing.ship_radar_aft_0=true;s.radar=R.sample(s)
+check(not V.protect(s,localGoal).reverseAuthorized and V.protect(s,localGoal).brakeOnly,'rear radar loss stops local translation')
+missing.ship_radar_aft_0=nil
 local fixedY=short.departY
 s.x=-1.35;s.z=3.41;updateRadar(fixedY,7);goal=M.step(short,s,{ready=true},{collective=48,saturated=false})
 check(short.phase=='ALIGN' and goal.y>=fixedY-.001,'short maneuver enters final alignment without extra cruise climb')

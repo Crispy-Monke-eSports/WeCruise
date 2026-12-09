@@ -22,5 +22,10 @@ g=S.gasGoal(pose,intent,ctx,1.1);assert(g)
 assert(S.gasValid(pose,intent,intent,g,ctx,1.2) and not S.gasValid(pose,intent,intent,g,ctx,1.51))
 local newer={generation=4,validUntil=1.6,goal={x=10,y=100,z=0,heading=0}}
 assert(not S.gasValid(pose,intent,newer,g,ctx,1.2))
+-- A new descent target must still fence writes on an actual new lower bound.
+-- A nominal planner revision alone does not revoke a safe batch.
+local old={generation=4,validUntil=1.6,goal={x=0,z=0,y=90,heading=0}}
+local current={generation=4,validUntil=1.7,goal={x=0,z=0,y=90,heading=0}}
+assert(S.gasValid(pose,old,current,S.gasGoal(pose,old,ctx,1.2),ctx,1.2))
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

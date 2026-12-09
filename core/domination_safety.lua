@@ -102,7 +102,9 @@ function S.valid(d,pose,generation,now,health)
    or (not d.goal.radarDescentBlocked and safe.radarDescentBlocked)
    or (d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)))
    or (not d.goal.seaRecovery and safe.seaRecovery)
-   or (d.goal.arrivalAligned and A.finite(safe.y) and A.finite(d.goal.y) and safe.y>d.goal.y+.01)
+   or (d.goal.reverseAuthorized and not safe.reverseAuthorized)
+   or (d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y)
+   or (d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking)
    or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01) then return false end
  end
  return true
@@ -124,7 +126,14 @@ function S.gasValid(pose,original,latest,g,ctx,now)
  if not safe or not g then return false end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
  -- Do not keep descending toward a superseded lower target.
- if g.y and g.y<pose.y and (not safe.y or safe.y>g.y+.01 or (safe.descentLimit==0 and g.descentLimit~=0)) then return false end
+ if g.y and g.y<pose.y then
+  -- Compare the physical lower bound, not a slightly different buffered
+  -- planner target. A fresh protective rise or newly required braking
+  -- still invalidates the batch immediately.
+  local bound=g.arrivalAligned and safe.arrivalApprovedY or safe.y
+  if not A.finite(bound) or bound>g.y or (safe.descentLimit==0 and g.descentLimit~=0)
+   or (safe.arrivalBraking and not g.arrivalBraking) then return false end
+ end
  return true
 end
 return S

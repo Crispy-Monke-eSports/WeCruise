@@ -103,12 +103,12 @@ return {
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
  -- Short forward/lateral maneuvers at observed safe height, not full cruise.
- localManeuverDistance=8,localManeuverCone=45,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=24,
+ localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=24,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.
  approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,
- arrivalTargetLowerRate=.35,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
+ arrivalTargetLowerRate=.35,arrivalControlMargin=.20,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
  -- Cruise drag compensation stays below the live stopping envelope.
  cruiseSpeedMargin=.3,cruiseSpeedIntegral=8,cruiseSpeedBiasMax=220,cruiseBiasRelease=80,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
@@ -126,7 +126,7 @@ return {
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,
  bearingMaxAge=4,
  -- Initial recorder resource policy; validate actual server capacity and throughput.
- recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=64,
+ recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
  buildId='migration-flightfix-20261208',
 }

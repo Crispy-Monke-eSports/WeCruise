@@ -73,6 +73,10 @@ assert(a.localTerrain.down_4.final.exactStaticOffset> -8,'separate static geomet
 assert(a.localTerrain.down_4.final.exactRotorOffset==nil,'measured rotor does not extend to exact down_4 terrain point')
 local five=L.assess(latest,{x=0,z=0,clearance=5},0,latest.time)
 assert(five.assessmentStatus=='SAFE' and math.abs(five.effectiveCenterClearance-5)<.001,'five-block order remains feasible')
+-- Latest real flight settled below its one-block order; that must not
+-- qualify as ARRIVED even though the old +/- .25 tolerance accepted it.
+local center=R.hoverClearance(latest)
+assert(not R.arrivalEvidence(latest,center+.135,.25,false),'undershoot is not completion evidence')
 local high=decode(cases.terrain_high);local low=decode(cases.terrain_low);local e=E.new()
 local ref=e:publishPose(high,high.time,high.time)
 assert(e:publishRadar(high.radar,ref,1,1,high.time,high.time+.1))
