@@ -82,7 +82,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
   if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
   if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
-   m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(-C.sideSign*sideError*-110,-sideCap,sideCap)
+   m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
   end
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the

@@ -14,8 +14,8 @@ local function step()
 end
 assert(step() and m.testFlight.stage=='TURN')
 step();assert(m.testFlight.stage=='ACCEL')
-local g=step();assert(g.travel and g.fullCruise and g.speedLimit==4)
-s.speed=4;s.vzWorld=4;step();m.testFlight.capSince=s.time-8;g=step();assert(g.brakeOnly and g.emergencyBrake and m.testFlight.stage=='BRAKE')
+local g=step();assert(g.travel and g.fullCruise and g.speedLimit==6)
+s.speed=6;s.vzWorld=6;step();m.testFlight.capSince=s.time-8;g=step();assert(g.brakeOnly and g.emergencyBrake and m.testFlight.stage=='BRAKE')
 s.speed=0;s.vzWorld=0;s.z=83;step();assert(m.testFlight.stage=='SETTLE' and #m.testFlight.results==1 and T.valid(m.testFlight))
 for i=1,20 do step() end
 assert(m.testFlight.index==2 and m.testFlight.stage=='TURN')
@@ -71,14 +71,18 @@ for i=1,4 do
  s.heading=m.testFlight.heading;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0}
  step();assert(m.testFlight.stage=='ACCEL')
  g=step();assert(g.travel and g.testStage=='ACCEL')
- local speed=i==1 and 4 or i==2 and 8 or g.speedLimit
+ local speed=g.speedLimit
  s.speed=speed;s.vxWorld=speed*math.sin(math.rad(s.heading));s.vzWorld=speed*math.cos(math.rad(s.heading))
- step();m.testFlight.capSince=s.time-8;g=step();assert(g.emergencyBrake and m.testFlight.stage=='BRAKE')
+ step();m.testFlight.capSince=s.time-8;g=step();assert(m.testFlight.stage=='BRAKE' and (i<=2)==(g.emergencyBrake==true))
  s.speed,s.vxWorld,s.vzWorld=0,0,0;step()
  assert(#m.testFlight.results==i and T.valid(m.testFlight))
  for j=1,20 do step() end
- assert(m.testFlight.stage==(i==4 and 'UP' or 'TURN'))
+ assert(m.testFlight.stage==(i==4 and 'NAV_PREP' or 'TURN'))
 end
+step();assert(m.testFlight.stage=='NAV_CRAB');g=step();assert(g.localTranslation)
+s.x=m.testFlight.nav.x;s.z=m.testFlight.nav.z;step();assert(m.testFlight.stage=='NAV_TURN')
+s.heading=math.deg(math.atan2(m.testFlight.nav.x-s.x,m.testFlight.nav.z-s.z))%360;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0}
+step();assert(m.testFlight.stage=='NAV_FORWARD');s.x=m.testFlight.nav.x;s.z=m.testFlight.nav.z;step();assert(m.testFlight.stage=='UP' and #m.testFlight.navResults==2)
 g=step();assert(g.y==240 and g.climbLimit>C.climbMax)
 s.y=240;step();assert(m.testFlight.stage=='DOWN')
 g=step();assert(g.y==165 and g.descentLimit>C.descentMax)
