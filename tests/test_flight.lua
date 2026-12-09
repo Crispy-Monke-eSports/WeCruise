@@ -83,9 +83,12 @@ g=step();assert(g.y==240 and g.climbLimit>C.climbMax)
 s.y=240;step();assert(m.testFlight.stage=='DOWN')
 g=step();assert(g.y==165 and g.descentLimit>C.descentMax)
 s.y=165;step();assert(m.testFlight.stage=='TRIAL_PREP' and #m.testFlight.results==4)
-s.y=185;step();assert(m.testFlight.stage=='YAW_PORT')
+s.y=185;step();assert(m.testFlight.stage=='FULL_FORWARD')
 -- Pulse proceeds even at an attitude that would stop an ordinary flight.
-s.tilt=30;s.yawRate=15;g=step();assert(g.testStage=='YAW_PORT')
+s.tilt=30;s.yawRate=15;g=step();assert(g.testStage=='FULL_FORWARD')
+-- End full forward at the fixed timeout; brake immediately at attained speed.
+s.speed=12;s.vzWorld=12;m.testFlight.stageSince=s.time-90;g=step();assert(g.testStage=='FULL_BRAKE' and m.testFlight.stage=='FULL_BRAKE')
+assert(m.testFlight.faultResults[1].name=='FULL_FORWARD' and m.testFlight.trialStartSpeed==12)
 local max=T.motorOverride('YAW_PORT');assert(math.abs(max.M1)==C.mainMax and max.M1==-max.M2)
 local bank=T.motorOverride('BANKED_PORT');assert(math.abs(bank.T1)==C.sideMax and bank.S1~=bank.S2)
 local cut=T.motorOverride('TOTAL_LOSS');for _,v in pairs(cut)do assert(v==0)end

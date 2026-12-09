@@ -18,11 +18,17 @@ local function apply(target,lease,write)
  local stale=not permitted(lease)
  return {ok=ok,attempted=true,stale=stale,target=target,started=started,finished=os.clock(),error=not ok and tostring(why) or nil}
 end
-function G.motor(name,target,lease)
+function G.motor(name,target,lease,experiment)
  local id=C.motors[name]
  if not id or not integer(target) then return rejected('Invalid motor or RPM') end
  local limit=name=='T1' and C.sideMax or (C.liftSign[name] and C.liftMax or C.mainMax)
- if math.abs(target)>limit or (C.liftSign[name] and target*C.liftSign[name]<0) then return rejected('Motor target outside hard envelope') end
+ if math.abs(target)>256 then return rejected('Motor target outside controller range') end
+ if math.abs(target)>limit or (C.liftSign[name] and target*C.liftSign[name]<0) then
+  -- Exceptional output must match an exact fixed test-stage command AND
+  -- possess a live supervisor lease. No generic override or network RPM API.
+  local expected=experiment and type(lease)=='function' and require('domination_test_flight').motorOverride(experiment)
+  if not expected or expected[name]~=target then return rejected('Motor target outside hard envelope') end
+ end
  return apply(target,lease,function() peripheral.call(C.motorPrefix..id,'setTargetSpeed',target) end)
 end
 function G.burner(name,target,lease)

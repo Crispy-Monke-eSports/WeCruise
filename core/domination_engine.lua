@@ -20,7 +20,7 @@ validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 local zeroSince,discrepancies,stallSince={},{},{}
-local function apply(out,refresh,lease)
+local function apply(out,refresh,lease,experiment)
  local jobs,errors={},{};local stale=false
  for _,n in ipairs(names) do
   local motor=n;local target=out[motor]
@@ -28,7 +28,7 @@ local function apply(out,refresh,lease)
    jobs[#jobs+1]=function()
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
-    local result=Gateway.motor(motor,target,lease)
+    local result=Gateway.motor(motor,target,lease,experiment)
     local ok,err=result.ok,result.error;writing[motor]=nil
     if result.stale then stale=true end
     if result.stale and not result.attempted then
@@ -121,7 +121,7 @@ function E.update(s,g,lease)
  local out,diag=F.step(E.controller,s,g,h)
  -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
- local ok,err,stale=apply(out,false,lease)
+ local ok,err,stale=apply(out,false,lease,diag.testOverride and diag.testActuation or nil)
  Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale})
  if stale then
   -- A yielding write cannot be cancelled. Correct the propulsion motors at

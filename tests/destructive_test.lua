@@ -27,4 +27,8 @@ local banked=T.motorOverride('FORWARD_BANK_PORT');assert(math.abs(banked.M1-bank
 ctx.testStage='FULL_LIFT';i.goal.testStage='FULL_LIFT';g=sup:evaluate(s,i,ctx,1.1)
 local filled,fillPlan=Z.plan({},s,g,{},nil,.5);assert(fillPlan.total==Z.capacity)
 for _,rpm in pairs(T.motorOverride('FULL_LIFT')) do assert(math.abs(rpm)==C.liftMax) end
+ctx.testStage='OVERDRIVE_BANK_PORT';i.goal.testStage='OVERDRIVE_BANK_PORT';g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
+assert(math.abs(out.T1)==256 and math.abs(out.S1)==256 and out.S1==-out.S2)
+ctx.holdPending=true;g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
+assert(math.abs(out.T1)<=C.sideMax and math.abs(out.S1)<=C.liftMax,'normal limits restored after HOLD')
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

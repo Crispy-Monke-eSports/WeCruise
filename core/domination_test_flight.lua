@@ -3,23 +3,26 @@
 -- by the supervisor and retain hardware bounds, generation and HOLD fencing.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
-local T={version=1,radius=1200,seconds=3600}
+local T={version=2,radius=1200,seconds=3600}
 local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,ABORT=true,RETURN=true}
 local targets={4,8,math.huge,math.huge}
 -- All entries are fixed onboard policy, never arbitrary motor orders from Bridge.
 -- The final trial deliberately allows impact. It runs last because recovery
 -- and a return to the base may no longer be physically possible.
 local trials={
- {name='YAW_PORT',seconds=8},{name='YAW_STARBOARD',seconds=8},
- {name='SIDE_PORT',seconds=8},{name='SIDE_STARBOARD',seconds=8},
- {name='PITCH_UP',seconds=8},{name='PITCH_DOWN',seconds=8},
- {name='ROLL_PORT',seconds=8},{name='ROLL_STARBOARD',seconds=8},
- {name='BANKED_PORT',seconds=12},{name='BANKED_STARBOARD',seconds=12},
- {name='FORWARD_BANK_PORT',seconds=12},{name='FORWARD_BANK_STARBOARD',seconds=12},
- {name='FULL_FORWARD',seconds=45},{name='FULL_BRAKE',seconds=15},
- {name='FULL_LIFT',seconds=30},
+ {name='FULL_FORWARD',seconds=90},{name='FULL_BRAKE',seconds=60},
+ {name='YAW_PORT',seconds=20},{name='YAW_STARBOARD',seconds=20},
+ {name='SIDE_PORT',seconds=20},{name='SIDE_STARBOARD',seconds=20},
+ {name='PITCH_UP',seconds=20},{name='PITCH_DOWN',seconds=20},
+ {name='ROLL_PORT',seconds=20},{name='ROLL_STARBOARD',seconds=20},
+ {name='BANKED_PORT',seconds=25},{name='BANKED_STARBOARD',seconds=25},
+ {name='FORWARD_BANK_PORT',seconds=25},{name='FORWARD_BANK_STARBOARD',seconds=25},
+ {name='FULL_LIFT',seconds=45},
  {name='POWER_CUT_SHORT',seconds=2},{name='POWER_CUT_LONG',seconds=10},
- {name='GAS_DRAIN',seconds=45},{name='TOTAL_LOSS',seconds=120}
+ {name='GAS_DRAIN',seconds=90},
+ {name='OVERDRIVE_BANK_PORT',seconds=15},{name='OVERDRIVE_BANK_STARBOARD',seconds=15},
+ {name='OVERDRIVE_PITCH_UP',seconds=15},{name='OVERDRIVE_PITCH_DOWN',seconds=15},
+ {name='TOTAL_LOSS',seconds=180}
 }
 local modes={}
 for i,v in ipairs(trials) do stages[v.name]=true;modes[v.name]=i end
@@ -28,11 +31,12 @@ function T.experimental(stage) return T.actuation(stage)~=nil end
 function T.motorOverride(mode)
  if not modes[mode] then return nil end
  local out={}
- local function lift(p,r)
+ local function lift(p,r,overdrive)
   for _,n in ipairs({'S1','S2','S3','S4'}) do
    local aft=n=='S3' or n=='S4';local port=n=='S1' or n=='S3'
    local value=(aft and p or -p)+(port and r or -r)
-   out[n]=C.liftSign[n]*(value>0 and C.liftMax or value<0 and 0 or C.liftNeutral)
+   local rpm=overdrive and (value>0 and 256 or value<0 and -256 or 0) or (value>0 and C.liftMax or value<0 and 0 or C.liftNeutral)
+   out[n]=C.liftSign[n]*rpm
   end
  end
  local function yaw(sign,bank)
@@ -54,6 +58,11 @@ function T.motorOverride(mode)
   out.M1=C.forwardSign*C.mainMax;out.M2=out.M1
   if sign*C.yawSign*C.forwardSign>0 then out.M2=0 else out.M1=0 end
   out.T1=sign*C.sideSign*C.sideMax;lift(0,sign)
+ elseif mode=='OVERDRIVE_BANK_PORT' or mode=='OVERDRIVE_BANK_STARBOARD' then
+  local sign=mode=='OVERDRIVE_BANK_PORT' and -1 or 1
+  yaw(sign);out.T1=sign*C.sideSign*256;lift(0,sign,true)
+ elseif mode=='OVERDRIVE_PITCH_UP' then lift(1,0,true)
+ elseif mode=='OVERDRIVE_PITCH_DOWN' then lift(-1,0,true)
  elseif mode=='FULL_FORWARD' or mode=='FULL_BRAKE' then
   out.M1=(mode=='FULL_FORWARD' and 1 or -1)*C.forwardSign*C.mainMax;out.M2=out.M1;out.T1=0
  elseif mode=='FULL_LIFT' then
@@ -82,10 +91,10 @@ function T.new(s)
  return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
 end
 function T.valid(q)
- if type(q)~='table' or q.version~=1 or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
+ if type(q)~='table' or (q.version~=1 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
- if modes[q.stage] and q.trial~=modes[q.stage] then return false end
+ if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
  return true
 end
 local function stage(q,s,name)
@@ -142,6 +151,7 @@ function T.step(m,s,gas,diag,now)
  -- Active destructive pulses deliberately tolerate attitude, low clearance and
  -- loss of reserve. A real Core/pose/hardware failure still revokes authority.
  if T.experimental(q.stage) then
+  if q.version~=T.version then return abort('TEST_VERSION_CHANGED') end
   if not trial then return abort('INVALID_TRIAL') end
   m.phase='ALT_HOLD'
   local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
@@ -158,7 +168,7 @@ function T.step(m,s,gas,diag,now)
   local stoppedForward=q.stage=='FULL_BRAKE' and s.time-q.stageSince>=.2 and along<=.15
   if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) or stoppedForward then
    q.faultResults=q.faultResults or {}
-   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
+   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,endSpeed=s.speed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
    if q.stage=='FULL_FORWARD' then
     -- Brake at the attained speed, without an intervening coast or recovery.
     q.trial=q.trial+1;stage(q,s,'FULL_BRAKE')
