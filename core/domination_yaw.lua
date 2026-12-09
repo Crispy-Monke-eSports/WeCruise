@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
-function M.step(f,s,g,dt,heading,err,hard,max,use)
+function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
  local ff=C.feedforward
  -- Heading hold is active even in standby, independent of translation.
  local turn=g and g.alignTurn
@@ -11,7 +11,9 @@ function M.step(f,s,g,dt,heading,err,hard,max,use)
  local yawBudget=turn and (testProfile=='LEGACY' and 80 or testProfile=='STANDARD' and 128 or testProfile=='FAST' and 192 or normalTurn and 80 or C.alignYawMax) or C.yawMax
  if g and g.testSettle and g.rotationBlocked and not g.travel then yawBudget=C.alignYawMax end
  if g and g.precisionDriveLimit then yawBudget=math.min(yawBudget,g.precisionDriveLimit) end
- if g and g.localTranslation then yawBudget=math.min(yawBudget,24) end
+ if g and g.localTranslation then
+  yawBudget=strongSide and C.localSideYawMax or math.min(yawBudget,24)
+ end
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
  local rateCap=(turn and (testProfile=='LEGACY' and 3 or testProfile=='STANDARD' and 4.5 or testProfile=='FAST' and 5 or normalTurn and 3 or C.alignRate) or 1)*P.turn(s)/(1+0.10*s.speed)
  if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end

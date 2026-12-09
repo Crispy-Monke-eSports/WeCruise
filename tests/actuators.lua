@@ -21,6 +21,7 @@ assert(not G.motor('S1',extreme.S1,nil,'OVERDRIVE_PITCH_UP').ok)
 assert(G.motor('S1',extreme.S1,function()return false end,'OVERDRIVE_PITCH_UP').stale and attempts==0)
 assert(G.motor('S1',extreme.S1,function()return true end,'OVERDRIVE_PITCH_UP').ok)
 assert(not G.motor('S1',257,function()return true end,'OVERDRIVE_PITCH_UP').ok)
+assert(G.motor('T1',256).ok and G.motor('T1',-256).ok and not G.motor('T1',257).ok and not G.motor('T1',-257).ok)
 yieldNext=true
 local result;local co=coroutine.create(function()result=G.burner('ship_hot_air_burner_6',100,function()return gen==1 end)end)
 local ok,w=coroutine.resume(co);assert(ok and w=='in-flight');gen=2;assert(coroutine.resume(co));assert(result.ok and result.stale and result.attempted,'detect post-yield stale burner')

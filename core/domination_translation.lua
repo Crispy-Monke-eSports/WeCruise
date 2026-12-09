@@ -4,6 +4,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
  local detail={};local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
+ local appliedSideCap=0;local strongSide=false
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local aBrake=P.brake(s)
@@ -40,10 +41,16 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local forwardError=math.sin(a)*dx+math.cos(a)*dz
   local turnScale=clamp(1-math.abs(err)/65,0.15,1)
   local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
-  local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly
-  local sideCap=math.min(C.sideMax,localSide and C.localManeuverRPM or (g.travel or g.brakeOnly) and 64 or 24,driveCap)
+  local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly and not g.arrivalAligned and not g.arrivalPrecision and not g.searchMovement and not g.radarHold
+  -- T1 has its own budget: the longitudinal precision ramp must not cap
+  -- a guarded lateral relocation. Keep the existing cruise, brake and
+  -- fine-docking budgets; withdraw extra authority on stability warning.
+  strongSide=localSide and not warning and not health.degraded and not hardFault and driveCap>0
+  local sideCap=strongSide and C.localSideRPM or math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
+  appliedSideCap=sideCap
+  local sideGain=strongSide and C.localSideKp or (g.travel and 180 or 110)
   local demand=(g.travel and 120 or 45)*forwardError
-  detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=(g.travel and 180 or 110)*sideError;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
+  detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=sideGain*sideError;detail.strongSide=not not strongSide;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
   if cruiseBiasActive then
    local bias=f.cruiseBias or 0
    -- PI drag compensation: preserve the steady-state RPM across the target
@@ -80,7 +87,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
    m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/1.2,0,1)))
   end
-  t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
+  t=clamp(C.sideSign*sideGain*sideError,-sideCap,sideCap)
   if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
   if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
    m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
@@ -108,8 +115,11 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   else
    f.main=slew(f.main,m,math.abs(m)<math.abs(f.main) and C.mainFall or C.mainSlew*accelScale,dt)
   end
-  f.side=slew(f.side,t,C.sideSlew,dt)
-  f.main=clamp(f.main,-driveCap,driveCap);f.side=clamp(f.side,-driveCap,driveCap)
+  f.side=slew(f.side,t,strongSide and C.localSideSlew or C.sideSlew,dt)
+  f.main=clamp(f.main,-driveCap,driveCap)
+  -- Revoke high lateral authority in the same tick when entering a lower
+  -- envelope. Ordinary commands retain their existing slew.
+  f.side=clamp(f.side,-appliedSideCap,appliedSideCap)
  end
  detail.mainAfterSlew=f.main;detail.sideAfterSlew=f.side
  return m,t,speedGoal,trackingGoal,destinationSpeedLimit,cruiseBiasActive,cruisePowerFraction,emergencyBrakeFraction,hard,detail

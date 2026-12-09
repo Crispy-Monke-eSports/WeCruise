@@ -31,4 +31,11 @@ ctx.testStage='OVERDRIVE_BANK_PORT';i.goal.testStage='OVERDRIVE_BANK_PORT';g=sup
 assert(math.abs(out.T1)==256 and math.abs(out.S1)==256 and out.S1==-out.S2)
 ctx.holdPending=true;g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
 assert(math.abs(out.T1)<=C.sideMax and math.abs(out.S1)<=C.liftMax,'normal limits restored after HOLD')
+for _,mode in ipairs({'SIDE_PORT','SIDE_STARBOARD'})do
+ local isolated=T.motorOverride(mode)
+ assert(isolated.M1==0 and isolated.M2==0 and math.abs(isolated.T1)==256 and isolated.S1==nil,'only T1 drives horizontal motion')
+ ctx.holdPending=false;ctx.testStage=mode;i.goal.testStage=mode;g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
+ assert(out.M1==0 and out.M2==0 and out.T1==isolated.T1,'supervised isolated T1 command reaches allocation')
+end
+assert(T.motorOverride('SIDE_PORT').T1==-T.motorOverride('SIDE_STARBOARD').T1)
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

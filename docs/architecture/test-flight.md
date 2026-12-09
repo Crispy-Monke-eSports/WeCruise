@@ -35,3 +35,5 @@ Supersedes earlier preparation clearance/skip rules. Direct actuator trials now 
 ## Remaining campaign after measured flight 5-1796852024881-1
 
 New Bridge-authorized test campaigns climb to test altitude then start at YAW_STARBOARD (trial 4/23). Completed controlled comparisons, both navigation methods, vertical probes and FULL_FORWARD/FULL_BRAKE/YAW_PORT are omitted, not falsely marked as new measurements. Existing checkpoints preserve their original sequence. See `docs/test-results/` for the recorded evidence and commit provenance. The full sequence remains in the code for historical replay and synthetic tests.
+
+Trials SIDE_PORT and SIDE_STARBOARD (5 and 6) are now isolated T1 tests: command +256 and -256 RPM respectively for 30 seconds; M1 and M2 are explicitly zero, stabilizers maintain attitude/altitude and gas targets remain held. Record commanded T1 RPM, peak absolute lateral speed, signed final lateral/longitudinal speeds, integrated heading change, peak yaw/tilt and displacement. The existing trial indices are unchanged. The signed controller limit for T1 is now ±256 in ordinary operation, subject to phase-specific allocation.

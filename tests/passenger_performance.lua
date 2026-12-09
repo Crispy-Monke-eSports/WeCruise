@@ -38,4 +38,23 @@ local cruise={x=0,z=1000,y=185,heading=0,travel=true,fullCruise=true,speedLimit=
 local ctrl=F.new();ctrl.limit=256;ctrl.stable=100;ctrl.cruiseBias=100
 local _,d2=F.step(ctrl,s,cruise,{})
 assert(d2.cruiseBias>0 and d2.appliedMain*C.forwardSign<=0,'protected overspeed retains drag estimate without forward thrust')
+-- T1 may use both full signed limits in a protected lateral move even
+-- though the independent longitudinal precision cap is still 24 RPM.
+local Translation=require('domination_translation')
+s.x,s.z,s.y=0,0,185;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.vyWorld=0;s.heading=0;H.scan(s,70)
+local localGoal={x=6,z=0,y=185,heading=0,localManeuver=true,localTranslation=true,reverseAuthorized=true,speedLimit=.35,precisionDriveLimit=48}
+local side=F.new()
+for _,sign in ipairs({1,-1}) do
+ localGoal.x=6*sign
+ for i=1,70 do Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,24,false,1) end
+ assert(side.side==sign*C.sideSign*256 and math.abs(side.main)<=24,'independent signed T1 authority')
+end
+local _,_,_,_,_,_,_,_,_,sideDetail=Translation.step(side,s,localGoal,{},.1,0,false,false,false,true,24,false,1)
+assert(math.abs(side.side)<=24 and not sideDetail.strongSide,'warning immediately withdraws high T1 output')
+side.side=256;localGoal.reverseAuthorized=false;localGoal.radarHold=true;localGoal.brakeOnly=true
+Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,64,false,1)
+assert(math.abs(side.side)<=64,'blocked corridor revokes high T1 authority')
+side.side=256;localGoal.localTranslation=false;localGoal.brakeOnly=false;localGoal.arrivalPrecision=true
+Translation.step(side,s,localGoal,{},.1,0,false,false,false,false,12,false,1)
+assert(math.abs(side.side)<=12,'arrival retains fine precision budget')
 print('PASS: passenger low altitude, turn corridor, cruise stability and predictive gas braking')

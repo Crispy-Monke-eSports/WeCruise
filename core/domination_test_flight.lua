@@ -20,7 +20,7 @@ local methods={
 local trials={
  {name='FULL_FORWARD',seconds=90},{name='FULL_BRAKE',seconds=60},
  {name='YAW_PORT',seconds=20},{name='YAW_STARBOARD',seconds=20},
- {name='SIDE_PORT',seconds=20},{name='SIDE_STARBOARD',seconds=20},
+ {name='SIDE_PORT',seconds=30},{name='SIDE_STARBOARD',seconds=30},
  {name='PITCH_UP',seconds=20},{name='PITCH_DOWN',seconds=20},
  {name='ROLL_PORT',seconds=20},{name='ROLL_STARBOARD',seconds=20},
  {name='BANKED_PORT',seconds=25},{name='BANKED_STARBOARD',seconds=25},
@@ -53,8 +53,11 @@ function T.motorOverride(mode)
  end
  if mode=='YAW_PORT' then yaw(-1)
  elseif mode=='YAW_STARBOARD' then yaw(1)
- elseif mode=='SIDE_PORT' then out.T1=-C.sideSign*C.sideMax
- elseif mode=='SIDE_STARBOARD' then out.T1=C.sideSign*C.sideMax
+ elseif mode=='SIDE_PORT' or mode=='SIDE_STARBOARD' then
+  -- Isolate T1: no main propulsion or differential yaw can mask its
+  -- thrust or yaw moment. Retain the normal vertical/attitude regulator.
+  out.M1=0;out.M2=0
+  out.T1=(mode=='SIDE_PORT' and -1 or 1)*C.sideSign*C.sideMax
  elseif mode=='PITCH_UP' then lift(1,0)
  elseif mode=='PITCH_DOWN' then lift(-1,0)
  elseif mode=='ROLL_PORT' then lift(0,-1)
@@ -289,10 +292,18 @@ function T.step(m,s,gas,diag,now)
   local contact=q.trialY and q.trialY-s.y>10 and gaps.down and gaps.down<=.3
   local h=math.rad(s.heading)
   local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
+  local isolatedSide=q.stage=='SIDE_PORT' or q.stage=='SIDE_STARBOARD'
+  if isolatedSide then
+   local lateral=s.vxWorld*math.cos(h)-s.vzWorld*math.sin(h)
+   q.trialPeakLateral=math.max(q.trialPeakLateral or 0,math.abs(lateral))
+   q.trialEndLateral=lateral;q.trialEndAlong=along
+   if q.trialLastHeading then q.trialHeadingTravel=(q.trialHeadingTravel or 0)+A.angle(s.heading,q.trialLastHeading) end
+   q.trialLastHeading=s.heading
+  end
   local stoppedForward=q.stage=='FULL_BRAKE' and s.time-q.stageSince>=.2 and along<=.15
   if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) or stoppedForward then
    q.faultResults=q.faultResults or {}
-   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,startTilt=q.trialStartTilt,startYaw=q.trialStartYaw,startVy=q.trialStartVy,startDown=q.trialStartDown,startUp=q.trialStartUp,startRadar=q.trialStartRadar,startSaturated=q.trialStartSaturated,endSpeed=s.speed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
+   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,startTilt=q.trialStartTilt,startYaw=q.trialStartYaw,startVy=q.trialStartVy,startDown=q.trialStartDown,startUp=q.trialStartUp,startRadar=q.trialStartRadar,startSaturated=q.trialStartSaturated,endSpeed=s.speed,sideRPM=isolatedSide and T.motorOverride(q.stage).T1 or nil,peakLateral=isolatedSide and q.trialPeakLateral or nil,endLateral=isolatedSide and q.trialEndLateral or nil,endAlong=isolatedSide and q.trialEndAlong or nil,headingTravel=isolatedSide and q.trialHeadingTravel or nil,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
    if q.stage=='FULL_FORWARD' then
     -- Brake at the attained speed, without an intervening coast or recovery.
     q.trial=q.trial+1;stage(q,s,'FULL_BRAKE')
@@ -325,6 +336,7 @@ function T.step(m,s,gas,diag,now)
   if trialSettled(s,q) then
    q.y=g.y;q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialY=s.y;q.trialMinY=s.y
    q.trialStartTilt=s.tilt;q.trialStartYaw=s.yawRate;q.trialStartVy=s.vyWorld
+   q.trialPeakLateral=0;q.trialEndLateral=nil;q.trialEndAlong=nil;q.trialHeadingTravel=0;q.trialLastHeading=s.heading
    q.trialStartDown=gaps.down;q.trialStartUp=gaps.up;q.trialStartRadar=gaps.ready==true
    q.trialStartSaturated=diag and diag.saturated==true or false
    q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)

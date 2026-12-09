@@ -78,7 +78,7 @@ return {
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
 
  -- limits
- mainMax=256, sideMax=128, yawMax=40, alignYawMax=192, degradedMax=96,
+ mainMax=256, sideMax=256, yawMax=40, alignYawMax=192, degradedMax=96,
  liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
  gasMax=500,
  guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
@@ -103,7 +103,7 @@ return {
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
  -- Short forward/lateral maneuvers at observed safe height, not full cruise.
- localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=48,
+ localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=48,localSideRPM=256,localSideKp=800,localSideSlew=96,localSideYawMax=96,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.

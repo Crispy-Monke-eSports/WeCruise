@@ -14,7 +14,7 @@ function F.step(f,s,g,health)
  local verticalTarget,desiredV,eV,collective,out,use,scale,actual,verticalDetail=Vertical.step(f,s,g,health,dt,p,r)
  local pitchSoft,warning,cruise,severe,hardFault,max,stage,accelScale,emergencyBrake,driveCap=Throttle.step(f,s,g,health,dt,use,scale)
  local m,t,speedGoal,trackingGoal,destinationSpeedLimit,cruiseBiasActive,cruisePowerFraction,emergencyBrakeFraction,hard,translationDetail=Translation.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
- local turn,yawMax,rateGoal,yawRateLimited,yawError,d,yawDetail=Yaw.step(f,s,g,dt,heading,err,hard,max,use)
+ local turn,yawMax,rateGoal,yawRateLimited,yawError,d,yawDetail=Yaw.step(f,s,g,dt,heading,err,hard,max,use,translationDetail.strongSide)
  local ff=C.feedforward
  -- Intentional reverse requires fresh actuator-level permission. Otherwise
  -- negative forward thrust remains braking only, including below cruise.
@@ -24,7 +24,7 @@ function F.step(f,s,g,health)
  end
  local yaw=round(f.yaw)
  local individualCap=math.min(C.mainMax,math.max(driveCap,math.abs(yaw)))
- if g and g.precisionDriveLimit then individualCap=math.min(individualCap,g.precisionDriveLimit) end
+ if g and g.precisionDriveLimit then individualCap=math.min(individualCap,translationDetail.strongSide and math.max(g.precisionDriveLimit,math.abs(yaw)) or g.precisionDriveLimit) end
  local room=math.max(0,individualCap-math.abs(yaw))
  local main=round(clamp(f.main,-room,room))
  -- Apply feedforward for the new, actually allocated propulsion command in the same tick.
