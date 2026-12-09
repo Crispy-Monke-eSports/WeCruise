@@ -14,8 +14,8 @@ local function step()
 end
 assert(step() and m.testFlight.stage=='TURN')
 step();assert(m.testFlight.stage=='ACCEL')
-local g=step();assert(g.travel and g.fullCruise and g.speedLimit==2)
-s.speed=2;s.vzWorld=2;g=step();assert(g.brakeOnly and g.emergencyBrake and m.testFlight.stage=='BRAKE')
+local g=step();assert(g.travel and g.fullCruise and g.speedLimit==4)
+s.speed=4;s.vzWorld=4;step();m.testFlight.capSince=s.time-8;g=step();assert(g.brakeOnly and g.emergencyBrake and m.testFlight.stage=='BRAKE')
 s.speed=0;s.vzWorld=0;s.z=83;step();assert(m.testFlight.stage=='SETTLE' and #m.testFlight.results==1 and T.valid(m.testFlight))
 for i=1,20 do step() end
 assert(m.testFlight.index==2 and m.testFlight.stage=='TURN')
@@ -71,16 +71,27 @@ for i=1,4 do
  s.heading=m.testFlight.heading;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0}
  step();assert(m.testFlight.stage=='ACCEL')
  g=step();assert(g.travel and g.testStage=='ACCEL')
- local speed=i==1 and 2 or i==2 and 4 or g.speedLimit
+ local speed=i==1 and 4 or i==2 and 8 or g.speedLimit
  s.speed=speed;s.vxWorld=speed*math.sin(math.rad(s.heading));s.vzWorld=speed*math.cos(math.rad(s.heading))
- g=step();assert(g.emergencyBrake and m.testFlight.stage=='BRAKE')
+ step();m.testFlight.capSince=s.time-8;g=step();assert(g.emergencyBrake and m.testFlight.stage=='BRAKE')
  s.speed,s.vxWorld,s.vzWorld=0,0,0;step()
  assert(#m.testFlight.results==i and T.valid(m.testFlight))
  for j=1,20 do step() end
  assert(m.testFlight.stage==(i==4 and 'UP' or 'TURN'))
 end
-g=step();assert(g.y==210 and g.climbLimit>C.climbMax)
-s.y=210;step();assert(m.testFlight.stage=='DOWN')
-g=step();assert(g.y==170 and g.descentLimit>C.descentMax)
-s.y=170;step();assert(m.testFlight.stage=='RETURN' and m.testFlight.reason=='COMPLETE' and #m.testFlight.results==4)
+g=step();assert(g.y==240 and g.climbLimit>C.climbMax)
+s.y=240;step();assert(m.testFlight.stage=='DOWN')
+g=step();assert(g.y==165 and g.descentLimit>C.descentMax)
+s.y=165;step();assert(m.testFlight.stage=='TRIAL_PREP' and #m.testFlight.results==4)
+s.y=185;step();assert(m.testFlight.stage=='YAW_PORT')
+-- Pulse proceeds even at an attitude that would stop an ordinary flight.
+s.tilt=30;s.yawRate=15;g=step();assert(g.testStage=='YAW_PORT')
+local max=T.motorOverride('YAW_PORT');assert(math.abs(max.M1)==C.mainMax and max.M1==-max.M2)
+local bank=T.motorOverride('BANKED_PORT');assert(math.abs(bank.T1)==C.sideMax and bank.S1~=bank.S2)
+local cut=T.motorOverride('TOTAL_LOSS');for _,v in pairs(cut)do assert(v==0)end
+assert(T.gasMode('TOTAL_LOSS')=='DRAIN' and T.gasMode('POWER_CUT_SHORT')=='HOLD')
+T.abort(m,s,'HOLD');assert(m.testFlight.stage=='ABORT' and not T.actuation(m.testFlight.stage))
+-- Newer gas observation is legal at actual evaluation time.
+s.tilt=0;s.yawRate=0;s.time=100;scan();local fresh={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,heading=0},reserveReady=true,phase='DEPART'}
+assert(T.step(fresh,s,{ready=true,time=100.05},diag,100.1) and fresh.testFlight.stage=='TURN')
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')

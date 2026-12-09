@@ -147,7 +147,7 @@ function V.draw(t,m)
    confirm='Godkänn avgång'
    confirmEnabled=allow and not s.recovering and s.departurePending==true and d.planId==s.flightId and d.planRevision==s.planRevision
   elseif d.kind=='test_confirm' then
-   wrap('Flyger till testbasen vid behov. Fyra fart- och bromsprov. Avslutas vid basen.')
+   wrap('Destruktivt test. Maxfart, kraftiga svängar, lutning och förlust av lyft. Skeppet kan krascha. Återvänder om möjligt.',C.amber)
    confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable==true
   else action('Tillbaka','cancel') end
  elseif page=='home' then

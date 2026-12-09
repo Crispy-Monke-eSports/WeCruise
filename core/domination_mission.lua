@@ -145,12 +145,12 @@ function M.step(m,s,gas,diag,now,searchClock)
  end
  P.update(m,s,gas,diag,V.floorY(s),now)
  local g
- if m.testFlight and m.testFlight.stage~='RETURN' and m.testFlight.stage~='TRANSIT' then g=Test.step(m,s,gas,diag) end
+ if m.testFlight and m.testFlight.stage~='RETURN' and m.testFlight.stage~='TRANSIT' then g=Test.step(m,s,gas,diag,now) end
  local searchUtc
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
- if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
+ if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
   m.message=m.performance or 'Lift reserve unavailable'
@@ -192,7 +192,7 @@ function M.step(m,s,gas,diag,now,searchClock)
     m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
     -- The prior arrival goal belongs to the old generation. Publish only
     -- a new, guarded experimental climb goal.
-    g=V.protect(s,Test.step(m,s,gas,diag))
+    g=V.protect(s,Test.step(m,s,gas,diag,now))
    else m.testFlight.stage='RETURN';m.testFlight.reason='BASE_START_FAILED' end
   else
    -- An alternate site or nonstandard arrival is not the fixed test area.

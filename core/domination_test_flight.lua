@@ -1,10 +1,61 @@
--- Explicitly authorized experimental mission. Only navigation goals;
--- all actuator leases, hardware limits and collision guards remain active.
+-- Explicitly authorized destructive Minecraft experiment. Ordinary transit and
+-- return use normal protection. Fixed actuator trials are authorized separately
+-- by the supervisor and retain hardware bounds, generation and HOLD fencing.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
-local T={version=1,radius=1200,seconds=1800}
-local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,ABORT=true,RETURN=true}
-local targets={2,4,math.huge,math.huge}
+local T={version=1,radius=1200,seconds=3600}
+local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,ABORT=true,RETURN=true}
+local targets={4,8,math.huge,math.huge}
+-- All entries are fixed onboard policy, never arbitrary motor orders from Bridge.
+-- The final trial deliberately allows impact. It runs last because recovery
+-- and a return to the base may no longer be physically possible.
+local trials={
+ {name='YAW_PORT',seconds=8},{name='YAW_STARBOARD',seconds=8},
+ {name='SIDE_PORT',seconds=8},{name='SIDE_STARBOARD',seconds=8},
+ {name='PITCH_UP',seconds=8},{name='PITCH_DOWN',seconds=8},
+ {name='ROLL_PORT',seconds=8},{name='ROLL_STARBOARD',seconds=8},
+ {name='BANKED_PORT',seconds=12},{name='BANKED_STARBOARD',seconds=12},
+ {name='POWER_CUT_SHORT',seconds=2},{name='POWER_CUT_LONG',seconds=10},
+ {name='GAS_DRAIN',seconds=45},{name='TOTAL_LOSS',seconds=120}
+}
+local modes={}
+for i,v in ipairs(trials) do stages[v.name]=true;modes[v.name]=i end
+function T.actuation(stage) return modes[stage] and stage or nil end
+function T.experimental(stage) return T.actuation(stage)~=nil end
+function T.motorOverride(mode)
+ if not modes[mode] then return nil end
+ local out={}
+ local function lift(p,r)
+  for _,n in ipairs({'S1','S2','S3','S4'}) do
+   local aft=n=='S3' or n=='S4';local port=n=='S1' or n=='S3'
+   local value=(aft and p or -p)+(port and r or -r)
+   out[n]=C.liftSign[n]*(value>0 and C.liftMax or value<0 and 0 or C.liftNeutral)
+  end
+ end
+ local function yaw(sign,bank)
+  out.M1=sign*C.yawSign*C.mainMax;out.M2=-out.M1
+  if bank then out.T1=sign*C.sideSign*C.sideMax;lift(0,sign) end
+ end
+ if mode=='YAW_PORT' then yaw(-1)
+ elseif mode=='YAW_STARBOARD' then yaw(1)
+ elseif mode=='SIDE_PORT' then out.T1=-C.sideSign*C.sideMax
+ elseif mode=='SIDE_STARBOARD' then out.T1=C.sideSign*C.sideMax
+ elseif mode=='PITCH_UP' then lift(1,0)
+ elseif mode=='PITCH_DOWN' then lift(-1,0)
+ elseif mode=='ROLL_PORT' then lift(0,-1)
+ elseif mode=='ROLL_STARBOARD' then lift(0,1)
+ elseif mode=='BANKED_PORT' then yaw(-1,true)
+ elseif mode=='BANKED_STARBOARD' then yaw(1,true)
+ elseif mode=='POWER_CUT_SHORT' or mode=='POWER_CUT_LONG' or mode=='TOTAL_LOSS' then
+  for _,n in ipairs({'S1','S2','S3','S4','M1','M2','T1'}) do out[n]=0 end
+ end
+ return out
+end
+function T.gasMode(mode)
+ if not modes[mode] then return nil end
+ if mode=='GAS_DRAIN' or mode=='TOTAL_LOSS' then return 'DRAIN' end
+ return 'HOLD'
+end
 function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning / bas'} end
 local function range(s) return A.norm(s.x-433,s.z-63) end
 function T.eligible(s)
@@ -20,6 +71,8 @@ end
 function T.valid(q)
  if type(q)~='table' or q.version~=1 or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
+ if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
+ if modes[q.stage] and q.trial~=modes[q.stage] then return false end
  return true
 end
 local function stage(q,s,name)
@@ -54,11 +107,13 @@ local function room(s,gaps)
  for _,n in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[n]) or gaps[n]<(gaps.radius or 80)+25 then return false end end
  return gaps.ready and gaps.down and gaps.down>=20 and gaps.up and gaps.up>=20
 end
-function T.step(m,s,gas,diag)
+function T.step(m,s,gas,diag,now)
  local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
  local gaps=R.clearances(s)
- local observed=s.observedAt or s.time
- local good=P.physics(s) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and diag and not diag.saturated and A.finite(s.pressure) and s.pressure>=C.pressureMin
+ local observed=now or s.observedAt or s.time
+ local fresh=P.physics(s,observed) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and A.finite(s.pressure) and s.pressure>=C.pressureMin
+ local good=fresh and diag and not diag.saturated
+ local trial=trials[q.trial or 0]
  local function abort(reason)
   T.abort(m,s,reason)
   local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
@@ -70,19 +125,59 @@ function T.step(m,s,gas,diag)
   end
   return abort(q.reason)
  end
- if s.time<q.started or s.time-q.started>T.seconds or range(s)>T.radius or s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
- if not good or not gaps.ready then return abort('TELEMETRY_OR_RESERVE') end
+ if s.time<q.started or s.time-q.started>T.seconds then return abort('TEST_TIME_LIMIT') end
+ -- Active destructive pulses deliberately tolerate attitude, low clearance and
+ -- loss of reserve. A real Core/pose/hardware failure still revokes authority.
+ if T.experimental(q.stage) then
+  if not trial then return abort('INVALID_TRIAL') end
+  m.phase='ALT_HOLD'
+  local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
+  q.trialPeakTilt=math.max(q.trialPeakTilt or 0,s.tilt)
+  q.trialPeakYaw=math.max(q.trialPeakYaw or 0,math.abs(s.yawRate))
+  q.trialPeakSpeed=math.max(q.trialPeakSpeed or 0,s.speed)
+  q.trialPeakSink=math.max(q.trialPeakSink or 0,-s.vyWorld)
+  q.trialMinY=math.min(q.trialMinY or s.y,s.y)
+  -- A near-contact reading after a substantial fall is evidence of contact,
+  -- not an assertion that the mod physically destroyed the ship.
+  local contact=q.trialY and q.trialY-s.y>10 and gaps.down and gaps.down<=.3
+  if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) then
+   q.faultResults=q.faultResults or {}
+   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact}
+   stage(q,s,'TRIAL_RECOVER')
+   -- End injection immediately; the next normal cycle attempts recovery.
+   g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
+  end
+  m.message='TEST '..q.stage;return g
+ end
+ if range(s)>T.radius then return abort('TEST_AREA') end
+ if q.stage=='TRIAL_RECOVER' then
+  m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
+  g.y=math.max(q.y,V.floorY(s));g.climbLimit=1.4;g.descentLimit=.35;g.emergencyBrake=true
+  if stopped(s) and good and gaps.ready and math.abs(s.y-g.y)<=1 then
+   if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
+   q.trial=q.trial+1;stage(q,s,'TRIAL_PREP')
+  elseif s.time-q.stageSince>300 then return abort('TRIAL_RECOVERY_FAILED') end
+  m.message='TEST RECOVERY';return g
+ end
+ if s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
+ if not fresh or not gaps.ready then
+  if q.stage=='CLIMB' and s.time-q.stageSince<10 then
+   local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.descentLimit=0;g.rotationBlocked=true;return g
+  end
+  return abort('TELEMETRY_OR_RESERVE')
+ end
+ if not good and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
- if s.time-q.stageSince>(q.stage=='CLIMB' and 360 or 150) then return abort('STAGE_TIMEOUT') end
+ if s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort('STAGE_TIMEOUT') end
  local g=goal(s,q)
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
   g.departureSettling=math.abs(s.y-q.y)<=P.departTolerance()
-  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady then stage(q,s,'TURN') end
+  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and good then stage(q,s,'TURN') end
  elseif q.stage=='TURN' then
   m.phase='REALIGN';g.alignTurn=true;g.testTurn=true
-  if stopped(s) and math.abs(A.angle(q.heading,s.heading))<=1 then stage(q,s,'ACCEL');q.peak=0 end
+  if stopped(s) and math.abs(A.angle(q.heading,s.heading))<=1 then stage(q,s,'ACCEL');q.peak=0;q.capSince=nil end
  elseif q.stage=='ACCEL' then
   m.phase='CRUISE'
   local h=math.rad(q.heading);local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
@@ -92,12 +187,13 @@ function T.step(m,s,gas,diag)
   local limit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,gaps.fore-30))-a*C.brakeDelay)
   local cap=math.min(targets[q.index],limit)
   if along<-.2 or math.abs(A.angle(q.heading,s.heading))>5 or math.abs(s.y-q.y)>3 then return abort('ACCEL_STABILITY') end
-  if cap<1 or remaining<=stop+80 then return abort('TEST_ROOM') end
-  if s.speed>=cap-.15 or (s.time-q.stageSince>=65 and s.speed>=1) then
+  if cap<1 then return abort('TEST_ROOM') end
+  if s.speed>=cap-.25 then q.capSince=q.capSince or s.time else q.capSince=nil end
+  if (q.capSince and s.time-q.capSince>=8) or remaining<=stop+100 or (s.time-q.stageSince>=150 and s.speed>=1) then
    stage(q,s,'BRAKE');q.brakeX=s.x;q.brakeZ=s.z;q.brakeSpeed=s.speed
    g.testStage='BRAKE';g.emergencyBrake=true;g.brakeOnly=true
   else
-   g.x=s.x+math.sin(h)*math.min(remaining-30,600);g.z=s.z+math.cos(h)*math.min(remaining-30,600)
+   g.x=s.x+math.sin(h)*math.min(remaining-30,900);g.z=s.z+math.cos(h)*math.min(remaining-30,900)
    g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.cruiseAltitudeHold=true;g.speedLimit=cap
   end
  elseif q.stage=='BRAKE' then
@@ -111,18 +207,25 @@ function T.step(m,s,gas,diag)
   if stopped(s) then q.dwell=q.dwell or s.time else q.dwell=nil end
   if q.dwell and s.time-q.dwell>=3 then
    if q.index<4 then q.index=q.index+1;q.heading=(q.heading+180)%360;stage(q,s,'TURN')
-   else q.y=math.min(C.guardY-15,C.cruiseY+25);stage(q,s,'UP') end
+   else q.y=math.min(C.guardY-15,C.cruiseY+55);stage(q,s,'UP') end
   end
  elseif q.stage=='UP' or q.stage=='DOWN' then
   m.phase='ALT_HOLD';g.brakeOnly=false;g.x=q.verticalX or s.x;g.z=q.verticalZ or s.z
   q.verticalX,q.verticalZ=g.x,g.z
   local distance=q.y-s.y;local factor=P.factor(s)
-  g.climbLimit=math.min(1.8,math.sqrt(2*C.climbBrake*factor*math.max(0,distance)))
-  g.descentLimit=math.min(1.8,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
+  g.climbLimit=math.min(2.5,math.sqrt(2*C.climbBrake*factor*math.max(0,distance)))
+  g.descentLimit=math.min(2.5,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
   -- Experimental vertical target remains inside the observed corridor.
   if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
   if math.abs(s.y-q.y)<=.5 and stopped(s) then
-   if q.stage=='UP' then q.y=C.cruiseY-15;stage(q,s,'DOWN') else T.returnHome(m,s,'COMPLETE');return nil end
+   if q.stage=='UP' then q.y=C.cruiseY-20;stage(q,s,'DOWN')
+   else q.y=C.cruiseY;q.trial=1;q.faultResults={};stage(q,s,'TRIAL_PREP') end
+  end
+ elseif q.stage=='TRIAL_PREP' then
+  m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true;g.climbLimit=1.4;g.descentLimit=.35
+  if good and stopped(s) and math.abs(s.y-q.y)<=1 and gaps.down>=45 and gaps.up>=20 and range(s)<T.radius-100 then
+   q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=0;q.trialPeakYaw=0;q.trialPeakSpeed=0;q.trialPeakSink=0
+   stage(q,s,trial.name)
   end
  end
  m.message='TEST '..q.stage..' '..q.index..'/4'
