@@ -111,7 +111,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   end
  else m.arrivalCorrectionY=nil end
  if m.phase=='ARRIVED' and m.arrivalAligned and headingOK and poseOK and atHeight(0.6) and centerOK
-  and m.arrivalAssessment and finite(m.arrivalAssessment.observedHullClearance) and m.arrivalAssessment.observedHullClearance>=C.arrivalHullClearance then
+  and m.arrivalAssessment and finite(m.arrivalAssessment.observedHullClearance) and m.arrivalAssessment.observedHullClearance>=C.arrivalHullClearance-1e-6 then
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
@@ -147,7 +147,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local localGap=m.arrivalAssessment and m.arrivalAssessment.observedHullClearance
- local measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance
+ local measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance-1e-6
  local settled=atHeight(M.clearanceTolerance) and measuredOK and centerOK
   and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate

@@ -107,7 +107,7 @@ function E.arrivalEvidence(s,requested,tolerance,seaLimited,minimum)
  if not A.finite(center) then return false,'CENTER_RADAR' end
  -- Fixed-layout arrivals verify the effective ordered clearance, including
  -- any conservative floor/obstacle margin. Never accept arbitrary excess height.
- if center<(minimum or requested) then return false,'CENTER_TOO_LOW' end
+ if center+1e-6<(minimum or requested) then return false,'CENTER_TOO_LOW' end
  if math.abs(center-requested)>tolerance then
   return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'
  end

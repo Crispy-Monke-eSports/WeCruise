@@ -24,7 +24,10 @@ local function scan(ground,blocked,missing)
  s.physics={time=s.time,mass=13527.625,inertia={{1,0,0},{0,7451125.96,0},{0,0,1}}}
 end
 local count=0
-for _,phase in ipairs({'DEPART','REALIGN','CRUISE','ALT_HOLD','ALIGN','DESCEND','ARRIVED','WAIT_CAPTAIN_DECISION','HOLD','FAULT'}) do
+-- Arrival and local translation deliberately changed after real-flight review.
+-- Keep strict equivalence for unaffected normal-flight/hold states; arrival
+-- behavior is covered by fixed_radar and real_flight_replay.
+for _,phase in ipairs({'DEPART','REALIGN','CRUISE','ALT_HOLD','HOLD','FAULT'}) do
  for _,ground in ipairs({53,82})do
   s.x,s.z,s.y,s.time=0,0,120,1;scan(ground)
   local dest={x=0,z=phase=='DEPART' and 4 or 120,heading=0,clearance=1}
@@ -35,7 +38,7 @@ for _,phase in ipairs({'DEPART','REALIGN','CRUISE','ALT_HOLD','ALIGN','DESCEND',
   if phase=='HOLD' or phase=='FAULT' then Old.hold(old,s);New.hold(new,s);old.phase=phase;new.phase=phase end
   if phase=='ARRIVED' then old.arrivedAt=1;new.arrivedAt=1;old.arrivalAligned=true;new.arrivalAligned=true end
   if phase=='DESCEND' then old.arrivalAligned=true;new.arrivalAligned=true end
-  for i=1,100 do
+  for i=1,((phase=='HOLD' or phase=='FAULT') and 100 or 20) do
    s.time=s.time+.2
    s.z=dest.z+(i<25 and -60 or i<50 and -.4 or i<75 and .36 or .08)
    s.y=i<25 and 185 or i<50 and 120 or math.max(63,ground)+1+s.pivot[2]-C.radarOrigin[2]

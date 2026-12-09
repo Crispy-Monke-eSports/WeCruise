@@ -7,7 +7,9 @@ local function compare(old,new,path)
   check(type(new)=='table',path..' table preserved')
   for k,v in pairs(old)do
    -- These two historical fields selected/configured the deleted single-radar model.
-   if path~='baseline' or (k~='fixedRadarLayout' and k~='arrivalDwell') then compare(v,new[k],path..'.'..tostring(k)) else check(new[k]==nil,k..' removed') end
+   if path=='baseline' and k=='recorderCriticalQueue' then check(new[k]==256,'critical recorder queue intentionally increased')
+   elseif path=='baseline' and (k=='fixedRadarLayout' or k=='arrivalDwell' or k=='localManeuverCone') then check(new[k]==nil,k..' removed')
+   else compare(v,new[k],path..'.'..tostring(k)) end
   end
  else check(old==new,path..' unchanged')end
 end
