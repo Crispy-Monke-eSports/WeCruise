@@ -106,3 +106,13 @@ Planbeslut utan färdig hårdvaruinformation: 4 flikar, default vänta, station�
 - Link open sker med pcall och begränsat omförsök när modem saknas. Attach/detach invalidaterar freshness. Statussekvenser, kapten-ID och Core-session styr kommandokön. Inga automatiska omorder vid klientomstart. A/B-bootstrap, synkronisering och klientens befintliga auto-reboot-policy ändras inte. Fullständig kontroll över Pocket-uppdatering under en pågående kvittens och faktisk chunk-/inventory-livscykel återstår som driftverifiering.
 - Inga nya motor-, radar- eller brännaravläsningar, inga kalibreringsändringar. UI visar tillgängliga statusfält; full per-enhetsreadback och kompassgrafik läggs inte till eftersom det inte krävs för övergången.
 - Tests: nya renderings- och direktavgångstester samt ett nytt direct-läge i riktiga Core-integrationsharnessen. De körs av befintlig main-diagnostik efter merge, inte som ett krav på förhandstestning. Dokumentera utfallet efter körning. Det fysiska kapten-ID:t måste anges av operatören vid installation (se boot/README.md).
+
+## 10. UI-granskning: undvik AI-antimönster
+
+Granskning av alla aktiva Pocket-sidor, dialoger, bottennavigation och ordermeddelanden. Källor: [Innovatemap – 6 Signs of AI-Generated UI](https://innovatemap.com/resource/signs-of-ai-generated-ui), [GOV.UK – Writing for user interfaces](https://www.gov.uk/service-manual/design/writing-for-user-interfaces), [NN/g – Progressive Disclosure](https://www.nngroup.com/articles/progressive-disclosure/).
+
+- Ingen eyebrow/overline ovanför sidrubriker; huvudflikarna identifieras av bottennavigationen. Undvik upprepade versalrubriker, identiska rubriknivåer, dekorativa knappar, generiska instruktioner och överförklarande mikrocopy.
+- Ordinarie sidor visar operativa värden med enheter och korta svenska åtgärdsnamn. Core-ID, råa felorsaker, säkerhetskoder och versionsinformation ligger under Mer. Färg används för aktiv flik, huvudsaklig åtgärd och faktiska varningar.
+- Viktiga bekräftelser förankras ovanför bottennavigationen. Alternativa åtgärder är textlänkar. Långt innehåll radbryts och kan rullas; normal drift behöver inte fylla varje rad. Faktiska orderfel kan öppnas i sin helhet från statusraden.
+- Föråldrad eller ogiltig pose visas inte som aktuell navigationsdata. Systemfel prioriteras framför test- och återtagningsstatus. Behåll explicit sök-/ankomstgodkännande, valideringsfel och utfall; korthet får inte dölja konsekvenserna av en order.
+- Inga ändringar i Flight Manager, motorstyrning eller kommandoprotokoll i denna UI-granskning. Tidigare renderingsimplementation används inte av appen. Nya visuella regressioner körs på main enligt befintlig policy; faktisk Pocket-verifiering återstår.

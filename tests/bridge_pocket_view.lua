@@ -2,10 +2,10 @@
 package.path='bridge/?.lua;'..package.path
 local V=require('domination_bridge_pocket_view')
 local function screen(w,h)
- local x,y=1,1
- return {getSize=function()return w,h end,clear=function()end,setTextColor=function()end,setBackgroundColor=function()end,
+ local x,y=1,1;local lines={}
+ return {lines=lines,getSize=function()return w,h end,clear=function()for i=1,h do lines[i]=string.rep(' ',w) end end,setTextColor=function()end,setBackgroundColor=function()end,
   setCursorPos=function(a,b)assert(a>=1 and a<=w and b>=1 and b<=h,'cursor bounds');x,y=a,b end,
-  write=function(s)assert(x+#s-1<=w,'write bounds');x=x+#s end}
+  write=function(s)assert(x+#s-1<=w,'write bounds');lines[y]=lines[y]:sub(1,x-1)..s..lines[y]:sub(x+#s);x=x+#s end}
 end
 local s={commandVersion=3,captainId=5,phase='STANDBY',directDepartureAvailable=true,announcementsEnabled=true}
 local m={status=s,session='core',fresh=true,computer=5,core=2,page='home'}
@@ -24,10 +24,19 @@ for _,size in ipairs({{26,20},{25,18},{51,19}})do
  m.page='plan';m.dialog={kind='plan',mode='direct',destination={label='Destination',x=-29999984,z=29999984,clearance=1,heading=90}}
  local b=V.draw(t,m);verify(w,h,b)
  assert(has(b,'mode_wait') and has(b,'mode_direct'))
+ assert(has(b,'confirm') and has(b,'confirm').y==h-4,'confirmation always visible')
+ local copy=table.concat(t.lines,'\n');assert(not copy:find('GRANSKA FLYGPLAN',1,true) and not copy:find('Core till',1,true),'no redundant eyebrow or filler')
  m.offset=100;local endButtons=V.draw(t,m);assert(has(endButtons,'confirm'))
  m.fresh=false;assert(not has(V.draw(t,m),'confirm'))
  m.fresh=true;s.directDepartureAvailable=false;m.offset=0;assert(not has(V.draw(t,m),'mode_direct'))
  s.directDepartureAvailable=true;m.dialog=nil;m.offset=0
 end
+m.page='home';m.computer=5;m.fresh=true;m.dialog=nil;s.armed=true;s.phase='CRUISE';s.speed=3;s.y=185;s.poseValid=true
+local display=screen(26,20);V.draw(display,m)
+local copy=table.concat(display.lines,'\n');assert(not copy:find('Core #',1,true) and not copy:find('KAPTEN',1,true),'normal header excludes technical labels')
+m.fresh=false;V.draw(display,m);copy=table.concat(display.lines,'\n');assert(not copy:find('185.0',1,true),'stale pose is not displayed as live')
+m.fresh=true;s.phase='FAULT';s.faultReason='motor failure';s.returning=true;s.testFlight={stage='SPEED'}
+V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('Systemfel',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
+m.notice='REJECTED: Long core reason';local b=V.draw(display,m);assert(has(b,'detail:notice'),'full message accessible')
 m.page='more';m.computer=6;assert(not has(V.draw(screen(26,20),m),'hold'))
 print('PASS: Pocket renderer bounds, bottom tabs, direct approval and observer controls')
