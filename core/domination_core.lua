@@ -24,8 +24,8 @@ assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.sea
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local args={...}
 local captain=tonumber(args[1])
-assert(captain and captain>=0 and captain==math.floor(captain),'Usage: domination_core CAPTAIN_ID')
-assert(captain~=os.getComputerID(),'Captain ID must differ from Core ID')
+-- Numeric legacy captain is optional, only for rolling compatibility.
+if args[1]~=nil then assert(captain and captain>=0 and captain==math.floor(captain) and captain~=os.getComputerID(),'Invalid legacy Bridge ID') end
 
 local saved,restored,loadError=X.load()
 local flight=Flight.new(restored,loadError,saved and saved.faultReason)
@@ -41,13 +41,14 @@ local sessionStartedUtc=os.epoch and os.epoch('utc') or nil
 local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc or os.clock())
 local gateway=require('domination_communication').new(audioBoot)
 local statusSequence=0
+local orderRevision=0
 local audioSkipFlightId,audioSkipEvents=flight:view().flightId,{}
 for i,e in ipairs(flight:view().announcements or {}) do audioSkipEvents[i]=e end
 local recovery=nil
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=3;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.commandSequence=gateway.highWater
- st.directDepartureAvailable=true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
+ st.multiBridge=true;st.orderRevision=orderRevision;st.directDepartureAvailable=true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
@@ -359,12 +360,18 @@ local function receive()
   local id,p,transport=B.decode(ev,a,b,c,d)
   if transport and type(p)=='table' and p.kind=='command' and p.system=='LZ01_DOMINATION' then
    if transport=='RAW' then rawCount=rawCount+1 else netCount=netCount+1 end
-   if id==captain and B.valid(p,'command') and type(p.body.id)=='string' and #p.body.id<=100 then
-    local accepted,urgent=gateway:admit(p.body,commandUtc())
+   local senderOK=type(id)=='number' and id>=0 and id%1==0 and id~=os.getComputerID()
+   local body=B.valid(p,'command') and p.body
+   -- All current Bridge clients are equivalent requesters on this private
+   -- network. Old clients are accepted only from the optional legacy ID.
+   local modern=senderOK and body and body.multiBridge==true and type(body.id)=='string'
+    and body.id:sub(1,#tostring(id)+1)==tostring(id)..'-'
+   if senderOK and body and (modern or id==captain) and type(body.id)=='string' and #body.id<=100 then
+    local accepted,urgent=gateway:admit(body,commandUtc(),id)
     if accepted and urgent then
      -- Do not wait for command execution or a modem ACK to fence actuators.
-     flight:requestHold()
-     Rec.event('operator.hold_received',{id=p.body.id,generation=flight.generation})
+     orderRevision=orderRevision+1;flight:requestHold()
+     Rec.event('operator.hold_received',{id=p.body.id,source=id,orderRevision=orderRevision,generation=flight.generation})
     end
    else rejected=rejected+1 end
   end
@@ -401,6 +408,16 @@ local function approveDirect(cmd)
 end
 local function executeCommand(cmd)
  local ok,msg
+ local hold=cmd.command=='hold' or cmd.command=='stop'
+ if not hold and cmd.command~='ping' then
+  if cmd.multiBridge and cmd.orderRevision~=orderRevision then
+   Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,ok=false,message='Order state changed',orderRevision=orderRevision})
+   return false,'Order state changed; refresh flight plan'
+  end
+  -- Reserve the revision before a possibly yielding checkpoint. Every
+  -- subsequent request must be based on the authoritative Core state.
+  orderRevision=orderRevision+1
+ end
  if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
  elseif cmd.command=='set_announcements' then
   if type(cmd.data)~='table' or type(cmd.data.enabled)~='boolean' then ok,msg=false,'Expected boolean enabled'
@@ -452,7 +469,7 @@ local function executeCommand(cmd)
   if cmd.command=='hold' or cmd.command=='stop' then msg='HOLD applied in RAM; checkpoint unavailable; restart requires fresh clearance'
   else ok,msg=false,'Blackbox write failed; flight inhibited' end
  end
- Rec.event('operator.command',{id=cmd.id,command=cmd.command,data=cmd.data,ok=ok,message=msg})
+ Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,data=cmd.data,ok=ok,message=msg,orderRevision=orderRevision})
  if ok and (cmd.command=='hold' or cmd.command=='stop') then Rec.finish('HOLD') end
  return ok,msg
 end
@@ -472,7 +489,7 @@ end
 local function replyLoop()
  while true do
   local started=os.clock();local response=gateway:nextResponse()
-  if response then pcall(B.send,captain,response.kind,response.body) end
+  if response and response.to~=nil then pcall(B.send,response.to,response.kind,response.body) end
   runtime:heartbeat('Reply',started);sleep(.05)
  end
 end
@@ -542,10 +559,11 @@ local function display()
   local st=status()
   term.clear()
   term.setCursorPos(1,1)
-  print('Core #'..os.getComputerID()..' | Captain #'..captain..' | '..(link or 'No modem'))
+  print('Core #'..os.getComputerID()..' | '..(link or 'No modem'))
   print((st and st.phase or flight:view().phase)..' | '..(st and (st.faultReason or st.message) or flight:view().message))
   if flight:view().returning then print('Revalidating arrival') end
   if recovery then print(string.format('Sensor: %.1fs / stable %.1fs',os.clock()-recovery.started,recovery.stableSince and os.clock()-recovery.stableSince or 0)) end
+  if link and not st then pcall(B.broadcast,'presence',{coreId=os.getComputerID()}) end
   if st then
    if link then
     local ok,why=pcall(B.broadcast,'status',st)

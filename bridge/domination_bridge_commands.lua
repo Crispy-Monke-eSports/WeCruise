@@ -30,13 +30,14 @@ function Q:enqueue(cmd,data)
  if not status or not session then return 'No Core session; command not sent' end
  if not hold and not self:fresh() then return 'No live link; command not sent' end
  if status.commandVersion~=3 then return 'Incompatible Core command protocol; update Core' end
- if status.captainId and status.captainId~=self.computer then return 'Wrong captain ID: Core expects #'..status.captainId end
+ if status.multiBridge~=true and status.captainId and status.captainId~=self.computer then return 'Wrong captain ID: Core expects #'..status.captainId end
+ if status.multiBridge==true and not hold and cmd~='ping' and type(status.orderRevision)~='number' then return 'No current order revision; command not sent' end
  if cmd=='plan_and_depart' and status.directDepartureAvailable~=true then return 'Core does not support direct departure' end
  if self.urgent then return 'HOLD awaiting result; check Core' end
  if self.pending and not hold then return 'Order awaiting result; HOLD remains available' end
  self.serial=math.max(self.serial,status.commandSequence or 0)+1
  local id=tostring(self.computer)..'-'..tostring(self.utc())..'-'..self.serial
- local p={id=id,command=cmd,data=data or {},commandVersion=3,coreSession=session,sequence=self.serial,issuedAt=self.utc()}
+ local p={id=id,command=cmd,data=data or {},commandVersion=3,coreSession=session,sequence=self.serial,issuedAt=self.utc(),multiBridge=status.multiBridge==true,orderRevision=status.orderRevision}
  local q={packet=p,nextAt=0,deadline=self.clock()+20}
  if hold then self.pending=nil;self.urgent=q else self.pending=q end
  return hold and 'HOLD queued; delivery not confirmed' or 'Order queued; awaiting Core'

@@ -101,7 +101,24 @@ local function machine(role)
     send=function(id,packet,protocol)assert(id==2 and protocol=="wecruise.lz01.update.1");m.syncMessages[#m.syncMessages+1]=packet;return true end
    }
   end
-  env.settings={get=function(key)if key=='wecruise.rollback_commit' then return m.rollback end;return m.mode~='disabled' end}
+  m.settings=m.settings or {}
+  env.settings={get=function(key,default)
+   if key=='wecruise.rollback_commit' then return m.rollback end
+   if key=='wecruise.autoupdate' then return m.mode~='disabled' end
+   if m.settings[key]~=nil then return m.settings[key] end
+   return default
+  end,set=function(key,value)m.settings[key]=value end,save=function()return true end}
+  if m.discover then
+   local sent=false
+   env.peripheral={getType=function(side)return side=='back' and 'modem' or nil end,wrap=function()return {isWireless=function()return true end}end}
+   env.rednet={open=function()end,receive=function(protocol)
+    if protocol=='wecruise.lz01.fcs.2' then
+     if not sent then sent=true;return m.discover,{system='LZ01_DOMINATION',version=2,kind='presence',body={coreId=m.discover}} end
+     return nil
+    end
+    coroutine.yield()
+   end}
+  end
   env.print=function()end;env.sleep=function()local _,main=coroutine.running();if not main and coroutine.running() then coroutine.yield() end end
   env.shell={dir=function()return ""end,setDir=function()end}
   env.parallel={waitForAny=runAny,waitForAll=function(...)for _,f in ipairs({...}) do f() end end}
@@ -133,6 +150,8 @@ local function machine(role)
    return {getResponseCode=function()return 200 end,read=function(n)if offset>#s then return nil end;local part=s:sub(offset,offset+n-1);offset=offset+#part;return part end,close=function()end}
   end}
   local chunk=assert(load(source,"@boot","t",env))
+  if m.noArgs then return pcall(chunk) end
+  if m.discover then return pcall(chunk,role) end
   if role=="audio" then return pcall(chunk,role,"2","speaker name") end
   return pcall(chunk,role,"2")
  end
@@ -256,26 +275,32 @@ ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'old pin cannot
 local ab=machine("audio")
 ab.files["/wecruise_boot.lua"]=source;ab.files["/startup.lua"]="local startup"
 local function rev(n)
- return (source:gsub("wecruise%-bootstrap%-revision: 1","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=1","local bootRevision="..n,1))
+ return (source:gsub("wecruise%-bootstrap%-revision: 2","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=2","local bootRevision="..n,1))
 end
 local bootRoot="/.wecruise/bootstrap/"
-ab.bootstrapBody=rev(2)
+ab.bootstrapBody=rev(3)
 ok,why=ab.boot("ok",A);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.pending") and not ab.fs.exists(bootRoot.."A.ready"),"new loader staged, not activated in place")
 check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"stable startup and root recovery unchanged")
 ok,why=ab.boot("offline",A);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and #ab.launches==1,"trial confirms after application readiness offline")
-ab.bootstrapBody=rev(3)
+ab.bootstrapBody=rev(4)
 ok,why=ab.boot("ok",B);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and ab.fs.exists(bootRoot.."B.pending"),"inactive B staged while A retained")
 -- Simulate loss of power after the durable trial marker was written.
 ab.files[bootRoot.."B.trying"]=ab.files[bootRoot.."B.pending"]
 ok,why=ab.boot("offline",B);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and not ab.fs.exists(bootRoot.."B.ready") and #ab.launches==1,"interrupted trial falls back without duplicate application")
-ab.bootstrapBody=rev(4)
+ab.bootstrapBody=rev(5)
 ok,why=ab.boot("ok",C);check(ok,tostring(why))
-check(ab.files[bootRoot.."B.pending"]:match("^4 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
+check(ab.files[bootRoot.."B.pending"]:match("^5 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
 ok,why=ab.boot("offline",C);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."B.ready") and ab.fs.exists(bootRoot.."A.ready"),"B confirmed and previous A retained")
 check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"no startup or root replacement")
 print("PASS: "..count.." boot updater assertions")
+
+local discovered=machine('bridge');discovered.discover=17
+ok,why=discovered.boot('ok',A);check(ok,tostring(why))
+check(discovered.settings['wecruise.role']=='bridge' and discovered.settings['wecruise.last_core']==17 and discovered.launches[1][2]=='17','role and discovered Core persisted')
+discovered.noArgs=true;discovered.discover=18
+ok,why=discovered.boot('offline',A);check(ok,tostring(why));check(discovered.launches[1][2]=='18','argument-free restart discovers actual Core')

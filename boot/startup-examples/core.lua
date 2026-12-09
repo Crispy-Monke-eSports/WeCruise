@@ -1,1 +1,2 @@
-shell.execute("/wecruise_boot.lua", "core", "0")
+-- Configure once in CraftOS: set wecruise.role core
+shell.execute("/wecruise_boot.lua")

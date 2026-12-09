@@ -1,5 +1,5 @@
 -- wecruise-bootstrap-api: 1
--- wecruise-bootstrap-revision: 1
+-- wecruise-bootstrap-revision: 2
 -- Stable root entry plus two independently verified bootloader slots.
 -- Managed programs live in commit directories, not at root.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
@@ -10,10 +10,63 @@ local roles={
  passenger={"domination_display","domination_bus","domination_display_pages"},
  audio={"domination_audio","domination_audio_events","domination_audio_player","domination_bus","wecruise_announcement"}
 }
-local args={...};local role=table.remove(args,1);local required=assert(roles[role],"Usage: wecruise_boot ROLE PEER_ID [peripheral]")
-local peer=tonumber(args[1])
-assert(peer and peer>=0 and peer==math.floor(peer) and peer~=os.getComputerID(),"Invalid peer computer ID")
+-- The role is local configuration, never inferred from a remote packet.
+local args={...};local supplied=table.remove(args,1)
+local role=supplied or (settings and settings.get("wecruise.role"))
+local required=assert(roles[role],"Configure once: wecruise_boot core|bridge|passenger|audio")
+local function validId(id)
+ return type(id)=="number" and id>=0 and id<=9007199254740991 and id%1==0 and id~=os.getComputerID()
+end
+local function remember(key,value)
+ if not settings or not settings.set or not settings.save then return end
+ if settings.get(key)~=value then settings.set(key,value);assert(settings.save(),"Cannot save WeCruise settings") end
+end
 assert(#args<=((role=="audio" or role=="passenger") and 2 or 1),"Too many arguments")
+local peer=tonumber(args[1])
+if args[1]~=nil then assert(validId(peer),"Invalid peer computer ID") end
+remember("wecruise.role",role)
+if role=="audio" or role=="passenger" then
+ if args[2] then remember("wecruise.peripheral",args[2])
+ elseif settings then local name=settings.get("wecruise.peripheral");if type(name)=="string" and name~="" then args[2]=name end end
+end
+-- Explicit numeric arguments remain a migration/diagnostic override.
+-- Normal clients discover the only Core in the ship network at startup.
+local function discoverCore()
+ assert(rednet and peripheral,"Attach a modem to discover Core")
+ local function openModems()
+  local wireless,wired={},{}
+  for _,side in ipairs({"left","right","top","bottom","front","back"}) do
+   if peripheral.getType(side)=="modem" then
+    local ok,m=pcall(peripheral.wrap,side)
+    if ok and m then
+     local good,isWireless=pcall(m.isWireless)
+     if good then local group=isWireless and wireless or wired;group[#group+1]=side end
+    end
+   end
+  end
+  for _,side in ipairs(#wireless>0 and wireless or wired) do pcall(rednet.open,side) end
+ end
+ local cached=settings and settings.get("wecruise.last_core")
+ while true do
+  openModems()
+  local found;local untilTime=os.clock()+2
+  repeat
+   local id,p=rednet.receive("wecruise.lz01.fcs.2",math.max(0,untilTime-os.clock()))
+   if not id then break end
+   if validId(id) and type(p)=="table" and p.system=="LZ01_DOMINATION" and p.version==2 and p.to==nil
+    and (p.kind=="status" or p.kind=="presence") and type(p.body)=="table" and p.body.coreId==id then
+    assert(not found or found==id,"Multiple Core computers detected; stop duplicate Core")
+    found=id
+   end
+  until os.clock()>=untilTime
+  if found then remember("wecruise.last_core",found);return found end
+  -- Offline restart of a previously connected client: never issue orders
+  -- before fresh status/session from that Core. Do not select an arbitrary ID.
+  if validId(cached) then return cached end
+  print("Inväntar Core");sleep(2)
+ end
+end
+if role~="core" and not peer then peer=discoverCore();args[1]=tostring(peer) end
 local root="/.wecruise/versions/"..role
 local entry=required[1]..".lua"
 local syncProtocol="wecruise.lz01.update.1"
@@ -107,7 +160,7 @@ local function json(url)
 end
 -- A/B bootstrap. The original root file remains an immutable recovery
 -- entry; startup.lua keeps the same invocation and local arguments.
-local bootRevision=1
+local bootRevision=2
 local bootDir="/.wecruise/bootstrap"
 local inner=rawget(_ENV,"wecruise_boot_inner")==true
 local runningSlot=rawget(_ENV,"wecruise_boot_slot")
@@ -563,7 +616,7 @@ local function coordinate(chosen,ready,isCandidate)
  end
 end
 -- Fail closed on an incomplete or conflicting permanent-data migration.
-log("Starting on computer #"..os.getComputerID().." | peer #"..peer)
+log("Starting on computer #"..os.getComputerID()..(peer and " | peer #"..peer or ""))
 log("Confirmed local version: "..(previous or "none (initial installation)"))
 log("Checking permanent data")
 migrate()

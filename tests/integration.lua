@@ -1,6 +1,6 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local direct=arg and arg[1]=='direct';local fixed=arg and (arg[1]=='fixed' or direct);local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
+local multi=arg and arg[1]=='multi';local direct=arg and arg[1]=='direct';local fixed=arg and (arg[1]=='fixed' or direct or multi);local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
 local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
@@ -54,7 +54,7 @@ peripheral={getNames=function()local list={radarName};for i=1,connected do list[
  getType=function(n)return (n==radarName or fixed and n:match('^ship_radar_')) and 'radar' or 'mock'end,isPresent=function(n)return devices[n]~=nil end}
 local B=require('domination_bus');local status,acks=nil,{}
 local disk=dofile('tests/mock_blackbox_fs.lua')
-B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(_,k,b)if k=='ack' then acks[b.id]=b else assert(k=='receipt') end end
+B.open=function()assert(modem,'NO MODEM');return 'TEST'end;B.broadcast=function(k,b)status=b end;B.send=function(to,k,b)if k=='ack' then acks[b.id]=b;acks[b.id].testRecipient=to else assert(k=='receipt') end end
 term={clear=function()end,setCursorPos=function()end}
 local console=print;print=function()end;os.clock=function()return clock end;os.getComputerID=function()return 2 end
 local epochBase=100000;os.epoch=function()return epochBase+math.floor(clock*1000)end
@@ -94,6 +94,26 @@ local function flight(id,data)
 end
 local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
+if multi then
+ modem=true;run(5)
+ check(status.multiBridge and type(status.orderRevision)=='number','Core advertises shared authority')
+ local function request(sender,seq,action,data,revision)
+  local id=sender..'-test-'..seq;acks[id]=nil
+  local p=B.packet('command',{id=id,command=action,data=data or {},commandVersion=3,coreSession=status.coreSession,sequence=seq,issuedAt=os.epoch('utc'),multiBridge=true,orderRevision=revision},2)
+  for _,t in ipairs(tasks)do if not t.wake then resume(t,'rednet_message',sender,p,B.protocol) end end
+  for n=1,20 do if acks[id] then break end;run(.05) end
+  local ack=assert(acks[id]);check(ack.testRecipient==sender,'reply goes to originating Bridge');return ack.ok,id
+ end
+ local revision=status.orderRevision
+ local ok,id=request(10,1,'plan',{x=0,z=50000,clearance=1},revision);check(ok,'first Bridge plans')
+ check(not request(11,1,'plan',{x=1,z=50000,clearance=1},revision),'concurrent stale plan rejected')
+ run(1);check(status.flightId==id and status.departurePending,'Core retains winning plan')
+ check(request(11,2,'depart',{planId=id,planRevision=status.planRevision},status.orderRevision),'second Bridge clears first Bridge plan')
+ run(1);check(status.flightId==id and not status.departurePending,'single Core route authorized')
+ check(request(10,2,'hold',{},0),'HOLD is independent of order revision')
+ run(1);check(not status.destination and noDrive(),'HOLD cancels shared route')
+ console('PASS: '..checks..' multi-Bridge Core integration assertions.');return
+end
 if direct then
  modem=true;run(5)
  check(status.directDepartureAvailable==true,'Core advertises direct departure capability')

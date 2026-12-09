@@ -57,3 +57,10 @@ assert(direct:enqueue('plan_and_depart',{x=1,z=2,clearance=1}):find('queued',1,t
 local order=direct:nextSend();assert(order.command=='plan_and_depart' and order.data.clearance==1)
 assert(direct:enqueue('hold'):find('HOLD queued',1,true) and direct:nextSend().command=='hold')
 print('PASS: direct departure capability and urgent HOLD')
+
+local a,b=Q.new(10,function()return now end,function()return utc end),Q.new(11,function()return now end,function()return utc end)
+local shared=status('multi',1,4000,0);shared.multiBridge=true;shared.orderRevision=4
+assert(a:acceptStatus(shared) and b:acceptStatus(shared))
+assert(a:enqueue('plan',{x=1}):find('queued',1,true) and b:enqueue('plan',{x=2}):find('queued',1,true))
+local pa,pb=a:nextSend(),b:nextSend();assert(pa.id~=pb.id and pa.sequence==pb.sequence and pa.orderRevision==4 and pb.multiBridge)
+print('PASS: both Bridge clients can request orders against a shared Core revision')

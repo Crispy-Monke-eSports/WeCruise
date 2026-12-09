@@ -43,3 +43,6 @@ m.page='more';m.computer=6;assert(not has(V.draw(screen(26,20),m),'hold'))
 m.computer=5;m.fresh=nil;s.phase='STANDBY';s.armed=false;s.faultReason=nil;s.returning=nil;s.testFlight=nil
 m.page='plan';assert(not has(V.draw(screen(26,20),m),'plan'),'lost freshness cannot enable action')
 print('PASS: Pocket renderer bounds, bottom tabs, direct approval and observer controls')
+
+m.fresh=true;m.computer=6;s.multiBridge=true;s.orderRevision=0;m.page='plan'
+assert(has(V.draw(screen(26,20),m),'plan'),'additional Bridge has same controls')

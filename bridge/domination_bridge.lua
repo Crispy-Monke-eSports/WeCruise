@@ -9,7 +9,7 @@ G.palette(target)
 local canvas,W,H,buttons,dialog;local page='home';local detail;local offset=0;local draft;local nextLink=0
 local function fresh()return commands:fresh() end
 local function draw()
- if dialog and dialog.session and (not fresh() or commands.session~=dialog.session or
+ if dialog and dialog.session and (not fresh() or commands.session~=dialog.session or (dialog.orderRevision~=nil and status.orderRevision~=dialog.orderRevision) or
    ((dialog.planId or dialog.kind=='plan') and (status.flightId~=dialog.planId or status.planRevision~=dialog.planRevision)) or
    (dialog.decisionId and status.arrivalDecisionId~=dialog.decisionId)) then
   if dialog.kind=='plan' then draft=dialog.editor end
@@ -38,7 +38,7 @@ local fields={
  {label='Slutkurs',hint='N/S/V/Ö eller grader; tom=auto'},
 }
 local function newFlight()
- if not fresh() or not commands.session or status.captainId~=os.getComputerID() then notice='Kaptenlänk saknas';return end
+ if not fresh() or not commands.session or (status.multiBridge~=true and status.captainId~=os.getComputerID()) then notice='Kaptenlänk saknas';return end
  if status.recovering then notice='Sensoråterhämtning pågår';return end
  page='plan';offset=0;dialog=draft or {kind='input',index=1,values={},value='',cursor=0,prompt=fields[1].label};draft=nil
 end
@@ -67,7 +67,7 @@ local function nextField()
   d.error=bad==3 and 'Ange 1-255 block.' or bad==5 and 'Ange en giltig kurs.' or 'Ogiltig koordinat.';return
  end
  if not fresh() or not commands.session then draft=d;dialog=nil;notice='Ingen aktuell Core-länk';return end
- dialog={kind='plan',destination={x=x,clearance=clearance,z=z,label=label,heading=heading and heading%360 or nil},mode='wait',session=commands.session,planId=status.flightId,planRevision=status.planRevision,editor=d}
+ dialog={kind='plan',destination={x=x,clearance=clearance,z=z,label=label,heading=heading and heading%360 or nil},mode='wait',session=commands.session,orderRevision=status.orderRevision,planId=status.flightId,planRevision=status.planRevision,editor=d}
  offset=0
 end
 local function editField(ev,a)
@@ -87,14 +87,14 @@ local function editField(ev,a)
 end
 local function openArrival()
  if not fresh() or status.recovering or status.phase~='WAIT_CAPTAIN_DECISION' or not status.arrivalDecisionId then notice='Inget aktuellt ankomstbeslut';return end
- dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=commands.session,searchLimits=status.searchLimits}
+ dialog={kind='arrival',planId=status.flightId,planRevision=status.planRevision,decisionId=status.arrivalDecisionId,session=commands.session,orderRevision=status.orderRevision,searchLimits=status.searchLimits}
 end
 local function clearDeparture()
  if not fresh() or status.recovering or not status.flightId then notice='Ingen aktuell väntande färd';return end
  if status.resumePending then
   if not status.resumeReady then notice='Resume blocked by Core readiness';return end
-  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session}
- elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session}
+  dialog={kind='resume',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session,orderRevision=status.orderRevision}
+ elseif status.departurePending then dialog={kind='depart',planId=status.flightId,planRevision=status.planRevision,destination=status.destination,session=commands.session,orderRevision=status.orderRevision}
  else notice='No pending flight' end
 end
 local function perform(cmd,data)
@@ -102,6 +102,10 @@ local function perform(cmd,data)
 end
 local function confirm()
  local d=dialog;if not d then return end
+ if d.orderRevision~=nil and (not status or status.orderRevision~=d.orderRevision) then
+  if d.kind=='plan' then draft=d.editor end
+  dialog=nil;notice='Orderläget ändrat';return
+ end
  if d.kind=='depart' or d.kind=='resume' then
   local resume=d.kind=='resume'
   if not fresh() or status.recovering or status.flightId~=d.planId or status.planRevision~=d.planRevision or type(d.planRevision)~='number' or d.session~=commands.session or (resume and not(status.resumePending and status.resumeReady)) or (not resume and not status.departurePending) then notice='Plan eller anslutning ändrad';dialog=nil;return end
@@ -179,7 +183,7 @@ local function ui()
    elseif action=='height' and dialog and dialog.kind=='arrival' then
     dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Mittfrigång (b)';dialog.hint='1-255';offset=0
    elseif action=='test' and not dialog then
-    if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session};offset=0 end
+    if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session,orderRevision=status.orderRevision};offset=0 end
    elseif not dialog then
     if action=='arrival' then page='plan';offset=0;openArrival()
     elseif action=='plan' then newFlight()

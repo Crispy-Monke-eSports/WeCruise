@@ -6,7 +6,7 @@ Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real Worl
 
 Bridge har nu mobilanpassat gränssnitt med fasta flikar **Hem / Plan / Nav / Mer**, även på den tidigare stationära datorn. HÅLL finns under Plan (aktiv/väntande färd) och Mer, inte som en röd huvudknapp. På Plan granskas destination, X/Z, markfrigång och slutkurs innan kaptenen väljer **Vänta på klartecken** (standard, föravgångsutrop) eller **Godkänn direkt** (ett uttryckligt klartecken, inget föravgångsutrop). Core genomför samma säkerhetskontroller och startar färdregistrering vid första tillåtna manöver, inte vid enbart planering eller klartecken. Befintliga godkända färder återvalideras efter Core-omstart.
 
-Se [UI-riktlinjer](docs/architecture/ui-guidelines.md) och [Pocket-installation](boot/README.md#advanced-pocket-computer-som-bridge) för modem, startup och byte från kapten-ID 0 till Pocket-datorns faktiska ID. Core #2, Passenger och Audio behålls. Testning sker på `main`. Äldre avsnitt nedan beskriver tidigare Bridge-versioner och tvåstegsavgång.
+Se [UI-riktlinjer](docs/architecture/ui-guidelines.md) och [Pocket-installation](boot/README.md#advanced-pocket-computer-som-bridge) för sparad roll, gemensam startup och automatisk Core-upptäckt. Flera Bridge-datorer kan ge förfrågningar; Core avgör. Core #2, Passenger och Audio behålls. Testning sker på `main`. Äldre avsnitt nedan beskriver tidigare Bridge-versioner och tvåstegsavgång.
 
 ## Nytt i v1.6.1
 

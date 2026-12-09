@@ -41,7 +41,7 @@ function V.draw(t,m)
  t.setBackgroundColor(C.navy);t.clear()
  if w<20 or h<12 then paint(1,1,w,1,'Skärm för liten',C.amber);return buttons,0 end
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
- local cap=m.session~=nil and s.commandVersion==3 and s.captainId==m.computer
+ local cap=m.session~=nil and s.commandVersion==3 and (s.multiBridge==true or s.captainId==m.computer)
  local allow=not not (cap and m.fresh and not m.busy)
  local plan=allow and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=cap and not m.holdBusy
@@ -209,7 +209,7 @@ function V.draw(t,m)
     row('');title('Senaste ordersvar');wrap(m.notice or '--')
    elseif m.detail=='notice' then wrap(m.notice or 'Inget ordersvar')
    elseif m.detail=='link' then
-    line('Modem',m.link);line('Core ID',m.core);line('Kapten ID',s.captainId);line('Pocket ID',m.computer);line('Protokoll',s.commandVersion);line('Core SHA',s.gitCommit);line('Bridge SHA',m.commit);line('Statusålder',num(m.age));line('Direktavgång',s.directDepartureAvailable);action('Kontrollera länk','ping',allow)
+    line('Modem',m.link);line('Core ID',m.core);if s.multiBridge~=true then line('Kapten ID',s.captainId) end;line('Dator-ID',m.computer);line('Protokoll',s.commandVersion);line('Core SHA',s.gitCommit);line('Bridge SHA',m.commit);line('Statusålder',num(m.age));line('Direktavgång',s.directDepartureAvailable);action('Kontrollera länk','ping',allow)
    end
   end
  end

@@ -36,7 +36,7 @@ jobs:
             lua5.3 "$script" || failed=1
             echo "::endgroup::"
           done
-          for mode in fixed yield direct; do
+          for mode in fixed yield direct multi; do
             lua5.3 tests/integration.lua "$mode" || failed=1
           done
           exit "$failed"

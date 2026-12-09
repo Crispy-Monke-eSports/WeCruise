@@ -6,41 +6,32 @@ Säkra skeppet innan installation/omstart. Efter merge, på varje dator:
 wget https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/main/boot/wecruise_boot.lua /wecruise_boot.lua
 ```
 
-Säkerhetskopiera startup.lua och ersätt det gamla WeCruise-startkommandot med rätt rad. Behåll lokal förkonfiguration; starta inte två instanser.
+Säkerhetskopiera startup.lua. Konfigurera varje dators roll en gång i CraftOS:
 
-| Dator | Startkommando |
+| Dator | Engångskommando |
 |---|---|
-| Core #2 | shell.execute("/wecruise_boot.lua", "core", "0") |
-| Bridge #0 | shell.execute("/wecruise_boot.lua", "bridge", "2") |
-| Passenger #1 | shell.execute("/wecruise_boot.lua", "passenger", "2") |
-| Audio | shell.execute("/wecruise_boot.lua", "audio", "2") |
+| Core | `set wecruise.role core` |
+| Bridge (alla) | `set wecruise.role bridge` |
+| Passenger | `set wecruise.role passenger` |
+| Audio | `set wecruise.role audio` |
 
-Anpassa ID:n; Audio och Passenger accepterar ett extra perifernamn. Exempel i startup-examples/. Första gången fungerar den befintliga rootinstallationen som övergångsreserv. Den tas bort (endast kända rollprogram) när första GitHub-versionen bekräftas. Bootloadern, startup och lokal data bevaras. En ny tom dator behöver nätåtkomst första gången.
+På samtliga datorer används därefter samma startup.lua:
+
+```lua
+shell.execute("/wecruise_boot.lua")
+```
+
+Audio och Passenger kan vid behov spara ett perifernamn med `set wecruise.peripheral <namn>`. Core behöver inget kapten-ID. Bridge, Audio och Passenger hittar Core genom dess status-/närvaromeddelanden. En tidigare upptäckt Core sparas för offlineuppstart; om en ny Core upptäcks vid nästa uppstart används den. Om flera Core syns samtidigt stoppas upptäckten för att inte välja godtyckligt. Om ingen tidigare Core finns väntar klienten på upptäckt. Ingen flygorder tillåts utan aktuell Core-session.
+
+Alla aktuella Bridge-klienter kan skicka förfrågningar. Core har ensam flygbehörighet, en global kö, avsändarspecifika sekvenser och adresserade kvittenser. En orderrevision skyddar samtidiga ändringar; HÅLL har alltid prioritet. Ingen kaptenöverlåtelse behövs. Äldre Bridge-versioner kan under övergången använda ett uttryckligt gammalt kapten-ID genom det gamla Core-startkommandot. Gamla numeriska startargument fungerar fortfarande som kompatibilitetsval, men kringgår automatisk upptäckt.
 
 ## Advanced Pocket Computer som Bridge
 
-Bridge använder samma `bridge`-roll och Core-ID 2. Ingen ny roll, relädator eller manuell kopiering av enskilda moduler behövs.
+Installera den nya bootloadern på Pocket med modem och ange `set wecruise.role bridge`. Använd samma startup.lua som ovan. Core och Pocket kan ha vilka dator-ID:n som helst; det finns inget exklusivt kapten-ID i den normala konfigurationen. Flera Pocket och stationära Bridge-datorer kan användas samtidigt.
 
-1. Skaffa en Advanced Pocket Computer med trådlöst modem (Ender Modem om längre räckvidd behövs). Kontrollera dess ID via `id` i CraftOS, eller `os.getComputerID()` i Lua. Pocket-modemet upptäcks med befintliga sidnamn inklusive `back`.
-2. På den nya Pocket-datorn, efter merge till main:
-   ```sh
-   wget https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/main/boot/wecruise_boot.lua /wecruise_boot.lua
-   edit startup.lua
-   ```
-   Innehåll i startup.lua:
-   ```lua
-   shell.execute("/wecruise_boot.lua", "bridge", "2")
-   ```
-   Spara och starta om Pocket. Första installation kräver nätåtkomst. Den befintliga A/B-bootloadern och Core-synkroniseringen hanterar senare uppdateringar.
-3. När Core kör den nya versionen visas Pocket först som observatör om Core fortfarande har kapten-ID 0. Den kan läsa status men inte ge flygorder.
-4. Säkra skeppet och avbryt eventuell aktiv/väntande färd. Säkerhetskopiera Core-datorns startup.lua. Ersätt endast kapten-ID i startkommandot:
-   ```lua
-   shell.execute("/wecruise_boot.lua", "core", "POCKET_ID")
-   ```
-   Byt texten POCKET_ID mot det faktiska numeriska ID:t från steg 1. Starta om Core manuellt. Rör inte checkpoint, recorder, motorinställningar eller ljudfiler.
-5. Kontrollera på Pocket under Mer → Länk & version att Core-ID är 2, kapten-ID är Pocket-ID, status är färsk och en länkkontroll får Core-ACK. Den gamla Bridge #0 kan nu användas som observatör eller stängas. Ingen samtidig dubbel kaptenbehörighet. Återgång till stationär Bridge sker genom säkrat manuellt byte tillbaka till ID 0.
+Befintliga datorer med revision 1 måste få den nya root-bootloadern manuellt en gång för att kunna starta utan argument. Säkra skeppet innan uppdatering, hämta till temporär fil och verifiera att den nya bootloadern är komplett innan den gamla ersätts. Uppdatera startup.lua och spara rollen. Behåll lokal data och versionskataloger.
 
-Stängd GUI, inventory och chunkavlastning är serverberoende; Ender Modem håller inte Core-chunken laddad. Förlorad Pocket-länk stoppar inte en redan godkänd färd, och ett obekräftat kommando visas som okänt resultat. Inga nya order skickas av att bara öppna appen. Ordinarie klientuppdateringar kan starta om Pocket; de ändrar inte Core-auktoritet. Säkerställ fortsatt åtkomst till skeppet.
+Ender Modem håller inte Core-chunken laddad. Förlorad klientlänk stoppar inte en redan godkänd färd. Ett okänt ordersvar skickas inte om som ny order automatiskt. Samma Core-ID kan återanslutas när det återkommer; byte av fysisk Core-dator upptäcks vid klientens nästa uppstart. Ingen annan dator startar om Core.
 
 ## Livscykel
 
@@ -53,9 +44,9 @@ Stängd GUI, inventory och chunkavlastning är serverberoende; Ender Modem håll
 
 ## Synkronisering från Core
 
-När Core har bekräftat sin egen programversion annonserar bootloadern den fullständiga commit-hashen var femte sekund på ett separat Rednet-protokoll. Bridge, Passenger och Audio accepterar bara begäran från konfigurerat Core-ID. Klienten hämtar och validerar sin roll från exakt samma commit medan den befintliga versionen fortsätter köras. Först efter lyckad hämtning sparas en engångsbegäran och klienten startar om till den validerade versionen utan att fråga main igen. Vid fel fortsätter den befintliga versionen; nytt försök tidigast efter 60 sekunder. En kandidat som misslyckats med start provas inte automatiskt igen. Core startas aldrig om av en annan dator.
+När Core har bekräftat sin egen programversion annonserar bootloadern den fullständiga commit-hashen var femte sekund på ett separat Rednet-protokoll. Bridge, Passenger och Audio accepterar bara begäran från det Core-ID som upptäckts vid start (eller ett uttryckligt kompatibilitets-ID). Klienten hämtar och validerar sin roll från exakt samma commit medan den befintliga versionen fortsätter köras. Först efter lyckad hämtning sparas en engångsbegäran och klienten startar om till den validerade versionen utan att fråga main igen. Vid fel fortsätter den befintliga versionen; nytt försök tidigast efter 60 sekunder. En kandidat som misslyckats med start provas inte automatiskt igen. Core startas aldrig om av en annan dator.
 
-Normal manuell uppstart kontrollerar fortfarande main; en klient kan därför tillfälligt ligga före Core och därefter synkroniseras tillbaka till Cores bekräftade commit. Uppdateringsprotokollet är inte kryptografiskt autentiserat; det förlitar sig på konfigurerade Rednet-ID:n i skeppets nätverk.
+Normal manuell uppstart kontrollerar fortfarande main; en klient kan därför tillfälligt ligga före Core och därefter synkroniseras tillbaka till Cores bekräftade commit. Uppdateringsprotokollet är inte kryptografiskt autentiserat; det förlitar sig på Core-upptäckt och Rednet-ID:n i skeppets privata nätverk.
 
 Alla steg visas i terminalen: vald commit, manifest, filhämtning, syntaxkontroll, datamigrering, aktivering, rensning och fel/återgång. Core visar dessutom ändrade synkroniseringsstatusar från klienterna. Inga loggfiler skapas. Under körning kan programmets normala terminalritning snabbt ersätta en statusrad.
 
