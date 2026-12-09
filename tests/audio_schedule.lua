@@ -32,4 +32,17 @@ st.flightId='next';st.announcements={'departure','arrival'}
 st.audioSkipFlightId='next';st.audioSkipThrough=1
 q=publish(17000);assert(q[1]==nil and q[2].startUtc==19000)
 publish(79500);assert(next(st.announcementSchedule)==nil)
+-- Bundled metadata covers the actual standard assets without requiring a local manifest.
+local defaults=E.defaultAudioManifest()
+assert(defaults.music.bytes==716000 and defaults.music.checksum=='15409:23712')
+local fallback=E.loadAudioManifest()
+assert(fallback.voices.arrival.bytes==301172)
+local expected={arrival=75696,before_arrival=61851,before_departure=72248,departure=59683,descent=65534}
+for name,duration in pairs(expected) do
+ local sched=E.newAudioSchedule(defaults)
+ local status={statusUtc=10000,flightId='test',audioRevision=0,announcements={name}}
+ local entry=E.audioSchedule(sched,status)[1]
+ assert(entry.endUtc-entry.startUtc==duration,name..' duration')
+ assert(entry.voice.checksum==defaults.voices[name].checksum)
+end
 print('PASS: synchronized audio schedule, manifest duration, duplicate, late, mute and recovery')

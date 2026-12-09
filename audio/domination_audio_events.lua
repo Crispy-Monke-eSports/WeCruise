@@ -34,15 +34,7 @@ function A.sync(a,st)
    and entry.startUtc%1==0 and entry.endUtc%1==0
    and entry.endUtc>entry.startUtc and entry.endUtc-entry.startUtc<=3600000
    and type(st.statusUtc)=='number' and entry.startUtc>=st.statusUtc-100
-  if enabled and type(name)=='string' and #name<=64 and name:match('^[a-z][a-z0-9_%-]*
- end
- a.next=math.max(a.next,count+1)
- return changed
-end
-function A.pop(a) return table.remove(a.queue,1) end
-function A.current(a,job) return job and a.enabled and job.id==a.id and job.generation==a.generation end
-return A
-)
+  if enabled and type(name)=='string' and #name<=64 and name:match('^[a-z][a-z0-9_%-]*$')
    and ((scheduled and valid) or (not scheduled and (not first or (st.departurePending and name=='before_departure')))) then
    a.queue[#a.queue+1]={id=id,name=name,ordinal=i,generation=a.generation,
     startUtc=valid and entry.startUtc or nil,endUtc=valid and entry.endUtc or nil,

@@ -35,7 +35,18 @@ end
 local function asset(a)
  return type(a)=='table' and type(a.bytes)=='number' and a.bytes>0
   and a.bytes<=6000000 and a.bytes%1==0 and type(a.checksum)=='string'
-  and #a.checksum<=32 and a.checksum:match('^%d+:%d+)~=nil
+  and #a.checksum<=32 and a.checksum:match('^%d+:%d+$')~=nil
+end
+-- Metadata only, derived from the supplied local DFPWM assets.
+-- Never bundle or download the actual music or speech in WeCruise.
+function E.defaultAudioManifest()
+ return {version=1,music={bytes=716000,checksum='15409:23712'},voices={
+  arrival={bytes=301172,checksum='2564:48894'},
+  before_arrival={bytes=218102,checksum='20772:16240'},
+  before_departure={bytes=280483,checksum='4256:21713'},
+  departure={bytes=205093,checksum='49787:43612'},
+  descent={bytes=240202,checksum='62408:40614'}
+ }}
 end
 function E.loadAudioManifest()
  local ok,m=pcall(function()
@@ -45,6 +56,7 @@ function E.loadAudioManifest()
   return textutils.unserialize(raw)
  end)
  if ok and type(m)=='table' and m.version==1 and asset(m.music) and type(m.voices)=='table' then return m end
+ return E.defaultAudioManifest()
 end
 function E.newAudioSchedule(manifest,slot)
  slot=type(slot)=='number' and slot==slot and slot>=30000 and slot<=300000 and math.floor(slot) or 60000
