@@ -1,5 +1,6 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;local Z=require('domination_balloons');local A=require('domination_math')
+local C=require('domination_config');C.cruiseY=226;local Z=require('domination_balloons');local A=require('domination_math')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local n=0
 local function check(x,msg)assert(x,msg);n=n+1 end
 local function near(a,b,tol)return math.abs(a-b)<(tol or 1e-6) end
@@ -49,7 +50,7 @@ local _,full,fullCut=Z.allocateIndependent(13500,250,0);check(near(full,0) and n
 local _,full2,fullCut2,_,mid2=Z.allocateIndependent(13500,100,200);check(near(full2,100) and fullCut2<=400 and mid2>0,'safe reserve allows mid trim at full fill')
 local _,full3,fullCut3=Z.allocateIndependent(13500,850,200);check(near(full3,200,1e-5) and near(fullCut3,400,1e-5),'at max demand prioritize efficient end lever within old reserve budget')
 local _,lim=Z.allocateIndependent(13000,850,0);local _,old=Z.allocate(13000,850,0);check(lim>old,'mid pair uses otherwise unused headroom')
-local st=stateFor(10000);local s={y=226,vyWorld=0,pressure=.52,tilt=0,pitchRate=0};local g={y=226,vlimit=.6,fullCruise=true};local d={collective=48,pitchDemand=0,appliedMain=-256}
+local st=stateFor(10000);local s={y=226,vyWorld=0,pressure=.52,tilt=0,pitchRate=0};H.pose(s);H.scan(s,80);local g={y=226,vlimit=.6,fullCruise=true};local d={collective=48,pitchDemand=0,appliedMain=-256}
 local targets,p=Z.plan(st,s,g,d,{},1)
 check(p.independent and p.midTrim>0 and p.endTrim>0 and p.wanted.MID_A<p.wanted.MID_B,'plan uses independent mid commands')
 local ma,mb=0,0;local count=0;for name,x in pairs(targets)do count=count+1;if Z.lookup[name]=='MID_A' then ma=ma+x elseif Z.lookup[name]=='MID_B' then mb=mb+x end end

@@ -17,7 +17,7 @@ function F.step(f,s,g,health)
  local ff=C.feedforward
  -- Intentional reverse requires fresh actuator-level permission. Otherwise
  -- negative forward thrust remains braking only, including below cruise.
- if C.fixedRadarLayout and f.main*C.forwardSign<0 then
+ if f.main*C.forwardSign<0 then
   local h=math.rad(s.heading)
   if not (g and g.reverseAuthorized) and s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)<=0.15 then f.main=0 end
  end

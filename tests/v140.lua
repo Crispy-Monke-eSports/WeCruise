@@ -1,11 +1,13 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local C=require('domination_config');C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local A=require('domination_math');local V=require('domination_vertical');local M=require('domination_mission');local F=require('domination_control');local Z=require('domination_balloons')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local n=0;local function check(x,msg)assert(x,msg);n=n+1 end
 local function near(a,b)return math.abs(a-b)<1e-6 end
 local function s(y,heading)
  local h=math.rad(heading or 0)/2
- return {x=0,z=0,y=y,heading=heading or 0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,dt=.05,time=0,pressure=.6,q={w=math.cos(h),x=0,y=math.sin(h),z=0},radar={ready=true,kind='terrain',clearance=y-80,measured=y-80,surfaceRefY=80}}
+ local s={x=0,z=0,y=y,heading=heading or 0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,dt=.05,time=0,pressure=.6,q={w=math.cos(h),x=0,y=math.sin(h),z=0}}
+ s.q=nil;H.pose(s);H.scan(s,80);return s
 end
 for name,h in pairs({north=180,south=0,west=270,east=90}) do local d=M.validate({x=0,z=0,clearance=1,heading=' '..name:upper()..' '});check(d and d.heading==h,'cardinal '..name) end
 check(not M.validate({x=0,z=0,clearance=1,heading='up'}),'invalid heading rejected')
@@ -22,11 +24,11 @@ c.radar={ready=true,kind='NO RETURN',range=100};u=V.limits(c,226,false);check(ne
 c.radar={ready=true,kind='NO RETURN'};u=V.limits(c,226,false);check(near(u,.6),'unknown radar range stays slow')
 check(near(V.ramp(0,1.4,1),C.verticalAccel),'climb acceleration ramp');check(near(V.ramp(0,-1.5,1),-C.verticalAccel),'descent acceleration ramp');check(V.ramp(-1.5,0,.05)==0,'safety braking not delayed');check(V.ramp(1.4,-1.5,.05)>-.02,'reversal starts gently')
 local m=M.new();a=s(150,0);check(M.start(m,{x=0,z=0,clearance=1,heading='north'},a),'north mission accepted')
-local gas={ready=true};local g=M.step(m,a,gas);check(m.phase=='DEPART' and g.heading==0,'same-position route holds heading until climb');a.y=C.cruiseY;a.radar.clearance=a.y-80;a.radar.measured=a.radar.clearance;M.step(m,a,gas);a.time=2.1;g=M.step(m,a,gas);check(m.phase=='ALIGN' and g.heading==180 and g.descentLimit==0 and g.y>=a.y,'wrong heading blocks descent')
-a.heading=180;a.yawRate=.3;a.time=4;g=M.step(m,a,gas);check(m.phase=='ALIGN','yaw rate blocks descent')
-a.yawRate=0;a.time=5;g=M.step(m,a,gas);check(m.phase=='ALIGN','start alignment dwell');a.time=7.9;g=M.step(m,a,gas);check(m.phase=='ALIGN','dwell not completed');a.time=8;g=M.step(m,a,gas);check(m.phase=='DESCEND' and g.descentLimit==1.5,'aligned descent enabled')
-a.heading=177;a.vyWorld=-1;check(V.goal(a,g)>=0,'fast loop inhibits stale descent goal on heading loss');g=M.step(m,a,gas);check(m.phase=='ALIGN' and g.descentLimit==0 and g.y>=a.y,'lost heading pauses descent')
-a.heading=180;a.time=12;g=M.step(m,a,gas);check(m.phase=='ALIGN','cannot restart while sinking');a.vyWorld=0;a.time=13;M.step(m,a,gas);a.time=16;g=M.step(m,a,gas);check(m.phase=='DESCEND','fresh dwell before resumed descent');a.radar=nil;g=M.step(m,a,gas);check(m.phase=='ALIGN' and g.descentLimit==0,'radar loss inhibits descent')
+local gas={ready=true};local g=H.step(M,m,a,gas);check(m.phase=='DEPART' and g.heading==0,'same-position route holds heading until climb');g=H.climbSettled(M,m,a,gas);check(m.phase=='ALIGN' and g.heading==180 and g.descentLimit==0 and g.y>=a.y,'wrong heading blocks descent')
+a.heading=180;a.yawRate=.3;a.time=8;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','yaw rate blocks descent')
+a.yawRate=0;a.time=9;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','start alignment dwell');a.time=11.9;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','dwell not completed');a.time=12;g=H.step(M,m,a,gas);check(m.phase=='DESCEND' and g.descentLimit==1.5,'aligned descent enabled')
+a.heading=177;a.vyWorld=-1;check(V.goal(a,g)>=0,'fast loop inhibits stale descent goal on heading loss');g=H.step(M,m,a,gas);check(m.phase=='ALIGN' and g.descentLimit==0 and g.y>=a.y,'lost heading pauses descent')
+a.heading=180;a.time=13;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','cannot restart while sinking');a.vyWorld=0;a.time=14;H.step(M,m,a,gas);a.time=17;g=H.step(M,m,a,gas);check(m.phase=='DESCEND','fresh dwell before resumed descent');a.radar=nil;g=H.step(M,m,a,gas);check(m.phase=='ALIGN' and g.descentLimit==0,'radar loss inhibits descent')
 -- Slow trim: feedforward reduces on braking, actual lag inhibits further integration.
 local state={totalTarget=10000,zones={}};local volumes=Z.allocate(10000,0)
 for _,k in ipairs(Z.order) do state.zones[k]={commanded=volumes[k],volume=volumes[k]} end

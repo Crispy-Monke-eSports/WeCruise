@@ -90,7 +90,7 @@ end
 -- gas loop unload the sustained collective demand instead of chasing every
 -- small vertical oscillation with delayed balloon volume changes.
 function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
- if not C.fixedRadarLayout or not g.departureSettling or g.radarClimbBlocked or g.radarDescentBlocked or g.seaRecovery
+ if not g.departureSettling or g.radarClimbBlocked or g.radarDescentBlocked or g.seaRecovery
   or not diag or not A.finite(diag.collective) or diag.saturated or diag.severe or s.tilt>=2
   or not A.finite(s.pressure) or s.pressure<C.gasPressureMin or math.abs(s.vyWorld)>.25
   or math.abs(s.y-g.y)>C.departAltitudeTolerance then return step,nil end
@@ -117,10 +117,10 @@ function Z.plan(state,s,g,diag,previous,dt)
  local desired=V.goal(s,g)
  local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
  local sameGoal=diag and diag.goalY==g.y
- local recentArrival=C.fixedRadarLayout and mode~='OTHER' and diag and diag.verticalMode==mode
+ local recentArrival=mode~='OTHER' and diag and diag.verticalMode==mode
   and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
- local waitFastRamp=C.fixedRadarLayout and mode=='ARRIVAL' and g.arrivalRequestedY and not (recentArrival and A.finite(diag.desiredV))
+ local waitFastRamp=mode=='ARRIVAL' and g.arrivalRequestedY and not (recentArrival and A.finite(diag.desiredV))
  if diag and (sameGoal or recentArrival) and A.finite(diag.desiredV) and not waitFastRamp then
   -- Small radar target changes must not bypass the fast loop's acceleration
   -- ramp; preserve the newest safety cap and reject stale mode changes.
@@ -137,7 +137,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local cruiseFine=g.cruiseAltitudeHold and diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
- local fineSettling=C.fixedRadarLayout and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
+ local fineSettling=(g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
   and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
   and math.abs(g.y-s.y)<=C.gasFineAltitudeBand and math.abs(s.vyWorld)<=C.gasFineSpeedBand
@@ -147,7 +147,7 @@ function Z.plan(state,s,g,diag,previous,dt)
   step=A.clamp(C.gasFineCollectiveGain*(diag.collective-C.liftNeutral),-C.gasFineRate,C.gasFineRate)
  end
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
- if diag and diag.saturated and step>0 and (not C.fixedRadarLayout or error<=.1 or s.tilt>=2) then step=0 end
+ if diag and diag.saturated and step>0 and (error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
  if waitFastRamp or (s.vyWorld<0 and (V.seaSinkLimit(s)==0 or g.radarDescentBlocked or g.arrivalBraking or (g.arrivalAligned and g.descentLimit==0))) then step=math.max(0,step) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,C.gasRise)*dt,0,Z.capacity)

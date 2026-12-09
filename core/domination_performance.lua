@@ -5,21 +5,18 @@ function P.physics(s,now)
  if p and A.finite(p.time) and observed>=p.time and observed-p.time<=C.physicsMaxAge and A.finite(p.mass) and p.mass>0 then return p end
 end
 function P.factor(s)
- if not C.fixedRadarLayout then return 1 end
  local p=P.physics(s);local pressure=A.finite(s.pressure) and A.clamp(s.pressure/C.pressureReference,.1,1) or .5
  return math.min(1,p and C.referenceMass/p.mass or .5)*pressure
 end
 function P.brake(s)
- return C.brakeAccel*P.factor(s)*(C.fixedRadarLayout and (s.brakeFactor or 1) or 1)
+ return C.brakeAccel*P.factor(s)*(s.brakeFactor or 1)
 end
 function P.turn(s)
- if not C.fixedRadarLayout then return 1 end
  local p=P.physics(s);local ratio=p and p.inertia and C.referenceYawInertia/p.inertia[2][2] or .5
  return math.sqrt(math.min(P.factor(s),ratio,1))
 end
 -- Never increase the braking model on the basis of a short favorable observation.
 function P.observeBrake(state,s,diag)
- if not C.fixedRadarLayout then return end
  local prev=state.previous;state.previous=s
  local forward=diag and diag.appliedMain and diag.appliedMain*C.forwardSign
  local aligned=math.abs(s.yawRate or 0)<.5 and s.tilt<2
@@ -43,9 +40,9 @@ function P.observeBrake(state,s,diag)
  return state.brakeFactor
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
-function P.departTolerance() return C.fixedRadarLayout and C.departAltitudeTolerance or 1 end
+function P.departTolerance() return C.departAltitudeTolerance end
 function P.update(m,s,gas,diag,floor,now)
- if not C.fixedRadarLayout or not m.dest then return end
+ if not m.dest then return end
  -- Compare independently sampled telemetry against the evaluation clock, not the earlier pose timestamp.
  local observed=now or s.observedAt or s.time
  local p=P.physics(s,observed);local target=m.arrivalRepositionY or P.cruise(m)

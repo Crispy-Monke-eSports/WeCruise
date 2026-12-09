@@ -60,7 +60,7 @@ function D.reset(m,all)
  if all then m.avoidAttempts=nil;m.avoidBlocked=nil;m.avoidReason=nil end
 end
 function D.step(m,s,normal)
- if not C.fixedRadarLayout or not C.avoidEnabled or not m.dest then return end
+ if not C.avoidEnabled or not m.dest then return end
  if m.avoidBlocked then return hold(s) end
  if m.phase~='CRUISE' and m.phase~='ALT_HOLD' and m.phase~='REALIGN' then D.reset(m);return end
  local a=m.avoid;local r=snapshot(s)

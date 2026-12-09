@@ -7,7 +7,7 @@ local function profile(s,g,arrival)
  g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
 end
 function G.localAltitude(s,d,heading)
- if not C.fixedRadarLayout or not s.radar or s.radar.kind~='terrain' or not finite(s.radar.surfaceRefY) then return nil end
+ if not s.radar or s.radar.kind~='terrain' or not finite(s.radar.surfaceRefY) then return nil end
  local dx,dz=d.x-s.x,d.z-s.z;local distance=A.norm(dx,dz)
  if distance<=1 or distance>C.localManeuverDistance or math.abs(A.angle(heading,s.heading))>C.localManeuverHeading then return nil end
  if math.abs(A.angle(math.deg(math.atan2(dx,dz)),s.heading))>C.localManeuverCone then return nil end
@@ -35,28 +35,21 @@ function G.navigate(M,m,s,gas)
  if m.arrivalReposition then m.localManeuver=nil end
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed,localManeuver=m.localManeuver or nil}
  local radar=s.radar;local ground=G.terrain(s)
- local terrainTarget=ground and radar.surfaceRefY+d.clearance or nil
  local floor=V.floorY(s)
- local target=terrainTarget and math.max(terrainTarget,floor) or nil
- local seaLimited=terrainTarget and terrainTarget<=floor or false
- if C.fixedRadarLayout then
-  local requested=L.requestedHeight(s,d.clearance,s.time)
-  seaLimited=requested~=nil and requested<floor
-  target=requested and math.max(requested,floor) or nil
- end
+ local requested=L.requestedHeight(s,d.clearance,s.time)
+ local seaLimited=requested~=nil and requested<floor
+ local target=requested and math.max(requested,floor) or nil
  local validTarget=target and target<=M.guard and target>=M.minY and target>=floor
  -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
  -- Keep the normal radar, XY/Z, heading, rate and stability gates.
- local gap=ground and (seaLimited and s.y-floor or radar.clearance-d.clearance) or nil
- if C.fixedRadarLayout then gap=target and s.y-target or nil end
+ local gap=target and s.y-target or nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then
   local a=L.assess(s,d,m.arrivalHeading,s.time)
   if a.assessmentStatus~='SAFE' then return Arrival.waitDecision(m,s,a) end
   m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  end
- local parked=C.fixedRadarLayout and not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
- local centerOK,centerReason=true,nil
- if C.fixedRadarLayout then centerOK,centerReason=R.arrivalEvidence(s,d.clearance,M.clearanceTolerance,seaLimited) end
+ local parked=not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
+ local centerOK,centerReason=R.arrivalEvidence(s,d.clearance,M.clearanceTolerance,seaLimited)
  -- Small parked deviations are handled without relaunching the route.
  -- Major displacement may initiate a guarded return in M.step, using
  -- the original clearance and flight identity; no new departure approval.
@@ -88,7 +81,7 @@ function G.navigate(M,m,s,gas)
   elseif math.abs(A.angle(m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
   elseif s.speed>0.3 then blocker='HORIZONTAL_SPEED'
   elseif not gas or not gas.ready then blocker='GAS'
-  elseif C.fixedRadarLayout and not m.reserveReady then blocker='LIFT_RESERVE' end
+  elseif not m.reserveReady then blocker='LIFT_RESERVE' end
   local settled=not blocker
   m.departBlocker=blocker or 'DWELL'
   m.departSettled=settled and (m.departSettled or s.time) or nil
@@ -100,7 +93,7 @@ function G.navigate(M,m,s,gas)
    if not radarOK then m.departRadarHold=m.departRadarHold or math.min(m.departY,s.y);g.y=m.departRadarHold;m.message='Waiting for downward radar'
    elseif settled then m.message='Settling at cruise altitude'
    else m.message='Climbing vertically to cruise altitude' end
-   g.departureSettling=C.fixedRadarLayout and radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
+   g.departureSettling=radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
    g.preferGas500=false;return profile(s,g,false)
   end
  end
@@ -128,7 +121,7 @@ function G.navigate(M,m,s,gas)
  -- For a short overshoot behind the bow at cruise height, preserve heading
  -- rather than starting a 180-degree turn. If the fast guard loses permission,
  -- it brakes; the next planner iteration can fall back to ordinary reapproach.
- if C.fixedRadarLayout and not parked and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
+ if not parked and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN')
   and dist>.35 and dist<=C.reverseCorrectionDistance then
   local reverseGoal={x=d.x,z=d.z,y=P.cruise(m),heading=m.arrivalHeading,
@@ -177,7 +170,7 @@ function G.navigate(M,m,s,gas)
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
    if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
-   elseif C.fixedRadarLayout then
+   else
     -- Do not turn toward final docking heading during horizontal approach.
     -- Near the target a bearing to the target becomes noisy; hold the
     -- already achieved course until translation is settled.

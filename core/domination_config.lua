@@ -1,7 +1,6 @@
--- GENERATED from config/*.lua by tools/packaging/sync_config.py. Do not edit here.
-local sections={
+-- Canonical configuration for LZ 01 Domination.
+return {
  -- hardware
- {
 -- Single hardware truth. Source: engine in supplied archive (comment says physically verified v0.6.4).
 -- CHECK these IDs and polarities on the parked ship before arming.
  motorPrefix='ship_Create_RotationSpeedController_',
@@ -23,11 +22,9 @@ local sections={
  bearingGroups={M1={'aft_port_1'},M2={'aft_starboard_2'},T1={'aft_port_0','aft_starboard_3'},
   S1={'fore_port_0','fore_port_1'},S2={'fore_starboard_0','fore_starboard_1'},
   S3={'aft_port_2','aft_port_3'},S4={'aft_starboard_0','aft_starboard_1'}},
- },
+
  -- geometry
- {
  -- Updated automatic names and offsets in domination_radar.lua; six down beams and one aft beam.
- fixedRadarLayout=true,
  -- Coordinates from down_0, bow +Z; block faces. Updated 2026-12-08 survey.
  radarOrigin={20481039,101,20485128},hullBounds={{-28,0,-49},{29,41,53}},
  radarLayout={
@@ -40,9 +37,8 @@ local sections={
  bearingLayout={aft_port_0={3,13,-36},aft_port_1={10,13,-32},aft_port_2={25,12,-30},aft_port_3={25,14,-30},aft_starboard_0={-25,12,-30},aft_starboard_1={-25,14,-30},aft_starboard_2={-10,13,-32},aft_starboard_3={-3,13,-36},fore_port_0={25,12,30},fore_port_1={25,14,30},fore_starboard_0={-25,12,30},fore_starboard_1={-25,14,30}},
  -- Provisional sweep envelope; mounted propeller dimensions are not measured.
  rotorLiftRadius=16,rotorMainRadius=12,rotorSideRadius=8,rotorAxialMargin=3,
- },
+
  -- calibration
- {
  -- Mixer in equivalent force units: 1=linear approximation, 2=quadratic model.
  -- Set only after measuring thrust vs RPM. Neutral RPM is not a calibrated hover point.
  thrustExponent=1,
@@ -55,9 +51,8 @@ local sections={
  seaHullOffset=18,
  -- Reference survey values; not a new physical measurement.
  referenceMass=13323.75,referenceYawInertia=7409856.573736254,
- },
+
  -- tuning
- {
  pitch={kp=1.6,kd=3,ki=0.25}, roll={kp=0.85,kd=2.2,ki=0.12}, trimMax=24,
  -- Equivalent lift-mixer units at full signed forward / side command. Measure sign & size first.
  feedforward={pitchMain=1.5,rollMain=0,pitchSide=0,rollSide=0,yawSide=-0.30},
@@ -81,9 +76,8 @@ local sections={
  gasReservePerEnd=200,gasReserveMaxCollective=54,gasReserveReentryCollective=53.5,gasReserveMaxAltitudeError=0.5,gasReserveMaxSink=0.12,
  precisionMax=24,precisionFall=70,precisionRise=30,rateBlend=0.65,
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
- },
+
  -- limits
- {
  mainMax=256, sideMax=128, yawMax=40, alignYawMax=80, degradedMax=96,
  liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
  gasMax=500,
@@ -97,14 +91,13 @@ local sections={
  -- Short straight reverse corrections at effective cruise altitude only.
  reverseCorrectionDistance=8,reverseCorrectionSpeed=.35,reverseCorrectionRPM=24,
  reverseCorrectionAltitude=1.5,reverseCorrectionCone=15,reverseCorrectionClearance=12,
- },
+
  -- operations
- {
  -- Stable-command readback only: ignore normal quantization and asynchronous updates.
  motorTolerance=2,motorSettle=0.6,motorMismatchDwell=1.5,motorMismatchPolls=3,driveLossDwell=1.5,
  sensorTimeout=0.6,sensorRecoveryStable=3,sensorRecoveryTimeout=10,goalTimeout=0.8,healthInterval=0.5,healthTimeout=3,
  gasInterval=0.75,pressureInterval=1,physicsMaxAge=4,
- arrivalTilt=0.8,arrivalRate=0.6,arrivalDwell=3,arrivalMargin=0.0,
+ arrivalTilt=0.8,arrivalRate=0.6,arrivalMargin=0.0,
  cruiseY=185,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
@@ -136,10 +129,4 @@ local sections={
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=64,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
  buildId='migration-flightfix-20261208',
- },
 }
-local C={}
-for _,section in ipairs(sections) do
- for k,v in pairs(section) do assert(C[k]==nil,'Duplicate configuration key '..k);C[k]=v end
-end
-return C

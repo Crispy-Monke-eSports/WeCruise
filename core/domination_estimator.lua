@@ -33,7 +33,7 @@ end
 -- repeated despite a .271-block vertical displacement. Re-projecting them
 -- with the newer pose manufactured a moving ground surface.
 local function repeatedTerrain(previous,scan,reference,generation)
- if not C.fixedRadarLayout or not previous or previous.generation~=generation
+ if not previous or previous.generation~=generation
   or not previous.ready or not scan.ready or previous.kind~='terrain' or scan.kind~='terrain'
   or not A.finite(previous.y) or not A.finite(reference.y)
   or not A.finite(previous.x) or not A.finite(reference.x)
@@ -75,7 +75,7 @@ function E:view()
  if self.radar then
   local r=shallow(self.radar)
   if r.kind=='terrain' then
-   local low=C.fixedRadarLayout and R.lowest(s)
+   local low=R.lowest(s)
    if low and r.surfaceWorldY then r.surfaceRefY=r.surfaceWorldY-low end
    if A.finite(r.surfaceRefY) then r.clearance=s.y-r.surfaceRefY end
   end

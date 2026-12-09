@@ -2,15 +2,7 @@
 -- Inputs are detached driver rows and the associated pose; no peripheral I/O.
 local A=require('domination_math');local C=require('domination_config')
 local G=require('domination_geometry');local State=require('domination_state');local E={}
--- Unit test fixtures may explicitly select the old single-ray model.
-function E.legacy(s,row)
- local d,k=row and row.raw,row and row.kind;if not d then return {ready=false,kind='NO DOWN RADAR'} end
- if k=='NO RETURN' then return {ready=true,kind=k,range=d} end
- if k~='terrain' then return {ready=false,kind=k} end
- local h=(d+.01)*math.cos(math.rad(s.tilt));return {ready=true,kind=k,clearance=h,measured=h,surfaceRefY=s.y-h,range=256}
-end
 function E.project(s,readings)
- if not C.fixedRadarLayout then return E.legacy(s,readings.down_0) end
  local out={ready=false,kind='RADAR GEOMETRY INVALID',groups={},obstacles={},hits={},time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
  local low=G.lowest(s);if not low or s.tilt>8 then return out end;out.lowest=low
  local surface,lower,landable=nil,math.huge,true

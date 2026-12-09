@@ -29,9 +29,9 @@ Shared source now lives at src/shared/domination_bus.lua; generated flat role mo
 
 Revised on 2026-12-08 at the captain's request: an accepted route and matching recorder segment retain durable authority across restart, but movement is fenced until stable pose, fresh current-generation radar, physics (fixed layout) and healthy actuators are verified. No new captain clearance is requested on restart or transient sensor recovery. HOLD always revokes authority in RAM even when checkpoint persistence is unavailable; the fault remains latched and the ACK explicitly warns when persistence failed. A completed fixed-layout arrival revalidates in place and holds if disturbed, without automatically taking off. An unaccepted plan still requires initial departure clearance.
 
-## Stage 3 configuration extraction (partial)
+## Historical stage 3 configuration extraction (superseded)
 
-Canonical hardware, geometry, calibration, tuning, limits and operations files now exist under config/. The effective flat config is generated to preserve the installed bootloader contract. Radar mount and hull layout and all 42 burner mappings now come from the canonical config; recorder policy is explicit. CI verifies the generated output and checks every baseline configuration value against 062fb1d. HAL read extraction, owned state objects and complete safety generations remain pending.
+At this historical stage, canonical hardware, geometry, calibration, tuning, limits and operations files existed under config/. The effective flat config is generated to preserve the installed bootloader contract. Radar mount and hull layout and all 42 burner mappings now come from the canonical config; recorder policy is explicit. Then-current CI verified generated output and checked every baseline configuration value against 062fb1d. Current runtime configuration is entirely in core/domination_config.lua. HAL read extraction, owned state objects and complete safety generations remain pending.
 
 ## Stage 3 actuator gateway (partial)
 

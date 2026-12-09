@@ -9,7 +9,7 @@ function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning /
 local function range(s) return A.norm(s.x-433,s.z-63) end
 function T.eligible(s)
  local hover=R.hoverClearance(s)
- return C.fixedRadarLayout and s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
+ return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
 end
 function T.new(s)
  return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}

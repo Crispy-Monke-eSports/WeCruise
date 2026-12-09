@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config');local V={};local R=require('domination_radar');local P=require('domination_performance')
 -- The floor is independent of the downward radar's terrain return.
 function V.floorY(s)
- local low=C.fixedRadarLayout and s and R.lowest(s)
+ local low=s and R.lowest(s)
  return C.seaLevelY+C.seaClearance+(low and math.max(0,-low) or C.seaHullOffset)
 end
 -- Braking envelope with reaction time; if measured sink already exceeds the
@@ -26,7 +26,7 @@ function V.arrivalSinkLimit(s,y)
 end
 local function protected(s,g)
  local safe=R.protect(s,g)
- if C.fixedRadarLayout and safe and safe.arrivalAligned and safe.arrivalRequestedY and A.finite(safe.y) then
+ if safe and safe.arrivalAligned and safe.arrivalRequestedY and A.finite(safe.y) then
   local cap,braking=V.arrivalSinkLimit(s,safe.y)
   safe.descentLimit=math.min(safe.descentLimit or safe.vlimit or C.descentNear,cap)
   safe.arrivalBraking=braking
@@ -82,7 +82,8 @@ function V.limits(s,y,arrival)
 end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
- if C.fixedRadarLayout then local r=s.radar;if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end end
+ local r=s.radar
+ if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end
  -- A radar hold may rewrite the actuator target to the present position.
  -- Descent authorization must still refer to the real destination.
  return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate

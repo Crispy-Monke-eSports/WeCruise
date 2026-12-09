@@ -18,7 +18,7 @@ end
 -- A reverse request is not actuator permission. Recheck the latest scan and
 -- pose on every fast-loop tick. A single rear beam is not a swept-volume scan.
 function K.reverseAllowed(s,g,gaps)
- if not C.fixedRadarLayout or not g.reverseCorrection or g.travel or g.alignTurn or g.brakeOnly
+ if not g.reverseCorrection or g.travel or g.alignTurn or g.brakeOnly
   or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.arrivalAligned
   or not A.finite(g.reverseCruiseY) or not A.finite(g.x) or not A.finite(g.z)
   or not A.finite(g.heading) or not A.finite(s.pressure) or s.pressure<C.pressureMin
@@ -39,7 +39,7 @@ function K.reverseAllowed(s,g,gaps)
 end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function K.protect(s,g)
- if not C.fixedRadarLayout or not g then return g end
+ if not g then return g end
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end

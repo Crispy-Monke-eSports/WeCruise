@@ -5,7 +5,10 @@ local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
 local function compare(old,new,path)
  if type(old)=='table'then
   check(type(new)=='table',path..' table preserved')
-  for k,v in pairs(old)do compare(v,new[k],path..'.'..tostring(k))end
+  for k,v in pairs(old)do
+   -- These two historical fields selected/configured the deleted single-radar model.
+   if path~='baseline' or (k~='fixedRadarLayout' and k~='arrivalDwell') then compare(v,new[k],path..'.'..tostring(k)) else check(new[k]==nil,k..' removed') end
+  end
  else check(old==new,path..' unchanged')end
 end
 if arg and arg[1] then compare(assert(loadfile(arg[1]))(),C,'baseline') end

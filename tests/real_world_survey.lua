@@ -1,7 +1,7 @@
 -- Real-world survey mapping regression.
 package.path='core/?.lua;'..package.path
 local Z=require('domination_balloons')
-local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226
+local C=require('domination_config');C.cruiseY=226
 local expected={
   FORE={'ship_hot_air_burner_6','ship_hot_air_burner_7','ship_hot_air_burner_fore_0','ship_hot_air_burner_fore_1','ship_hot_air_burner_fore_port_0','ship_hot_air_burner_fore_port_1','ship_hot_air_burner_fore_starboard_0','ship_hot_air_burner_fore_starboard_1','ship_hot_air_burner_port_6','ship_hot_air_burner_port_7','ship_hot_air_burner_starboard_6','ship_hot_air_burner_starboard_7'},
   MID_A={'ship_hot_air_burner_3','ship_hot_air_burner_4','ship_hot_air_burner_5','ship_hot_air_burner_port_3','ship_hot_air_burner_port_4','ship_hot_air_burner_port_5','ship_hot_air_burner_starboard_3','ship_hot_air_burner_starboard_4','ship_hot_air_burner_starboard_5'},

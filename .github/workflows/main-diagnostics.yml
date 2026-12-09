@@ -14,19 +14,20 @@ jobs:
           fetch-depth: 0
       - run: sudo apt-get update && sudo apt-get install -y lua5.3
       - name: Syntax
-        run: find core bridge passenger audio boot tests src config -name '*.lua' -print0 | xargs -0 -n1 luac5.3 -p
+        run: find core bridge passenger audio boot tests src -name '*.lua' -print0 | xargs -0 -n1 luac5.3 -p
       - name: Compare original calibration to effective config
         run: |
           git show 062fb1d74afa57ee9b5ea021a0dcf430e25e12bc:core/domination_config.lua > "$RUNNER_TEMP/baseline.lua"
           lua5.3 tests/configuration.lua "$RUNNER_TEMP/baseline.lua"
-      - name: Compare regulator decomposition to pre-refactor implementation
+          git show 1b028afc120aacda92061cbf3dfa7d811ba3386c:core/domination_config.lua > "$RUNNER_TEMP/base-active-config.lua"
+          lua5.3 tests/configuration.lua "$RUNNER_TEMP/base-active-config.lua"
+      - name: Compare control and mission against the previous active radar model
         run: |
-          git show a322576ea5a688584a4a3ebfa9349a0ef0323017:core/domination_control.lua > "$RUNNER_TEMP/control-before.lua"
-          lua5.3 tests/control_equivalence.lua "$RUNNER_TEMP/control-before.lua"
-      - name: Compare guidance decomposition to pre-refactor mission
-        run: |
-          git show a508120d61d329f4a6650f7ebdf2a7c8b5a01706:core/domination_mission.lua > "$RUNNER_TEMP/mission-before.lua"
-          lua5.3 tests/guidance_equivalence.lua "$RUNNER_TEMP/mission-before.lua"
+          baseline="$RUNNER_TEMP/active-model"
+          mkdir -p "$baseline"
+          git archive 1b028afc120aacda92061cbf3dfa7d811ba3386c core | tar -xf - -C "$baseline"
+          lua5.3 tests/control_equivalence.lua "$baseline/core"
+          lua5.3 tests/guidance_equivalence.lua "$baseline/core"
       - name: Run existing and recorder suites independently
         run: |
           failed=0
@@ -45,6 +46,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y lua5.3
-      - run: python3 tools/packaging/sync_config.py --check
       - run: python3 tools/packaging/check_roles.py --syntax
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v

@@ -1,8 +1,9 @@
 -- Run at project root: lua tests/flight.lua (or texlua tests/flight.lua).
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack
 math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local C=require('domination_config');C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local A=require('domination_math');local F=require('domination_control');local M=require('domination_mission')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local n=0
 local function check(ok,msg) assert(ok,msg);n=n+1 end
 local function near(a,b,t) return math.abs(a-b)<(t or 0.01) end
@@ -12,7 +13,7 @@ local function quat(p,r,y)
 end
 local function sample(p,r,y)
  local s={x=0,y=80,z=0,q=quat(p or 0,r or 0,y or 0),dt=0.05,time=0,speed=0,rate=0,pitchRate=0,rollRate=0,yawRate=0,vxWorld=0,vyWorld=0,vzWorld=0,pressure=1}
- s.pitch,s.roll,s.heading,s.tilt=A.orientation(s.q);return s
+ s.pitch,s.roll,s.heading,s.tilt=A.orientation(s.q);H.pose(s);H.scan(s,70);return s
 end
 local function lift(o,k)return o[k]*C.liftSign[k] end
 local function checkBounds(o)
@@ -98,29 +99,29 @@ for i=1,6000 do
 end
 check(math.abs(A.angle(yawAngle,0))<1 and math.abs(yawRate)<0.2 and maxRate>1,'synthetic yaw aligns and settles')
 -- Mission transitions: no translation before clearance, high altitude cruise, radar loss and settle.
-local mission=M.new();s=sample();check(M.start(mission,{x=0,z=100,clearance=1},s),'valid flight')
-local gas={ready=true};local goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.z==0 and goal.y==80,'wait for radar')
-s.radar={ready=true,kind='terrain',clearance=1,surfaceRefY=79,measured=1};goal=M.step(mission,s,gas);check(goal.y>=85 and mission.phase=='DEPART','climb before cruise')
-s.y=86;s.radar.clearance=7;goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.heading==s.heading and goal.y==C.cruiseY and not goal.travel,'clearance alone does not release climb')
-s.y=C.cruiseY;s.radar.clearance=s.y-79;M.step(mission,s,gas);s.time=s.time+2.1;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'departure at settled cruise altitude')
-s.y=C.cruiseY-2;s.vyWorld=0.6;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise and not goal.preferGas500,'predict ceiling, preserve cruise')
-s.z=100;s.y=80;s.vyWorld=0;s.radar=nil;goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'no descent without radar')
-s.radar={ready=true,kind='terrain',clearance=10,surfaceRefY=70,measured=10};goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell+0.01;goal=M.step(mission,s,gas);check(mission.phase=='DESCEND' and goal.y==71,'descend to requested AGL')
-s.y=160;s.radar.clearance=90;s.radar.measured=90;goal=M.step(mission,s,gas);check(near(goal.vlimit,C.descentMax),'high altitude faster descent')
-s.y=72;s.radar.clearance=2;s.radar.measured=2;goal=M.step(mission,s,gas);check(near(goal.vlimit,C.descentFinal),'slow final descent')
-s.radar=nil;goal=M.step(mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'lost radar stops descent')
-s.y=71;s.radar={ready=true,kind='terrain',clearance=1,surfaceRefY=70,measured=1};local start=s.time;for i=1,150 do s.time=start+i*0.05;M.step(mission,s,gas) end
+local mission=M.new();s=sample();s.radar=nil;check(M.start(mission,{x=0,z=100,clearance=1},s),'valid flight')
+local gas={ready=true};local goal=H.step(M,mission,s,gas);check(mission.phase=='DEPART' and goal.z==0 and goal.y==80,'wait for radar')
+H.scan(s,79);goal=H.step(M,mission,s,gas);check(goal.y>=85 and mission.phase=='DEPART','climb before cruise')
+s.y=86;s.radar.clearance=7;goal=H.step(M,mission,s,gas);check(mission.phase=='DEPART' and goal.heading==s.heading and goal.y==C.cruiseY and not goal.travel,'clearance alone does not release climb')
+goal=H.climbSettled(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'departure at settled cruise altitude')
+s.y=C.cruiseY-2;s.vyWorld=0.6;goal=H.step(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise and not goal.preferGas500,'predict ceiling, preserve cruise')
+s.z=100;s.y=80;s.vyWorld=0;s.radar=nil;goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'no descent without radar')
+H.scan(s,70);goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.descentLimit==0,'arrival gate starts');s.time=s.time+C.arrivalAlignDwell+0.01;goal=H.step(M,mission,s,gas);check(mission.phase=='DESCEND' and goal.y==71,'descend to requested AGL')
+s.y=160;s.radar.clearance=90;s.radar.measured=90;goal=H.step(M,mission,s,gas);check(near(goal.vlimit,C.descentMax),'high altitude faster descent')
+s.y=72;s.radar.clearance=2;s.radar.measured=2;goal=H.step(M,mission,s,gas);check(near(goal.vlimit,C.descentFinal),'slow final descent')
+s.radar=nil;goal=H.step(M,mission,s,gas);check(mission.phase=='ALIGN' and goal.y>=s.y,'lost radar stops descent')
+s.y=71;H.scan(s,70);local start=s.time;for i=1,400 do s.time=start+i*0.05;H.step(M,mission,s,gas) end
 check(mission.phase=='ARRIVED','settled arrival')
 M.hold(mission,s);check(mission.phase=='HOLD' and not mission.dest,'hold cancels route')
 -- Misaligned departure must align before acceleration, with dwell and hysteretic re-entry.
-mission=M.new();s=sample(0,0,180);s.y=100;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=79,measured=21}
+mission=M.new();s=sample(0,0,180);s.y=100;H.scan(s,79)
 check(M.start(mission,{x=0,z=500,clearance=1},s),'opposite heading route')
-goal=M.step(mission,s,gas);check(mission.phase=='DEPART' and goal.heading==180 and not goal.alignTurn,'opposite heading stays fixed while climbing');s.y=C.cruiseY;s.radar.clearance=s.y-79;M.step(mission,s,gas);s.time=2.1;goal=M.step(mission,s,gas);check(mission.phase=='REALIGN' and goal.alignTurn and goal.brakeOnly and not goal.fullCruise,'align before accelerating')
-s=sample(0,0,4);s.y=C.cruiseY;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=79,measured=21};s.time=3
-M.step(mission,s,gas);check(mission.phase=='REALIGN','alignment settle required')
-s.time=4.1;goal=M.step(mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'aligned cruise released')
-s=sample(0,0,45);s.y=100;s.radar={ready=true,kind='terrain',clearance=21,surfaceRefY=79,measured=21};s.time=5
-check(M.step(mission,s,gas).alignTurn and mission.phase=='REALIGN','large course error reacquires heading')
+goal=H.step(M,mission,s,gas);check(mission.phase=='DEPART' and goal.heading==180 and not goal.alignTurn,'opposite heading stays fixed while climbing');goal=H.climbSettled(M,mission,s,gas);check(mission.phase=='REALIGN' and goal.alignTurn and goal.brakeOnly and not goal.fullCruise,'align before accelerating')
+s=sample(0,0,4);s.y=C.cruiseY;H.scan(s,79);s.time=10
+H.step(M,mission,s,gas);check(mission.phase=='REALIGN','alignment settle required')
+s.time=11.1;goal=H.step(M,mission,s,gas);check(mission.phase=='ALT_HOLD' and goal.fullCruise,'aligned cruise released')
+s=sample(0,0,45);s.y=C.cruiseY;H.scan(s,79);s.time=12
+check(H.step(M,mission,s,gas).alignTurn and mission.phase=='REALIGN','large course error reacquires heading')
 -- Sensor wrap, direct rate unit detection and fallback.
 local clock=0;os.clock=function()return clock end
 local pos={x=0,y=20,z=0};local q=quat(0,0,179);local raw=math.rad(1)

@@ -3,8 +3,9 @@
 -- comparator only when that reference was not supplied.
 if not arg[1] then print('SKIP: control equivalence requires historical source');return end
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local A=require('domination_math')
-local New=require('domination_control');local Old=assert(loadfile(arg[1]))()
+local C=require('domination_config');
+local A=require('domination_math')
+local New=require('domination_control');local Old=dofile('tests/fixtures/isolated_model.lua')(arg[1],'domination_control')
 local R=require('domination_radar');local State=require('domination_state')
 local function compare(a,b,path)
  assert(type(a)==type(b),path..' type')
@@ -48,7 +49,6 @@ for i=1,1800 do
  local aDetail=components.attitude
  assert(math.abs((aDetail.pitchP+aDetail.pitchD+aDetail.pitchI+aDetail.finalPitchFF)*y.pressureGain-y.pitchDemand)<1e-8,'pitch decomposition')
  assert(math.abs((aDetail.rollP+aDetail.rollD+aDetail.rollI+aDetail.finalRollFF)*y.pressureGain-y.rollDemand)<1e-8,'roll decomposition')
- y.components=nil -- the only additive telemetry field, not part of legacy equality
  compare(a,x,'motor '..i);compare(b,y,'diagnostics '..i);compare(old,new,'state '..i)
 end
 print('PASS: 1800 exact pre/post refactor motor, diagnostic and controller-state comparisons')

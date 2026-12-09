@@ -1,14 +1,15 @@
 -- v1.5.1 departure gate, display policy and graphical rendering / touch tests.
 package.path='core/?.lua;passenger/?.lua;bridge/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local M=require('domination_mission');local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;local P=require('domination_display_pages')
+local M=require('domination_mission');local C=require('domination_config');C.cruiseY=226;local P=require('domination_display_pages')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
 local s={x=10,y=80,z=30,heading=180,tilt=0,yawRate=0,speed=0,vyWorld=0,pitchRate=0,rollRate=0,time=0}
 local gas={ready=true};local m=M.new()
-local function radar()s.radar={ready=true,kind='terrain',clearance=s.y-79,surfaceRefY=79,measured=s.y-79}end
+local function radar()s.q=nil;H.pose(s);H.scan(s,79)end
 check(M.plan(m,{x=10,z=100,clearance=1,heading=0},s,'gate'),'plan accepted')
 check(M.clearance(m,'gate',s),'clearance accepted')
 local function step(y,t,vy,ready)
- s.y,s.time,s.vyWorld=y,t,vy or 0;if ready==false then s.radar=nil else radar() end;return M.step(m,s,gas)
+ s.y,s.time,s.vyWorld=y,t,vy or 0;if ready==false then s.radar=nil else radar() end;return H.step(M,m,s,gas)
 end
 for i,y in ipairs({80,86,100,200,224,225.1}) do
  local g=step(y,i,0.5);check(m.phase=='DEPART' and g.heading==180 and g.x==10 and g.z==30 and not g.travel and not g.alignTurn,'no navigation turn during climb '..y)
@@ -19,7 +20,7 @@ g=step(226,12,0,false);check(m.phase=='DEPART' and g.heading==180,'radar loss ca
 g=step(226,13,0);check(m.phase=='DEPART','new dwell after radar loss')
 g=step(226,15,0.4);check(m.phase=='DEPART','vertical speed cancels dwell')
 g=step(226,16,0);s.heading=170;g=step(226,18,0);check(m.phase=='DEPART','heading drift cancels dwell')
-s.heading=180;g=step(226,19,0);g=step(226,21,0);check(m.phase=='REALIGN' and g.alignTurn and g.heading==0 and g.brakeOnly and not g.fullCruise,'turn released only after settled climb')
+s.heading=180;g=step(226,19,0);g=step(226,21,0);check(m.phase=='DEPART','lift reserve and departure dwell are independent');g=step(226,23.1,0);check(m.phase=='REALIGN' and g.alignTurn and g.heading==0 and g.brakeOnly and not g.fullCruise,'turn released only after settled climb')
 check(P.auto({phase='ARRIVED'})[1]=='elapsed' and not P.progress({phase='ARRIVED',destination={}}),'arrival hides percentage')
 check(P.auto({phase='DEPART'})[1]=='altitude' and P.auto({phase='DESCEND'})[1]=='clearance','vertical phases show relevant data')
 check(P.auto({phase='CRUISE'})[1]=='distance' and P.progress({phase='CRUISE',destination={}}),'cruise progress visible')

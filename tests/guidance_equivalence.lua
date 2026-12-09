@@ -1,8 +1,9 @@
 -- Exact goal and mission draft comparison against the real previous source.
 if not arg[1] then print('SKIP: guidance equivalence requires historical source');return end
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local R=require('domination_radar');local State=require('domination_state')
-local Old=assert(loadfile(arg[1]))();local New=require('domination_mission')
+local C=require('domination_config');
+local R=require('domination_radar');local State=require('domination_state')
+local Old=dofile('tests/fixtures/isolated_model.lua')(arg[1],'domination_mission');local New=require('domination_mission')
 local function compare(a,b,path)
  assert(type(a)==type(b),path..' type')
  if type(a)=='table' then

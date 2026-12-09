@@ -1,7 +1,9 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false
+local C=require('domination_config')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local S=require('domination_safety');local s=S.new()
 local pose={time=1,poseRevision=2,sensorRevision=3,x=0,y=100,z=0,heading=0,vyWorld=0,speed=0,yawRate=0,tilt=0,poseValid=true}
+H.pose(pose);H.scan(pose,70)
 local ctx={generation=4,movementAuthorized=true,activeRoute=true,health={}}
 local intent={generation=4,revision=8,validUntil=1.5,goal={x=10,y=101,z=0,heading=0,travel=true,vlimit=.5}}
 local g,d=s:evaluate(pose,intent,ctx,1.1)

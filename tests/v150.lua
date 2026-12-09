@@ -1,13 +1,14 @@
 -- Plan authorization, reliable audio event ledger, and sample-accurate playback envelope.
 package.path='core/?.lua;audio/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local M=require('domination_mission');local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
+local M=require('domination_mission');local C=require('domination_config');C.cruiseY=226;C.seaHullOffset=0; -- synthetic fixtures use a hull-level pose reference
 local A=require('domination_audio_events')
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local n=0
 local function check(ok,msg) assert(ok,msg);n=n+1 end
 local function sample(z,y)
- return {x=0,z=z or 0,y=y or 80,heading=0,tilt=0,rate=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,time=0,dt=.05,pressure=1}
+ return H.pose({x=0,z=z or 0,y=y or 80,heading=0,tilt=0,rate=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,vyWorld=0,vxWorld=0,vzWorld=0,time=0,dt=.05,pressure=1})
 end
-local function radar(s,ground) s.radar={kind='terrain',ready=true,surfaceRefY=ground,clearance=s.y-ground,measured=s.y-ground} end
+local function radar(s,ground) H.scan(s,ground) end
 local function status(m,s)return M.status(m,s,s.radar) end
 local function events(m)return table.concat(m.announcements or {},',')end
 local s=sample();local m=M.new();local gas={ready=true}
@@ -15,7 +16,7 @@ check(not M.clearance(m,'x',s),'cannot clear without plan')
 check(not M.plan(m,{x=3,z=2,clearance=0},s,'bad'),'invalid plan refused')
 check(M.plan(m,{x=0,z=2001,clearance=1,label='World border'},s,'p1'),'valid pending plan')
 check(m.dest==nil and m.pending.z==2001 and m.phase=='WAIT_CLEARANCE','pending isolated from nav')
-local g=M.step(m,s,gas);check(g.z==s.z and g.y==s.y and not g.travel and not g.fullCruise,'pending holds original position')
+local g=H.step(M,m,s,gas);check(g.z==s.z and g.y==s.y and not g.travel and not g.fullCruise,'pending holds original position')
 local st=status(m,s);check(st.destination.label=='World border' and st.departurePending and st.progress==0 and st.elapsed==0,'pending status shows next destination')
 check(events(m)=='before_departure','one event when planned')
 check(M.plan(m,{x=0,z=2001,clearance=1},s,'p2'),'replace pending plan')
@@ -24,22 +25,22 @@ check(M.clearance(m,'p2',s),'matching clearance accepted')
 check(m.phase=='DEPART' and m.dest and not m.pending,'active only after clearance')
 check(not M.clearance(m,'p2',s),'second clearance refused')
 check(not M.plan(m,{x=1,z=1,clearance=1},s,'p3'),'active flight cannot be silently replaced')
-M.step(m,s,gas);check(events(m)=='before_departure','departure audio waits for radar when departure is inhibited')
-radar(s,79);M.step(m,s,gas);check(events(m)=='before_departure,departure','departure event when climbing permitted')
-s.y=C.cruiseY;radar(s,79);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);check(m.phase=='ALT_HOLD','enters cruise')
-s.z=1000;M.step(m,s,gas);check(events(m)=='before_departure,departure','1001 blocks not yet')
-s.z=1001;M.step(m,s,gas);check(events(m)=='before_departure,departure,before_arrival','1000 blocks and long flight')
-s.z=1000;M.step(m,s,gas);s.z=1001;M.step(m,s,gas);check(#m.announcements==3,'threshold recross does not duplicate')
-s.z=2001;M.step(m,s,gas);check(m.phase=='ALIGN','arrival alignment')
-s.time=s.time+C.arrivalAlignDwell+.1;M.step(m,s,gas);check(m.phase=='DESCEND' and m.announcements[4]=='descent','descent event on actual gated transition')
-s.radar=nil;M.step(m,s,gas);check(m.phase=='ALIGN','alignment loss')
-radar(s,79);M.step(m,s,gas);s.time=s.time+C.arrivalAlignDwell+.1;M.step(m,s,gas);check(m.phase=='DESCEND' and #m.announcements==4,'resumed descent no duplicate')
-s.y=80;radar(s,79);M.step(m,s,gas);s.time=s.time+C.arrivalDwell+.1;M.step(m,s,gas);check(m.phase=='ARRIVED' and m.announcements[5]=='arrival','arrival event only after settled dwell')
-M.step(m,s,gas);check(#m.announcements==5,'arrival hold no duplicate')
-local finished=status(m,s).elapsed;s.time=s.time+60;M.step(m,s,gas);check(status(m,s).elapsed==finished,'arrived flight duration remains frozen')
+H.step(M,m,s,gas);check(events(m)=='before_departure','departure audio waits for radar when departure is inhibited')
+radar(s,79);H.step(M,m,s,gas);check(events(m)=='before_departure,departure','departure event when climbing permitted')
+H.climbSettled(M,m,s,gas);check(m.phase=='ALT_HOLD','enters cruise')
+s.z=1000;H.step(M,m,s,gas);check(events(m)=='before_departure,departure','1001 blocks not yet')
+s.z=1001;H.step(M,m,s,gas);check(events(m)=='before_departure,departure,before_arrival','1000 blocks and long flight')
+s.z=1000;H.step(M,m,s,gas);s.z=1001;H.step(M,m,s,gas);check(#m.announcements==3,'threshold recross does not duplicate')
+s.z=2001;H.step(M,m,s,gas);check(m.phase=='ALIGN','arrival alignment')
+s.time=s.time+C.arrivalAlignDwell+.1;H.step(M,m,s,gas);check(m.phase=='DESCEND' and m.announcements[4]=='descent','descent event on actual gated transition')
+s.radar=nil;H.step(M,m,s,gas);check(m.phase=='ALIGN','alignment loss')
+radar(s,79);H.step(M,m,s,gas);s.time=s.time+C.arrivalAlignDwell+.1;H.step(M,m,s,gas);check(m.phase=='DESCEND' and #m.announcements==4,'resumed descent no duplicate')
+s.y=80;radar(s,79);H.step(M,m,s,gas);s.time=s.time+C.arrivalVerifiedDwell+.1;H.step(M,m,s,gas);check(m.phase=='ARRIVED' and m.announcements[5]=='arrival','arrival event only after settled dwell')
+H.step(M,m,s,gas);check(#m.announcements==5,'arrival hold no duplicate')
+local finished=status(m,s).elapsed;s.time=s.time+60;H.step(M,m,s,gas);check(status(m,s).elapsed==finished,'arrived flight duration remains frozen')
 check(M.plan(m,{x=0,z=4001,clearance=1},s,'p4'),'plan from arrived')
-g=M.step(m,s,gas);check(g.z==2001 and g.y==80,'new plan holds arrival position')
-check(M.clearance(m,'p4',s),'exact 2000 route');s.y=C.cruiseY;radar(s,79);M.step(m,s,gas);s.time=s.time+2.1;M.step(m,s,gas);s.z=3001;M.step(m,s,gas);check(events(m)=='before_departure,departure','exactly 2000 excludes before_arrival')
+g=H.step(M,m,s,gas);check(g.z==2001 and g.y==80,'new plan holds arrival position')
+check(M.clearance(m,'p4',s),'exact 2000 route');H.climbSettled(M,m,s,gas);s.z=3001;H.step(M,m,s,gas);check(events(m)=='before_departure,departure','exactly 2000 excludes before_arrival')
 M.hold(m,s);check(not m.flightId and not m.pending and not m.dest,'hold cancels active ledger')
 check(M.plan(m,{x=0,z=2000,clearance=1},s,'p5'),'pending after hold');M.hold(m,s);check(not M.clearance(m,'p5',s),'hold cancels authorization')
 -- Audio receives status snapshots asynchronously. Repeated packets and missed transitions.

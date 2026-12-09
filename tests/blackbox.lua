@@ -1,8 +1,10 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local disk=dofile('tests/mock_blackbox_fs.lua')
-local M=require('domination_mission');local X=require('domination_blackbox');local C=require('domination_config');C.fixedRadarLayout=false;C.cruiseY=226
+local M=require('domination_mission');local X=require('domination_blackbox');local C=require('domination_config');C.cruiseY=226
+local H=dofile('tests/fixtures/fixed_flight.lua')
 local n=0;local function check(v,msg)assert(v,msg);n=n+1 end
 local s={x=10,y=70,z=20,heading=0,time=1,tilt=0,vyWorld=0,yawRate=0,speed=0,radar={ready=true,kind='terrain',clearance=3,surfaceRefY=67,measured=3}}
+H.pose(s);H.scan(s,67)
 local d={x=200,z=5000,clearance=4,heading='north',label='Test'}
 local m=M.new();check(X.save(X.snapshot(m,true,false,nil,1)),'standby saved')
 local raw,loaded,err=X.load();check(loaded and loaded.phase=='STANDBY' and not err,'standby roundtrip')
@@ -17,9 +19,9 @@ disk.files={};check(X.save(x),'valid again after repair');local key=X.key(x);x.e
 m.phase='ARRIVED';m.arrivalY=71;m.arrivedAt=200;m.announcements={'before_departure','departure','descent','arrival'}
 check(X.save(X.snapshot(m,true,false,nil,200)),'arrival saved')
 raw,loaded=X.load();check(loaded.savedArrived and loaded.arrivalHeading==180 and loaded.dest.clearance==4,'arrival pose and command preserved')
-s.x=200;s.z=5000;s.heading=0;s.y=80;s.radar.clearance=13;M.resume(loaded,s);check(loaded.phase=='DEPART' and loaded.returning,'wrong heading at low altitude forces new climb')
-local g=M.step(loaded,s,{ready=true});check(g.heading==0 and g.x==s.x and g.z==s.z and #loaded.announcements==4,'silent climb uses present position and heading')
-check(X.save(X.snapshot(loaded,true,false,nil,1)),'return checkpoint');raw,loaded=X.load();check(loaded.returning and loaded.savedArrived,'return intent survives another reboot')
+s.x=200;s.z=5000;s.heading=0;s.y=80;s.radar.clearance=13;M.resume(loaded,s);check(loaded.phase=='ARRIVED' and not loaded.returning,'parked route stays historical after restart')
+H.scan(s,67);local g=H.step(M,loaded,s,{ready=true});check(g.heading==0 and g.x==s.x and g.z==s.z and g.descentLimit==0 and #loaded.announcements==4,'silent parked hold does not authorize descent at wrong heading')
+check(X.save(X.snapshot(loaded,true,false,nil,1)),'return checkpoint');raw,loaded=X.load();check(loaded.savedArrived and #loaded.announcements==4,'parked identity survives another reboot')
 -- Real schema-1 shape: fields added during migration can be absent.
 local legacy=X.snapshot(m,true,false,nil,200);legacy.schema=1;legacy.planRevision=nil;legacy.originalTarget=nil;legacy.recorderFlightId=nil;legacy.recordingStarted=nil;legacy.recordingPending=nil
 disk.files={['/data/blackbox.txt']=textutils.serialize(legacy)}

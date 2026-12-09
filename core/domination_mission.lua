@@ -72,7 +72,7 @@ function M.changeArrivalHeight(m,data)
  return true,'Arrival clearance updated; safety reassessment required'
 end
 function M.authorizeSearch(m,data,utc)
- if not C.fixedRadarLayout or m.phase~='WAIT_CAPTAIN_DECISION' or not m.dest or not m.arrivalDecisionId or data.arrivalDecisionId~=m.arrivalDecisionId then return false,'Stale arrival decision' end
+ if m.phase~='WAIT_CAPTAIN_DECISION' or not m.dest or not m.arrivalDecisionId or data.arrivalDecisionId~=m.arrivalDecisionId then return false,'Stale arrival decision' end
  local q,why=Search.new(m,utc);if not q then return false,why end
  D.reset(m,true);m.siteSearch=q;m.phase='SEARCH_SITE';m.arrivalDecisionId=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil
  m.localManeuver=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.message='Alternative site search authorized'
@@ -104,26 +104,25 @@ function M.resume(m,s)
  local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
  local landing=prior=='ARRIVED' or prior=='DESCEND' or prior=='ALIGN' or wasLocal
  if prior=='ARRIVED' or m.savedArrived then m.savedArrived=true;m.returning=true end
- if C.fixedRadarLayout and m.savedArrived then
+ if m.savedArrived then
   m.phase=wasReturning and 'ALIGN' or 'ARRIVED';m.returning=wasReturning or nil
   m.parkedStatus=wasReturning and 'CORRECTING' or 'REVALIDATING';m.arrivalDecisionId=nil
   m.message=wasReturning and 'Revalidating saved correction' or 'Revalidating parked arrival';return
  end
  local near=dist<=(m.returning and 0.35 or 1)
- local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance
- if landing and near and (headingOK or C.fixedRadarLayout) then
+ if landing and near then
   m.localManeuver=wasLocal and true or nil
   m.phase='ALIGN';m.message='Revalidating saved arrival position'
  else
   local localY=Guidance.localAltitude(s,m.dest,m.arrivalHeading)
   m.localManeuver=localY~=nil
   if localY then m.effectiveCruiseY=localY elseif wasLocal then m.effectiveCruiseY=C.cruiseY end
-  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,C.fixedRadarLayout and P.cruise(m) or math.max(P.cruise(m),s.y))
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,P.cruise(m))
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end
 function M.step(m,s,gas,diag,now,searchClock)
- local completed=C.fixedRadarLayout and m.dest and not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
+ local completed=m.dest and not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
  local verifiedY=completed and m.arrivalY or nil
  if completed then
   m.phase='ARRIVED';m.arrivalDecisionId=nil
@@ -151,7 +150,7 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
- if C.fixedRadarLayout and m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
+ if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
   m.message=m.performance or 'Lift reserve unavailable'
@@ -160,13 +159,13 @@ function M.step(m,s,gas,diag,now,searchClock)
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
  g=V.protect(s,g)
- if C.fixedRadarLayout and m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
+ if m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
  -- Only commit completion after the final actuator safety guard has accepted
  -- the goal; otherwise the blackbox could record arrived without its event.
  -- A lateral hold is not itself a failed stationary landing: a dockside
  -- obstacle may prohibit motion without invalidating the vertical clearance.
  -- Require a valid descent/arrival goal, not permission for translation.
- if m.phase=='ARRIVED' and C.fixedRadarLayout and (not g or g.radarDescentBlocked or g.seaRecovery) then
+ if m.phase=='ARRIVED' and (not g or g.radarDescentBlocked or g.seaRecovery) then
   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
   m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
  end
@@ -176,14 +175,14 @@ function M.step(m,s,gas,diag,now,searchClock)
   local settled=m.phase=='ARRIVED' and g and g.arrivalAligned and not g.radarDescentBlocked and not g.seaRecovery
   m.parkedStatus=settled and 'HOLDING' or 'REVALIDATING'
   m.phase='ARRIVED';m.returning=nil;m.arrivalY=m.arrivalY or verifiedY
- elseif C.fixedRadarLayout and m.phase=='ARRIVED' then
+ elseif m.phase=='ARRIVED' then
   m.parkedStatus='HOLDING'
- elseif C.fixedRadarLayout and m.returning then m.parkedStatus='CORRECTING'
+ elseif m.returning then m.parkedStatus='CORRECTING'
  end
  if m.phase=='ARRIVED' then m.arrivedAt=m.arrivedAt or s.time;if m.siteSearch then m.siteSearch.stage='COMPLETE' end end
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour exhausted - holding safely'
  elseif m.avoid then m.safetyStatus='DETOUR_'..m.avoid.stage;m.message='Obstacle avoidance - '..m.avoid.stage
- elseif C.fixedRadarLayout and g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
+ elseif g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
  Events.advance(m,s)
  if m.returning and m.phase=='ARRIVED' then m.returning=nil end
  return g

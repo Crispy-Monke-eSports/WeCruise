@@ -62,7 +62,7 @@ function M.step(f,s,g,health,dt,use,scale)
  if hardFault or severe then f.precisionLimit=0
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end
- local emergencyBrake=C.fixedRadarLayout and g and g.brakeOnly and g.emergencyBrake and not g.noTranslate
+ local emergencyBrake=g and g.brakeOnly and g.emergencyBrake and not g.noTranslate
  local driveCap=cruise and f.limit or (g and g.brakeOnly and (emergencyBrake and max or math.min(max,64)) or math.min(max,f.precisionLimit))
  if g and g.precisionDriveLimit then driveCap=math.min(driveCap,g.precisionDriveLimit) end
  if hardFault or severe then driveCap=0 end

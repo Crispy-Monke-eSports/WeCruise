@@ -3,7 +3,7 @@ package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local F=require('domination_flight_manager');local X=require('domination_blackbox')
 local E=require('domination_flight_events')
 local Audio=assert(loadfile('audio/domination_audio_events.lua'))()
-local C=require('domination_config');C.fixedRadarLayout=false
+local C=require('domination_config')
 local disk=dofile('tests/mock_blackbox_fs.lua')
 local pose={x=0,y=100,z=0,heading=0,time=1}
 local target={x=20,z=30,clearance=1,heading=90,label='Direct'}

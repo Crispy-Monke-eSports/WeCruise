@@ -39,8 +39,7 @@ function S:evaluate(pose,intent,ctx,now)
   reason('RESTART_OR_REVALIDATION_HOLD');g=recoveryGoal(pose,pose.y,0);usingIntent=false
  elseif ctx.activeRoute and not g then
   reason('NAVIGATION_INTENT_UNAVAILABLE')
-  if C.fixedRadarLayout then g=stopGoal(pose)
-  elseif ctx.hasIntent then d.staleIntentFault=true end
+  g=stopGoal(pose)
  end
  if ctx.faultLatched then
   reason('FAULT_LATCHED')
@@ -61,10 +60,8 @@ function S:evaluate(pose,intent,ctx,now)
   safe.climbLimit=.35;safe.descentLimit=0;safe.vlimit=.35
   safe=V.protect(pose,safe)
  end
- if C.fixedRadarLayout then
-  local radar=pose.radar
-  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 then reason('RADAR_STALE') end
- end
+ local radar=pose.radar
+ if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 then reason('RADAR_STALE') end
  if safe and safe.radarHold then reason('RADAR_HOLD') end
  if safe and safe.radarClimbBlocked then reason('CLIMB_BLOCKED') end
  if safe and safe.radarDescentBlocked then reason('DESCENT_BLOCKED') end

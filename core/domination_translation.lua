@@ -10,13 +10,13 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
   detail.stoppingDistance=s.speed*C.brakeDelay+s.speed*s.speed/(2*aBrake)
   local brake=math.sqrt(2*aBrake*math.max(0,distance-C.brakeDelay*s.speed))
-  local fullPowerCruise=C.fixedRadarLayout and cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
+  local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
   -- No arbitrary referenceSpeed or currentSpeed+2 ceiling on this route.
   destinationSpeedLimit=fullPowerCruise and math.max(0,math.sqrt((aBrake*C.brakeDelay)^2+2*aBrake*distance)-aBrake*C.brakeDelay) or brake
   local nominal=fullPowerCruise and math.huge or (g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or .35)
   speedGoal=math.min(nominal,0.32*distance,destinationSpeedLimit)
-  if C.fixedRadarLayout then speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s))) end
+  speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
   -- Seek the maximum currently permitted RPM whenever there is sufficient
@@ -63,7 +63,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
   -- demand immediately if already at/above the available envelope.
-  if C.fixedRadarLayout and g.travel and s.speed>=speedGoal then m=C.forwardSign*math.min(0,m*C.forwardSign) end
+  if g.travel and s.speed>=speedGoal then m=C.forwardSign*math.min(0,m*C.forwardSign) end
   t=clamp(C.sideSign*(g.travel and 180 or 110)*sideError,-sideCap,sideCap)
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the
@@ -73,12 +73,10 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    emergencyBrakeFraction=clamp((math.abs(along)-C.emergencyBrakeReleaseSpeed)/(C.emergencyBrakeFullSpeed-C.emergencyBrakeReleaseSpeed),0,1)
    m=-C.forwardSign*(along<0 and -1 or 1)*driveCap*emergencyBrakeFraction
   end
-  -- Aim at full thrust only with measured braking room and alignment.
-  if not C.fixedRadarLayout and g.travel and g.fullCruise and not g.avoidance and not f.precision and brake>s.speed+2 and math.abs(err)<5 and forwardError>0 then m=C.forwardSign*cap end
  end
  if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil end
- if C.fixedRadarLayout and g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
- if C.fixedRadarLayout and g and g.brakeOnly then
+ if g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
+ if g and g.brakeOnly then
   if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end
  end
  local hard=hardFault or severe

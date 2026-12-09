@@ -27,7 +27,7 @@ local flight=Flight.new(restored,loadError,saved and saved.faultReason)
 if loadError then runtime:setMode('FAILED') end
 if flight.bootResume and flight:view().recordingStarted~=false then
  local m=flight:view()
- startRecording(m,true,C.fixedRadarLayout and m.savedArrived and not m.returning,m.recordingStarted==true and not m.savedArrived)
+ startRecording(m,true,m.savedArrived and not m.returning,m.recordingStarted==true and not m.savedArrived)
 end
 -- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
@@ -139,11 +139,9 @@ local function hardwareReady(now)
 end
 local function resumeConditions()
  local now=os.clock()
- if C.fixedRadarLayout then
-  if not sample or not P.physics(sample,now) then return false end
-  local gaps=R.clearances(sample)
-  for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do if not A.finite(gaps[n]) then return false end end
- end
+ if not sample or not P.physics(sample,now) then return false end
+ local gaps=R.clearances(sample)
+ for _,n in ipairs({'down','up','fore','aft','port','starboard'}) do if not A.finite(gaps[n]) then return false end end
  return not recovery and not flight.faultLatched and not checkpointError and poseFresh(sample) and hardwareReady(now)
   and radar and radar.ready and (radar.kind=='terrain' or radar.kind=='NO RETURN')
   and radar.time and now>=radar.time and now-radar.time<=1 and radar.generation==flight.generation
@@ -196,9 +194,7 @@ local function stabilize()
    if recovery then recoveryGood(s) end
    local intent=flight:intentView(os.clock())
    local g,decision,safetyInput=evaluateRecorded(s,intent)
-   if decision.staleIntentFault then
-    fault('Flight goal stale');g,decision,safetyInput=evaluateRecorded(s,nil)
-   elseif decision.arrivalLost then
+   if decision.arrivalLost then
     Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
     -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
@@ -505,7 +501,7 @@ local function status()
    recovering=recovery~=nil,sensorReason=recovery and recovery.reason,sensorElapsed=recovery and os.clock()-recovery.started,sensorStable=0,sensorStableRequired=C.sensorRecoveryStable,
    sensorStats=sensorStats,poseValid=false,coreId=os.getComputerID(),leveling=false,radarKind='NO RADAR',radarReady=false,armed=false,motors=E.cmd})
  end
- local st=M.status(flight:view(),s,radar);st.testFlightAvailable=C.fixedRadarLayout==true
+ local st=M.status(flight:view(),s,radar);st.testFlightAvailable=true
  st.sensorRevision=s.sensorRevision;st.poseRevision=s.poseRevision;st.radarRevision=s.radarRevision
  st.radarAge=radar and radar.time and math.max(0,os.clock()-radar.time) or nil
  st.x,st.y,st.z=s.x,s.y,s.z
@@ -527,7 +523,7 @@ local function status()
  st.linkRx,st.linkRednet,st.linkRejected=comm.received,netCount,rejected+comm.rejected
  st.issue=issues.Level or issues.Hardware or issues.Drive or issues.Gas or issues.Bearings or issues.Pressure or issues.Physics
  st.radarGroups=radar and radar.groups;st.radarObstacles=radar and radar.obstacles
- st.centerClearance=R.centerClearance(s);st.hoverClearance,st.hoverReferenceY,st.hoverReference=R.hoverClearance(s);st.localHullClearance=C.fixedRadarLayout and R.clearances(s).localDown or nil;st.clearanceModel=C.fixedRadarLayout and 'LOCAL_PROFILE_WITH_GLOBAL_TRAVEL_ENVELOPE' or 'LEGACY';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
+ st.centerClearance=R.centerClearance(s);st.hoverClearance,st.hoverReferenceY,st.hoverReference=R.hoverClearance(s);st.localHullClearance=R.clearances(s).localDown;st.clearanceModel='LOCAL_PROFILE_WITH_GLOBAL_TRAVEL_ENVELOPE';st.arrivalBlocker=flight:view().arrivalBlocker;st.downReadings=radar and radar.downReadings
  local p=P.physics(s);st.mass=p and p.mass;st.centerOfMass=p and p.center;st.inertia=p and p.inertia
  st.brakeAccel=P.brake(s);st.brakeUnavailable=s.brakeUnavailable;st.reserveReady=flight:view().reserveReady;st.safetyStatus=s.brakeUnavailable and 'BRAKE_UNAVAILABLE' or st.safetyStatus or E.diag and E.diag.radarHold and 'RADAR_HOLD'
  st.reserveReason=flight:view().reserveReason;st.reserveSeconds=flight:view().reserveSeconds;st.departBlocker=flight:view().departBlocker
@@ -626,7 +622,7 @@ local function pressure()
   local cycleStarted=os.clock()
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
-  if C.fixedRadarLayout then local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil) end
+  local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil)
   Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState})
   runtime:heartbeat('Pressure',cycleStarted);sleep(C.pressureInterval)
  end

@@ -1,5 +1,5 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');C.fixedRadarLayout=false
+local C=require('domination_config')
 local E=require('domination_estimator');local e=E.new()
 local raw={time=1,x=0,y=100,z=0,q={w=1,x=0,y=0,z=0}}
 local first=e:publishPose(raw,.9,1.05);raw.q.w=9
