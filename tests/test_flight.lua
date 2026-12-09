@@ -95,7 +95,7 @@ local cut=T.motorOverride('TOTAL_LOSS');for _,v in pairs(cut)do assert(v==0)end
 assert(T.gasMode('TOTAL_LOSS')=='DRAIN' and T.gasMode('POWER_CUT_SHORT')=='HOLD')
 T.abort(m,s,'HOLD');assert(m.testFlight.stage=='ABORT' and not T.actuation(m.testFlight.stage))
 -- Newer gas observation is legal at actual evaluation time.
-s.tilt=0;s.yawRate=0;s.time=100;scan();local fresh={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,heading=0},reserveReady=true,phase='DEPART'}
+s.tilt=0;s.yawRate=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.time=100;scan();local fresh={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,heading=0},reserveReady=true,phase='DEPART'}
 assert(T.step(fresh,s,{ready=true,time=100.05},diag,100.1) and fresh.testFlight.stage=='TURN')
 -- Reproduce the reported 224.5-block plateau below the 240-block target.
 s.time=200;s.y=224.5;s.speed=0;s.vyWorld=0;s.tilt=0;s.yawRate=0;s.heading=0;scan()
