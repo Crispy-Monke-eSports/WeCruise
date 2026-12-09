@@ -53,6 +53,12 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
     demand=math.max(demand,cap*cruisePowerFraction)
    end
   end
+  -- Only the explicit experimental acceleration goal requests a step to
+  -- full available power. Latest protected speed, stability and allocation
+  -- still apply; the normal cruise feedback and gains remain unchanged.
+  if safeLongCruise and g.testStage=='ACCEL' and s.speed<speedGoal-.15 and forwardError>0 then
+   demand=cap;detail.testFullPower=true
+  end
   detail.forwardDemandBeforeLimit=demand
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward

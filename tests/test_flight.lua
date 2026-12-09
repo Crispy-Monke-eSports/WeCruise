@@ -21,4 +21,42 @@ for i=1,20 do step() end
 assert(m.testFlight.index==2 and m.testFlight.stage=='TURN')
 T.abort(m,s,'RESTART');assert(m.testFlight.stage=='ABORT');s.speed=2;s.vzWorld=2;g=step();assert(g.emergencyBrake and g.brakeOnly and m.testFlight.stage=='ABORT');s.speed=0;s.vzWorld=0;step();assert(m.testFlight.stage=='RETURN' and m.dest.x==433 and m.dest.z==63 and m.dest.clearance==1 and m.phase=='DEPART')
 assert(not T.step(m,s,gas,diag))
-print('PASS: test flight admission, staged acceleration, active brake, result, repeat and return')
+-- Check that the actual Flight Manager accepts exactly one new test
+-- mission only when stationary at the base and preserves its durable ID.
+local disk=dofile('tests/mock_blackbox_fs.lua')
+local Geo=require('domination_geometry')
+s.x,s.z,s.y,s.heading=433,63,100,0;s.time=s.time+1;scan()
+local _,centerY=Geo.centerReference(s)
+s.radar.hits.down_0.y=centerY-1
+assert(math.abs(R.hoverClearance(s)-1)<1e-8)
+assert(f:startTest(s,'base-test'))
+assert(f:contract().movementAuthorized and f:view().recordingStarted==false and f:view().testFlight.stage=='CLIMB')
+assert(not f:startTest(s,'duplicate'))
+assert(X.save(X.snapshot(f:view(),true,false,nil,s.time)))
+local raw,restored,err=X.load()
+assert(restored and not err and restored.testFlight.stage=='CLIMB' and restored.flightId=='base-test')
+local saved=F.new(restored);assert(saved.bootResume and not saved:contract().movementAuthorized)
+assert(saved:resume(s) and saved:view().testFlight.stage=='ABORT' and saved:view().flightId=='base-test')
+saved:hold(s,'operator HOLD',true);assert(not saved:view().testFlight and not saved:contract().movementAuthorized)
+-- Drive the rest of the staged test with synthetic observations. This
+-- checks state transitions, not a simulator or measured performance.
+s.y=185;s.x,s.z=433,63;s.heading=0;scan()
+m={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,y=s.y,heading=0},reserveReady=true,phase='DEPART'}
+step()
+for i=1,4 do
+ s.heading=m.testFlight.heading;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0}
+ step();assert(m.testFlight.stage=='ACCEL')
+ g=step();assert(g.travel and g.testStage=='ACCEL')
+ local speed=i==1 and 2 or i==2 and 4 or g.speedLimit
+ s.speed=speed;s.vxWorld=speed*math.sin(math.rad(s.heading));s.vzWorld=speed*math.cos(math.rad(s.heading))
+ g=step();assert(g.emergencyBrake and m.testFlight.stage=='BRAKE')
+ s.speed,s.vxWorld,s.vzWorld=0,0,0;step()
+ assert(#m.testFlight.results==i and T.valid(m.testFlight))
+ for j=1,20 do step() end
+ assert(m.testFlight.stage==(i==4 and 'UP' or 'TURN'))
+end
+g=step();assert(g.y==210 and g.climbLimit>C.climbMax)
+s.y=210;step();assert(m.testFlight.stage=='DOWN')
+g=step();assert(g.y==170 and g.descentLimit>C.descentMax)
+s.y=170;step();assert(m.testFlight.stage=='RETURN' and m.testFlight.reason=='COMPLETE' and #m.testFlight.results==4)
+print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')

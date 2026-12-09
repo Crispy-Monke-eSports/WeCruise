@@ -9,7 +9,7 @@ function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning /
 local function range(s) return A.norm(s.x-433,s.z-63) end
 function T.eligible(s)
  local hover=R.hoverClearance(s)
- return C.fixedRadarLayout and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
+ return C.fixedRadarLayout and s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and math.abs(hover-1)<=.35 and s.speed<=.15 and math.abs(s.vyWorld)<=.15 and s.tilt<1 and math.abs(s.yawRate)<=.25 and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable
 end
 function T.new(s)
  return {version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
@@ -27,14 +27,14 @@ function T.returnHome(m,s,reason)
  if not q or q.stage=='RETURN' then return end
  stage(q,s,'RETURN');q.reason=reason
  m.effectiveCruiseY=C.cruiseY;m.localManeuver=nil;m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading}
- m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil;m.departRadarHold=nil
+ m.distanceTotal=range(s);m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil;m.departRadarHold=nil
  m.phase='DEPART';m.alignSince=nil;m.aligned=false;m.arrivalAligned=false;m.reserveSince=nil;m.reserveReady=nil
  m.message='Test complete/interrupted - returning to base'
 end
 function T.abort(m,s,reason)
  local q=m.testFlight
  if not q or q.stage=='RETURN' or q.stage=='ABORT' then return end
- stage(q,s,'ABORT');q.reason=reason;q.y=s.y;q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
+ stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
 local function goal(s,q)
@@ -49,7 +49,8 @@ end
 function T.step(m,s,gas,diag)
  local q=m.testFlight;if not q or q.stage=='RETURN' then return nil end
  local gaps=R.clearances(s)
- local good=P.physics(s) and not s.brakeUnavailable and gas and gas.ready and diag and not diag.saturated and A.finite(s.pressure) and s.pressure>=C.pressureMin
+ local observed=s.observedAt or s.time
+ local good=P.physics(s) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and diag and not diag.saturated and A.finite(s.pressure) and s.pressure>=C.pressureMin
  local function abort(reason)
   T.abort(m,s,reason)
   local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
@@ -65,6 +66,7 @@ function T.step(m,s,gas,diag)
  if not good or not gaps.ready then return abort('TELEMETRY_OR_RESERVE') end
  if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
  if s.time-q.stageSince>(q.stage=='CLIMB' and 360 or 150) then return abort('STAGE_TIMEOUT') end
+ local g=goal(s,q)
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
