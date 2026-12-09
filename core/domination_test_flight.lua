@@ -178,11 +178,19 @@ local function trialSettled(s,q)
  return s.time-q.stageSince>=10 and s.speed<=.3 and math.abs(s.vyWorld)<=.25
   and math.abs(s.yawRate)<=.5 and s.tilt<1.5
 end
+-- Horizontal-only actuator trials do not need the same vertical drop
+-- reserve as lift, pitch, bank or power-loss experiments. All still require
+-- the shared swept-hull corridor before a pulse is issued.
+local horizontal={FULL_FORWARD=true,FULL_BRAKE=true,YAW_PORT=true,YAW_STARBOARD=true,SIDE_PORT=true,SIDE_STARBOARD=true}
+local function trialClearance(q)
+ local trial=trials[q.trial or 0]
+ return trial and horizontal[trial.name] and 20 or 45
+end
 local function trialBlocker(s,q,good,gaps,prep,target)
  if not good then return 'LIFT_RESERVE' end
  if not gaps.ready then return 'RADAR' end
  if math.abs(s.y-target)>1 then return 'ALTITUDE' end
- if prep and (not gaps.down or gaps.down<45) then return 'DOWN_CLEARANCE' end
+ if prep and (not gaps.down or gaps.down<trialClearance(q)) then return 'DOWN_CLEARANCE' end
  if prep and (not gaps.up or gaps.up<20) then return 'UP_CLEARANCE' end
  if prep and range(s)>=T.radius-100 then return 'TEST_AREA_MARGIN' end
  if not trialSettled(s,q) then
@@ -287,7 +295,10 @@ function T.step(m,s,gas,diag,now)
   g.y=math.max(q.y,V.floorY(s));g.climbLimit,g.descentLimit=V.limits(s,g.y,false);g.emergencyBrake=true;g.testSettle=true
   q.prepBlocker=trialBlocker(s,q,good,gaps,false,g.y)
   if not q.prepBlocker then
-   if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
+   if q.trial>=#trials then
+    local outcome='COMPLETE';for _,r in ipairs(q.faultResults or {}) do if r.skipped then outcome='COMPLETE_WITH_SKIPS';break end end
+    T.returnHome(m,s,outcome);return nil
+   end
    q.trial=q.trial+1;stage(q,s,'TRIAL_PREP')
   elseif s.time-q.stageSince>300 then return abort('TRIAL_RECOVERY_FAILED_'..q.prepBlocker) end
   m.message='TEST RECOVERY'..(q.prepBlocker and (' '..q.prepBlocker) or '');return g
@@ -305,7 +316,7 @@ function T.step(m,s,gas,diag,now)
  -- severe controller conditions, missing telemetry and corridor checks remain.
  if not good and not vertical and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and not room(s,gaps) then return abort('CORRIDOR') end
- if not vertical and s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort(q.stage=='TRIAL_PREP' and ('TRIAL_PREP_TIMEOUT_'..(q.prepBlocker or 'UNKNOWN')) or 'STAGE_TIMEOUT') end
+ if not vertical and q.stage~='TRIAL_PREP' and s.time-q.stageSince>(q.stage=='CLIMB' and 480 or 240) then return abort('STAGE_TIMEOUT') end
  local g=goal(s,q)
  if q.stage=='CLIMB' then
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
@@ -424,12 +435,38 @@ function T.step(m,s,gas,diag,now)
  elseif q.stage=='TRIAL_PREP' then
   m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false);g.emergencyBrake=true;g.testSettle=true
+  -- If the previous trial drifted over higher terrain, the nominal Y185
+  -- need not be the next trial's altitude. Raise the target just enough
+  -- to establish the required measured clearance, keeping overhead reserve.
+  local required=trialClearance(q)
+  if A.finite(gaps.down) and A.finite(gaps.up) and gaps.down<required and good and s.speed<=.3 and math.abs(s.yawRate)<=.5 then
+   local candidate=math.max(q.y,s.y+required+3-gaps.down)
+   if candidate<=C.guardY-10 and gaps.up>=candidate-s.y+25 then
+    q.y=candidate;g.y=candidate;g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
+   end
+  end
   q.prepBlocker=trialBlocker(s,q,good,gaps,true,q.y)
   if not q.prepBlocker then
    q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialY=s.y;q.trialMinY=s.y
    q.trialStartTilt=s.tilt;q.trialStartYaw=s.yawRate;q.trialStartVy=s.vyWorld
    q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
    stage(q,s,trial.name)
+  elseif s.time-q.stageSince>=120 then
+   -- A blocked individual trial is not a failed flight. Skip only when
+   -- the ship has settled, hardware/telemetry are healthy and the shared
+   -- corridor still permits continued testing. Never skip a global fault.
+   if good and trialSettled(s,q) and room(s,gaps) and range(s)<T.radius-100 then
+    local why=q.prepBlocker
+    q.faultResults=q.faultResults or {}
+    q.faultResults[#q.faultResults+1]={name=trial.name,reason='PREP_SKIPPED_'..why,skipped=true,seconds=s.time-q.stageSince,y=s.y,down=gaps.down,up=gaps.up}
+    if trial.name=='FULL_FORWARD' then
+     q.faultResults[#q.faultResults+1]={name='FULL_BRAKE',reason='NO_CONTINUOUS_ACCELERATION',skipped=true}
+     q.trial=q.trial+1
+    end
+    if q.trial>=#trials then T.returnHome(m,s,'COMPLETE_WITH_SKIPS');return nil end
+    q.trial=q.trial+1;q.y=s.y;stage(q,s,'TRIAL_PREP')
+    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true;g.testSettle=true
+   elseif s.time-q.stageSince>=240 then return abort('TRIAL_PREP_TIMEOUT_'..q.prepBlocker) end
   end
  end
  m.message='TEST '..q.stage..' '..(q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))..(q.prepBlocker and (' '..q.prepBlocker) or '')

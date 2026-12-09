@@ -162,4 +162,24 @@ T.step(prep,s,gas,diag,s.time);assert(prep.testFlight.stage=='TRIAL_PREP' and pr
 s.speed=.1;s.yawRate=.1;s.vyWorld=0;s.tilt=.1;s.y=180;scan()
 pg=T.step(prep,s,gas,diag,s.time)
 assert(prep.testFlight.prepBlocker=='ALTITUDE' and pg.climbLimit>.35)
+-- Reproduce the reported altitude and limited box clearance. A yaw
+-- experiment must not require the vertical drop reserve of a lift test.
+local radar=require('domination_radar')
+local originalClearances=radar.clearances
+local down,up=40,100
+radar.clearances=function()return {ready=true,radius=40,fore=200,aft=200,port=200,starboard=200,down=down,up=up}end
+s.x,s.z,s.y,s.time=433,63,185,1200;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0;scan()
+local nextTrial={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
+nextTrial.testFlight.stage='TRIAL_PREP';nextTrial.testFlight.trial=4
+T.step(nextTrial,s,gas,diag,s.time);assert(nextTrial.testFlight.stage=='YAW_STARBOARD')
+nextTrial.testFlight.stage='TRIAL_PREP';nextTrial.testFlight.trial=7;nextTrial.testFlight.stageSince=s.time
+local target=T.step(nextTrial,s,gas,diag,s.time)
+assert(target.y==193 and nextTrial.testFlight.y==193 and nextTrial.testFlight.stage=='TRIAL_PREP','raise trial altitude for pitch clearance')
+-- No extra overhead for the required rise: record a skipped pitch trial
+-- and advance, rather than cancelling the whole flight.
+up=25;s.time=1321;scan();nextTrial.testFlight.y=185
+T.step(nextTrial,s,gas,diag,s.time)
+assert(nextTrial.testFlight.stage=='TRIAL_PREP' and nextTrial.testFlight.trial==8 and nextTrial.testFlight.faultResults[1].skipped)
+assert(nextTrial.testFlight.faultResults[1].reason=='PREP_SKIPPED_DOWN_CLEARANCE')
+radar.clearances=originalClearances
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')
