@@ -2,7 +2,7 @@
 -- No hardware, command or network operations are permitted here.
 local G=require('domination_bridge_graphics');local C=G.C
 local V={}
-local phase={STANDBY='KLAR',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='AVGÅNG / STIGNING',REALIGN='KURSINRIKTNING',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='INFÄRGNING',SEARCH_SITE='SÖKER ANKOMSTPLATS',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='HÅLLER',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
+local phase={STANDBY='KLAR',WAIT_CLEARANCE='INVÄNTAR KLARTECKEN',DEPART='AVGÅNG / STIGNING',REALIGN='KURSINRIKTNING',CRUISE='UNDER FÄRD',ALT_HOLD='UNDER FÄRD',ALIGN='INFLYGNING',SEARCH_SITE='SÖKER ANKOMSTPLATS',WAIT_CAPTAIN_DECISION='ANKOMST BLOCKERAD',DESCEND='NEDSTIGNING',ARRIVED='FRAMME',HOLD='HÅLLER',SENSOR_RECOVERY='SENSORÅTERHÄMTNING',FAULT='SYSTEMFEL',ESTOP='NÖDSTOPP'}
 local function native(s)
  return tostring(s or ''):gsub('Å',string.char(197)):gsub('Ä',string.char(196)):gsub('Ö',string.char(214)):gsub('å',string.char(229)):gsub('ä',string.char(228)):gsub('ö',string.char(246)):gsub('[%c]',' ')
 end
@@ -98,7 +98,7 @@ function V.draw(t,m)
   else action('Tillbaka','cancel') end
  elseif page=='home' then
   row(heading,phaseColor,C.panel)
-  if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen flygplan',C.muted) end
+  if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen färdplan',C.muted) end
   if type(s.progress)=='number' and s.armed then
    local pct=math.max(0,math.min(100,math.floor(s.progress*100+.5)));local n=math.min(15,w-9);local fill=math.floor(n*pct/100)
    row(string.rep('=',fill)..string.rep('-',n-fill)..' '..pct..'%',C.accent)
@@ -146,7 +146,8 @@ function V.draw(t,m)
     if type(s.radarGroups)=='table' then for _,k in ipairs({'fore','aft','port','starboard','up','down'}) do local v=s.radarGroups[k];if type(v)=='table' then line(k,v.clearance or v.distance or v.kind or '--') else line(k,v) end end end
    elseif m.detail=='recorder' then
     local r=s.recorder or {};title('FLIGHT RECORDER');line('Status',r.status);line('Flyg-ID',r.flightId);line('Byte',r.bytes);line('Ledigt',r.freeSpace);line('Lagring pausad',r.storagePaused);line('Fel',r.error)
-    for _,k in ipairs({'dropped','drops','droppedRecords','droppedEvents'}) do if r[k]~=nil and type(r[k])~='table' then line(k,r[k]) end end
+    line('Köade poster',r.queued)
+    if type(r.dropped)=='table' then title('TAPPADE POSTER');local keys={};for k in pairs(r.dropped) do keys[#keys+1]=k end;table.sort(keys);for _,k in ipairs(keys) do line(k,r.dropped[k]) end end
    elseif m.detail=='diagnostic' then
     title('FEL & SÄKERHET');wrap(diagnostic or 'Ingen aktuell diagnos',C.amber);line('Fas',s.phase);line('Safety',s.safetyMode);line('System',s.systemMode)
     local sd=s.safetyDecision or {};for _,r in ipairs(sd.reasons or {}) do wrap(r) end

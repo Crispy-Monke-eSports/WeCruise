@@ -2,6 +2,12 @@
 
 Baserad på v1.5.2 Independent Balloons Test, som i sin tur bygger på Real World Test v1.5.1 (PR #3, commit `94af58c5865ce60720eaa16b1b45b43ee46eeac1`). v1.5.2 och v1.5.3 ingår inte i PR #3 och är lokala testversioner. Separat avgångsklartecken och passagerarutrop behålls. Nytt: vertikal stigning före kursändring, fasberoende bildspel, manuella touchvyer och grafisk brygga.
 
+## Bridge på Advanced Pocket Computer
+
+Bridge har nu mobilanpassat gränssnitt med fasta flikar **Hem / Plan / Nav / Mer**, även på den tidigare stationära datorn. HÅLL finns under Plan (aktiv/väntande färd) och Mer, inte som en röd huvudknapp. På Plan granskas destination, X/Z, markfrigång och slutkurs innan kaptenen väljer **Vänta på klartecken** (standard, föravgångsutrop) eller **Godkänn direkt** (ett uttryckligt klartecken, inget föravgångsutrop). Core genomför samma säkerhetskontroller och startar färdregistrering vid första tillåtna manöver, inte vid enbart planering eller klartecken. Befintliga godkända färder återvalideras efter Core-omstart.
+
+Se [Pocket-installation](boot/README.md#advanced-pocket-computer-som-bridge) för modem, startup och byte från kapten-ID 0 till Pocket-datorns faktiska ID. Core #2, Passenger och Audio behålls. Testning sker på `main`. Äldre avsnitt nedan beskriver tidigare Bridge-versioner och tvåstegsavgång.
+
 ## Nytt i v1.6.1
 
 Automatisk lokal hinderundvikning med begränsade, lågfarstbaserade delmål. Hinder framför skeppet medför tidig bromsning, sidval, sväng och försök till återgång mot originaldestinationen. Misslyckad undanmanöver spärras, rutten bevaras. Se SUBLEVEL_BUILD_ADAPTATION.md för detaljer och begränsningar.

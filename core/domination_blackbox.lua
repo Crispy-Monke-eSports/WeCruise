@@ -34,7 +34,9 @@ local function valid(d)
  if type(d)~='table' or d.schema~=X.version or not phases[d.resumePhase] or (d.phase~=d.resumePhase and d.phase~='SENSOR_RECOVERY') then return nil,'Invalid blackbox schema or phase' end
  if type(d.authorized)~='boolean' then return nil,'Invalid authorization flag' end
  if type(d.announcementsEnabled)~='boolean' or type(d.announcements)~='table' then return nil,'Invalid blackbox audio state' end
- local p=d.resumePhase;local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
+ local p=d.resumePhase
+ if d.departureMode~=nil and (d.departureMode~='direct' or not active[p]) then return nil,'Invalid departure mode' end
+ local m=M.new();m.phase=p;m.message=type(d.message)=='string' and d.message or p
  if d.hold~=nil then m.hold=pose(d.hold);if not m.hold then return nil,'Invalid hold pose' end end
  if d.pending~=nil then m.pending=M.validate(d.pending);if not m.pending or (p~='WAIT_CLEARANCE' and p~='FAULT') then return nil,'Invalid pending plan' end end
  if p=='WAIT_CLEARANCE' and not m.pending then return nil,'Pending plan missing' end

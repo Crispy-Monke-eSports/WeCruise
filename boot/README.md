@@ -17,6 +17,31 @@ Säkerhetskopiera startup.lua och ersätt det gamla WeCruise-startkommandot med 
 
 Anpassa ID:n; Audio och Passenger accepterar ett extra perifernamn. Exempel i startup-examples/. Första gången fungerar den befintliga rootinstallationen som övergångsreserv. Den tas bort (endast kända rollprogram) när första GitHub-versionen bekräftas. Bootloadern, startup och lokal data bevaras. En ny tom dator behöver nätåtkomst första gången.
 
+## Advanced Pocket Computer som Bridge
+
+Bridge använder samma `bridge`-roll och Core-ID 2. Ingen ny roll, relädator eller manuell kopiering av enskilda moduler behövs.
+
+1. Skaffa en Advanced Pocket Computer med trådlöst modem (Ender Modem om längre räckvidd behövs). Kontrollera dess ID via `id` i CraftOS, eller `os.getComputerID()` i Lua. Pocket-modemet upptäcks med befintliga sidnamn inklusive `back`.
+2. På den nya Pocket-datorn, efter merge till main:
+   ```sh
+   wget https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/main/boot/wecruise_boot.lua /wecruise_boot.lua
+   edit startup.lua
+   ```
+   Innehåll i startup.lua:
+   ```lua
+   shell.execute("/wecruise_boot.lua", "bridge", "2")
+   ```
+   Spara och starta om Pocket. Första installation kräver nätåtkomst. Den befintliga A/B-bootloadern och Core-synkroniseringen hanterar senare uppdateringar.
+3. När Core kör den nya versionen visas Pocket först som observatör om Core fortfarande har kapten-ID 0. Den kan läsa status men inte ge flygorder.
+4. Säkra skeppet och avbryt eventuell aktiv/väntande färd. Säkerhetskopiera Core-datorns startup.lua. Ersätt endast kapten-ID i startkommandot:
+   ```lua
+   shell.execute("/wecruise_boot.lua", "core", "POCKET_ID")
+   ```
+   Byt texten POCKET_ID mot det faktiska numeriska ID:t från steg 1. Starta om Core manuellt. Rör inte checkpoint, recorder, motorinställningar eller ljudfiler.
+5. Kontrollera på Pocket under Mer → Länk & version att Core-ID är 2, kapten-ID är Pocket-ID, status är färsk och en länkkontroll får Core-ACK. Den gamla Bridge #0 kan nu användas som observatör eller stängas. Ingen samtidig dubbel kaptenbehörighet. Återgång till stationär Bridge sker genom säkrat manuellt byte tillbaka till ID 0.
+
+Stängd GUI, inventory och chunkavlastning är serverberoende; Ender Modem håller inte Core-chunken laddad. Förlorad Pocket-länk stoppar inte en redan godkänd färd, och ett obekräftat kommando visas som okänt resultat. Inga nya order skickas av att bara öppna appen. Ordinarie klientuppdateringar kan starta om Pocket; de ändrar inte Core-auktoritet. Säkerställ fortsatt åtkomst till skeppet.
+
 ## Livscykel
 
 - GitHub main kontrolleras via API; hämta bara den egna rollens Lua-filer från exakt samma commit-SHA. Samma bekräftade SHA startar direkt. Vid nätfel, timeout (12 s i CraftOS), saknad eller ogiltig fil, diskuppdateringsfel eller fel före exekvering: behåll/starta senast bekräftad fungerande SHA.

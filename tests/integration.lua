@@ -1,6 +1,6 @@
 -- Run at project root, after flight.lua. Real Core with mock CC scheduler & peripherals.
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
-local fixed=arg and arg[1]=='fixed';local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
+local direct=arg and arg[1]=='direct';local fixed=arg and (arg[1]=='fixed' or direct);local C=require('domination_config');C.fixedRadarLayout=not not fixed;local calibratedOffset=C.seaHullOffset;if not fixed then C.cruiseY=226;C.seaHullOffset=0 end; -- synthetic fixtures use a hull-level pose reference
 local yielding=arg and arg[1]=='yield';local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
@@ -94,6 +94,30 @@ local function flight(id,data)
 end
 local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
+if direct then
+ modem=true;run(5)
+ check(status.directDepartureAvailable==true,'Core advertises direct departure capability')
+ local d={x=0,z=50000,clearance=1}
+ check(not command('invalid-direct','plan_and_depart',{x=0,z=50000,clearance=0}),'invalid direct destination rejected')
+ missingRadar='ship_radar_down_3';run(2)
+ check(command('direct','plan_and_depart',d),'direct departure accepted with normal radar gate')
+ run(3);check(status.phase=='DEPART' and status.flightId=='direct' and not status.departurePending and status.departureMode=='direct','one command commits direct route')
+ local snapshot=disk.history[#disk.history]
+ check(snapshot.authorized and snapshot.departureMode=='direct' and snapshot.recordingPending,'durable direct mode, no premature recorder start')
+ check(noDrive(),'missing radar still inhibits forward movement')
+ for _,name in ipairs(status.announcements or {}) do check(name~='before_departure','no predeparture sound') end
+ for _,event in ipairs(status.audioView.domainEvents or {}) do check(event.type~='flight.planned','no predeparture semantic audio event') end
+ check(command('direct','plan_and_depart',d),'exact duplicate returns cached success')
+ check(not command('replace-direct','plan_and_depart',{x=5,z=6,clearance=1}),'active route cannot be replaced')
+ missingRadar=nil;run(5)
+ check(status.recorder.flightId=='direct','first permitted maneuver owns recorder')
+ check(table.concat(status.announcements,','):find('departure',1,true)~=nil and not table.concat(status.announcements,','):find('before_departure',1,true),'normal departure sound only')
+ check(command('cancel-direct','hold'),'HOLD revokes direct flight');run(3)
+ check(not status.destination and noDrive(),'direct flight cancelled')
+ disk.failMove=true;check(not command('direct-disk-failure','plan_and_depart',d),'direct approval refuses failed checkpoint');run(1)
+ check(status.phase=='FAULT' and not status.destination and noDrive(),'direct checkpoint failure fails closed')
+ console('PASS: '..checks..' direct-departure Core integration assertions.');return
+end
 if fixed then
  modem=true;run(5);check(status.mass==C.referenceMass and status.radarGroups.down.online==6 and status.radarGroups.aft.online==1,'fixed Core live physics and all down/aft radars')
  -- Approval alone, with an unavailable downward beam, cannot begin capture.

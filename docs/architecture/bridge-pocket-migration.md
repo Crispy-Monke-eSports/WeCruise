@@ -1,6 +1,6 @@
 # WeCruise – Bridge Pocket Migration
 
-Status: planerad, ej implementerad. Bascommit: e4bc0e577fc783e8f4397e5a05a6dd711a97cc24.
+Status: implementation tillagd i Pocket Bridge-PR; fysisk installation, main-diagnostik och Minecraft-verifiering återstår. Implementationsbas: f822f05a3650651137cd1e3168495d017df57c58. Planen nedan är historisk designreferens; avvikelser och faktisk kod anges sist.
 Mål: ersätt stationär Advanced Computer som kaptensterminal med Advanced Pocket Computer. Pocket-first mobilappskänsla, permanent bottennavigation. Core #2, Passenger, Audio och A/B-distribution kvarstår. Planen omfattar även explicit direkt godkänd avgång, enligt operatörens senaste instruktion.
 
 ## 1. Inventering och avgränsning
@@ -97,3 +97,12 @@ P7 Avslut: verifiera regressionssviter och praktiska loggar; uppdatera boot/star
 - CI: gamla Lua/Python-sviter + nya bridge_pocket_view, bridge_input, direct departure/command integration, audio/checkpoint/recorder lifecycle, mock back-modem/boot. Jämför gamla flight regressioner. Dokumentera riktiga prov, faktiska hardware IDs och kända begränsningar. Ingen deklarerad full migration innan fysisk verifiering.
 
 Planbeslut utan färdig hårdvaruinformation: 4 flikar, default vänta, stationär fallback under övergång, ny atomisk operation i v3, Ender Modem rekommenderat men inte krav. Faktiskt Pocket-ID och serverbeteende fastställs vid P0. Inga körbara filer ändras i denna plancommit.
+
+## 9. Implementerad lösning och avvikelser från planen
+
+- `domination_bridge.lua` återanvänder nuvarande asynkrona kommandokö, dialoggranskning och transport. `domination_bridge_pocket_view.lua` är aktiv renderer på både Pocket och Advanced Computer; den äldre stationära renderern ligger kvar för gamla boot-manifest/tester men anropas inte av nya Bridge. Modell/input ligger kvar i den befintliga coordinatorn i stället för att införa extra moduler i detta steg.
+- Fast två rader hög bottennavigation, rullningsbara sidor/dialoger, keyboard/paste och klick; standardlayout 26×20. HÅLL under Mer eller aktiv/väntande Plan och inga röda permanenta kontrollknappar. Status/kommandofel kan läsas i diagnostik. Saknade mätningar presenteras som --.
+- Direktavgång är en explicit atomisk v3-order, med privat draft och checkpoint före publicering. Legacy-plan, radar/lyftgrind, testflygning, ankomstbeslut, sökbehörighet, återstart, recorder-start och global mute bevaras. Föravgångsmilstolpen finns i checkpoint-ledgret men är filtrerad ur både legacy- och moderna ljudvyer. Ingen ny ljudfil.
+- Link open sker med pcall och begränsat omförsök när modem saknas. Attach/detach invalidaterar freshness. Statussekvenser, kapten-ID och Core-session styr kommandokön. Inga automatiska omorder vid klientomstart. A/B-bootstrap, synkronisering och klientens befintliga auto-reboot-policy ändras inte. Fullständig kontroll över Pocket-uppdatering under en pågående kvittens och faktisk chunk-/inventory-livscykel återstår som driftverifiering.
+- Inga nya motor-, radar- eller brännaravläsningar, inga kalibreringsändringar. UI visar tillgängliga statusfält; full per-enhetsreadback och kompassgrafik läggs inte till eftersom det inte krävs för övergången.
+- Tests: nya renderings- och direktavgångstester samt ett nytt direct-läge i riktiga Core-integrationsharnessen. De körs av befintlig main-diagnostik efter merge, inte som ett krav på förhandstestning. Dokumentera utfallet efter körning. Det fysiska kapten-ID:t måste anges av operatören vid installation (se boot/README.md).

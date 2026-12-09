@@ -10,7 +10,7 @@ local canvas,W,H,buttons,dialog;local page='home';local detail;local offset=0;lo
 local function fresh()return commands:fresh() end
 local function draw()
  if dialog and dialog.session and (not fresh() or commands.session~=dialog.session or
-   (dialog.planId and (status.flightId~=dialog.planId or status.planRevision~=dialog.planRevision)) or
+   ((dialog.planId or dialog.kind=='plan') and (status.flightId~=dialog.planId or status.planRevision~=dialog.planRevision)) or
    (dialog.decisionId and status.arrivalDecisionId~=dialog.decisionId)) then
   if dialog.kind=='plan' then draft=dialog.editor end
   dialog=nil;notice='Bekräftelse utgången';offset=0
@@ -56,7 +56,7 @@ local function nextField()
  end
  local x,z,clearance=tonumber(d.values[1]),tonumber(d.values[2]),tonumber(d.values[3]);local label=d.values[4]:sub(1,48)
  local h=d.values[5]:match('^%s*(.-)%s*$'):lower();if h=='' then h=nil end
- local headings={north=180,south=0,west=270,east=90,n=180,s=0,v=270,w=270,e=90,['ö']=90,['Ö']=90,o=90};local heading=h and (headings[h] or tonumber(h)) or nil
+ local headings={north=180,south=0,west=270,east=90,n=180,s=0,v=270,w=270,e=90,['ö']=90,['Ö']=90,[string.char(214)]=90,[string.char(246)]=90,o=90};local heading=h and (headings[h] or tonumber(h)) or nil
  local function finite(v)return type(v)=='number' and v==v and math.abs(v)<math.huge end
  if not finite(x) or math.abs(x)>29999984 or not finite(z) or math.abs(z)>29999984 or not finite(clearance) or clearance<1 or clearance>255 or (h and not finite(heading)) then
   notice='Ogiltiga koordinater/höjd/kurs';d.index=1;d.value=d.values[1] or '';d.cursor=#d.value;d.prompt=fields[1].label;d.hint=nil;d.default=nil;return
@@ -173,12 +173,11 @@ local function ui()
     dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Ny central markfrigång (1..255)';dialog.hint='Enter för att granska';offset=0
    elseif action=='test' and not dialog then
     if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session};offset=0 end
-   elseif action=='nextinfo' and dialog and dialog.kind=='info' then dialog.page=(dialog.page or 1)%3+1
    elseif not dialog then
     if action=='arrival' then page='plan';offset=0;openArrival()
     elseif action=='plan' then newFlight()
     elseif action=='depart' then page='plan';offset=0;clearDeparture()
-    elseif action=='info' then page='more';detail='system';offset=0
+    elseif action=='info' then page='more';detail='diagnostic';offset=0
     elseif action=='audio' then
      if fresh() and type(status.announcementsEnabled)=='boolean' then perform('set_announcements',{enabled=not status.announcementsEnabled}) end
     elseif action=='ping' then perform('ping') end
