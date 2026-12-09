@@ -101,11 +101,18 @@ assert(not next(manifest().dropped),'transient false capacity readings drop no r
 space=0;reclaim=true;now=15
 R.begin('three',{x=5},{},{radars={down_0={0,0,0}},radarDirections={down={0,-1,0}},radarRayOffset=.51},false)
 local hit={y=70};local row={raw=1,range=256,started=15,finished=15,kind='terrain',mount={0,0,0},direction={0,-1,0},hit=hit,ray={localOrigin={.5,-.01,.5},localDirection={0,-1,0},worldOrigin={1,71,1},worldDirection={0,-1,0}}}
-R.record('radar',{snapshot={hits={down_0=hit},readings={down_0=row}}})
+row.rangeStarted,row.rangeFinished,row.contactStarted,row.contactFinished=15,15,15,15
+local group={distance=100,ready=true}
+R.record('radar',{snapshot={hits={down_0=hit},readings={down_0=row},groups={fore=group},obstacles={fore=group},downReadings={down_0={raw=1,kind='terrain'}}}})
+local goal={x=1,y=2,z=3};R.record('safety',{goal=goal,decision={goal=goal,requestedGoal=goal},replay={intent={goal=goal}}})
 R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording')
 local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
 assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
 assert(not data.readings.down_0.mount and not data.readings.down_0.hit and not data.readings.down_0.ray.localOrigin and row.mount and row.hit,'compact detached duplicate geometry')
+assert(data.obstaclesFromGroups and not data.obstacles and data.downReadingsFromRows and not data.downReadings)
+assert(data.readings.down_0.sameAcquisitionTime and not data.readings.down_0.finished and data.readings.down_0.started==15)
+local safety=textutils.unserializeJSON(files[path..'safety.jsonl']:match('token%d+')).data
+assert(safety.goalFromDecision and not safety.goal and safety.decision.requestedGoalFromIntent and not safety.decision.requestedGoal)
 R.finish('ARRIVED');now=30;R.tick();assert(manifest().completed,'normal arrival tail closes')
 local countBefore=manifest().written.events
 local savedPose=manifest().written.pose or 0

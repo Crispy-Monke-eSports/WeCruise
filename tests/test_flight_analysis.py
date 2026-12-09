@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "flight_analysis"))
-from load_recording import Recording
+from load_recording import Recording, expand_exact_aliases
 from validate_recording import validate
 from analyze import analyze
 from export_csv import export
@@ -35,6 +35,26 @@ class TestRecording(unittest.TestCase):
             for seq, time, data in rows:
                 f.write(json.dumps({"stream": stream, "flightId": "f", "sessionId": "s",
                                     "sequence": seq, "time": time, "data": data}) + "\n")
+
+    def test_exact_aliases(self):
+        group = {"ready": True, "distance": 8}
+        original = {"snapshot": {"groups": {"fore": group, "down": group},
+                    "obstaclesFromGroups": True, "downReadingsFromRows": True,
+                    "readings": {"down_0": {"raw": 7, "kind": "terrain", "clearance": 2,
+                                          "started": 1.25, "sameAcquisitionTime": True},
+                                 "fore_0": {"started": 1, "finished": 2}}}}
+        expand_exact_aliases("radar", original)
+        scan = original["snapshot"]
+        self.assertEqual(scan["obstacles"], {"fore": group})
+        self.assertEqual(scan["downReadings"], {"down_0": {"raw": 7, "kind": "terrain", "clearance": 2}})
+        self.assertEqual(scan["readings"]["down_0"]["contactFinished"], 1.25)
+        self.assertEqual(scan["readings"]["fore_0"], {"started": 1, "finished": 2})
+        goal = {"x": 1, "y": 2}
+        data = {"goalFromDecision": True, "decision": {"goal": goal, "requestedGoalFromIntent": True},
+                "replay": {"intent": {"goal": goal}}}
+        expand_exact_aliases("safety", data)
+        self.assertEqual(data["goal"], goal)
+        self.assertEqual(data["decision"]["requestedGoal"], goal)
 
     def test_valid(self):
         report = analyze(Recording(self.path))

@@ -47,6 +47,41 @@ local function copy(v,seen,depth)
  end
 end
 local function snapshot(v) return copy(v,{},0) end
+-- Only remove exact aliases, on the detached record. Each row remains
+-- independently decodable even after a truncated write or dropped sample.
+local function equal(a,b)
+ if a==b then return true end
+ if type(a)~='table' or type(b)~='table' then return false end
+ for k,v in pairs(a) do if not equal(v,b[k]) then return false end end
+ for k in pairs(b) do if a[k]==nil then return false end end
+ return true
+end
+local stamps={'started','finished','rangeStarted','rangeFinished','contactStarted','contactFinished'}
+local function compactRadar(scan)
+ local groups,readings=scan.groups,scan.readings
+ if groups and scan.obstacles then
+  local expected={}
+  for n,v in pairs(groups) do if n~='down' then expected[n]=v end end
+  if equal(expected,scan.obstacles) then scan.obstacles=nil;scan.obstaclesFromGroups=true end
+ end
+ if readings and scan.downReadings then
+  local expected={}
+  for n,row in pairs(readings) do
+   if n:match('^down_') and row.raw~=nil then
+    expected[n]={kind=row.kind,raw=row.raw,clearance=row.clearance,localClearance=row.localClearance}
+   end
+  end
+  if equal(expected,scan.downReadings) then scan.downReadings=nil;scan.downReadingsFromRows=true end
+ end
+ for _,row in pairs(readings or {}) do
+  local same=type(row.started)=='number'
+  for _,k in ipairs(stamps) do if row[k]~=row.started then same=false end end
+  if same then
+   for _,k in ipairs(stamps) do if k~='started' then row[k]=nil end end
+   row.sameAcquisitionTime=true
+  end
+ end
+end
 local function queue() return {first=1,last=0,items={}} end
 local function count(q) return q.last-q.first+1 end
 local function pendingCount(a)
@@ -90,6 +125,14 @@ function R.record(name,data,critical)
     end
     if scan.hits and scan.hits[n] then reading.hit=nil end
    end
+  end
+ end
+ if name=='radar' and type(row.snapshot)=='table' then compactRadar(row.snapshot) end
+ if name=='safety' and type(row.decision)=='table' then
+  local d=row.decision;local intent=row.replay and row.replay.intent
+  if row.goal~=nil and equal(row.goal,d.goal) then row.goal=nil;row.goalFromDecision=true end
+  if intent and d.requestedGoal~=nil and equal(d.requestedGoal,intent.goal) then
+   d.requestedGoal=nil;d.requestedGoalFromIntent=true
   end
  end
  push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row})
@@ -200,7 +243,7 @@ local function requireSpace(a,path,stage,required)
  return free
 end
 local function schema()
- return {version=1,replayContextVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
+ return {version=1,replayContextVersion=1,exactAliasesVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
 -- JSON object key order is not a property of the recorded values.
 local function sameMetadata(a,b)

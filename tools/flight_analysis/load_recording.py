@@ -21,6 +21,32 @@ def strict_json(data):
     return json.loads(data, parse_constant=invalid, parse_float=finite_float)
 
 
+def expand_exact_aliases(stream, data):
+    """Expand only writer-marked aliases, preserving missing fields in old logs."""
+    if not isinstance(data, dict):
+        return
+    if stream == "radar" and isinstance(data.get("snapshot"), dict):
+        scan = data["snapshot"]
+        readings = scan.get("readings", {})
+        if scan.pop("obstaclesFromGroups", False):
+            scan["obstacles"] = {k: v for k, v in scan["groups"].items() if k != "down"}
+        if scan.pop("downReadingsFromRows", False):
+            scan["downReadings"] = {
+                n: {k: row[k] for k in ("kind", "raw", "clearance", "localClearance") if k in row}
+                for n, row in readings.items() if n.startswith("down_") and "raw" in row
+            }
+        for row in readings.values():
+            if row.pop("sameAcquisitionTime", False):
+                for key in ("finished", "rangeStarted", "rangeFinished", "contactStarted", "contactFinished"):
+                    row[key] = row["started"]
+    if stream == "safety" and isinstance(data.get("decision"), dict):
+        decision = data["decision"]
+        if data.pop("goalFromDecision", False):
+            data["goal"] = decision["goal"]
+        if decision.pop("requestedGoalFromIntent", False):
+            decision["requestedGoal"] = data["replay"]["intent"]["goal"]
+
+
 class Recording:
     """Never extracts an archive or writes to the original recording."""
     def __init__(self, path: str | Path):
@@ -158,7 +184,8 @@ class Recording:
                     time = row.get("time")
                     if type(time) not in (float, int) or not math.isfinite(time) or time < 0 or not isinstance(row.get("data"), (dict, list)):
                         raise ValueError("invalid timestamp or data")
-                except (ValueError, UnicodeError, OverflowError) as exc:
+                    expand_exact_aliases(stream, row["data"])
+                except (ValueError, UnicodeError, OverflowError, KeyError, TypeError, AttributeError) as exc:
                     if track_issues:
                         self.issue(f"{stream}:{index}: {exc}")
                     continue
