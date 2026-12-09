@@ -108,9 +108,13 @@ function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end
  local mode=g and g.testActuation and require('domination_test_flight').gasMode(g.testActuation)
  if mode=='HOLD' then return nil,previous or {} end
- if mode=='DRAIN' then
-  local targets={};for _,key in ipairs(Z.order) do for _,name in ipairs(Z.zones[key].names) do targets[name]=0 end end
-  return targets,{testActuation=g.testActuation,total=0,allocatedTotal=0}
+ if mode=='DRAIN' or mode=='FILL' then
+  local targets={};local total=0
+  for _,key in ipairs(Z.order) do
+   local amount=mode=='FILL' and Z.zones[key].capacity or 0
+   for name,value in pairs(Z.targets(key,amount)) do targets[name]=value;total=total+value end
+  end
+  return targets,{testActuation=g.testActuation,total=total,allocatedTotal=total}
  end -- never integrate a stale target below the sea floor
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true

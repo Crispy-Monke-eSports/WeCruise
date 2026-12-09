@@ -296,7 +296,11 @@ local function navigate()
      end
      local passed,g=true,nil;local navigationInput
      if not flight.bootResume then
-      local factor=P.observeBrake(brakeState,current,E.diag)
+      -- Deliberate direct actuator experiments do not train the normal brake model.
+      local factor
+      if E.diag and E.diag.testActuation then
+       brakeState.previous=nil;brakeState.brakeTime=0;brakeState.brakeChange=0;factor=brakeState.brakeFactor
+      else factor=P.observeBrake(brakeState,current,E.diag) end
       estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
       local now=os.clock();local searchUtc
       local tm=flight:view();local rs=Rec.status()

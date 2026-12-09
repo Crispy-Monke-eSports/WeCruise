@@ -21,4 +21,10 @@ ctx.testStage='TOTAL_LOSS';ctx.movementAuthorized=false;g=sup:evaluate(s,i,ctx,1
 ctx.movementAuthorized=true;ctx.holdPending=true;g=sup:evaluate(s,i,ctx,1.1);assert(not g.testActuation,'HOLD wins')
 ctx.holdPending=false;ctx.testStage='BANKED_PORT';i.goal.testStage='BANKED_PORT';g=sup:evaluate(s,i,ctx,1.1);out=F.step(F.new(),s,g,{})
 assert(math.abs(out.M1)==C.mainMax and out.M1==-out.M2 and math.abs(out.T1)==C.sideMax and out.S1~=out.S2,'max combined yaw, lateral and roll despite normal limits')
+local forward=T.motorOverride('FULL_FORWARD');local brake=T.motorOverride('FULL_BRAKE')
+assert(forward.M1==C.forwardSign*C.mainMax and brake.M1==-forward.M1 and brake.M2==-forward.M2)
+local banked=T.motorOverride('FORWARD_BANK_PORT');assert(math.abs(banked.M1-banked.M2)==C.mainMax and math.abs(banked.T1)==C.sideMax)
+ctx.testStage='FULL_LIFT';i.goal.testStage='FULL_LIFT';g=sup:evaluate(s,i,ctx,1.1)
+local filled,fillPlan=Z.plan({},s,g,{},nil,.5);assert(fillPlan.total==Z.capacity)
+for _,rpm in pairs(T.motorOverride('FULL_LIFT')) do assert(math.abs(rpm)==C.liftMax) end
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

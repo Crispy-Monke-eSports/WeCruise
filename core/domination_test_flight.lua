@@ -15,6 +15,9 @@ local trials={
  {name='PITCH_UP',seconds=8},{name='PITCH_DOWN',seconds=8},
  {name='ROLL_PORT',seconds=8},{name='ROLL_STARBOARD',seconds=8},
  {name='BANKED_PORT',seconds=12},{name='BANKED_STARBOARD',seconds=12},
+ {name='FORWARD_BANK_PORT',seconds=12},{name='FORWARD_BANK_STARBOARD',seconds=12},
+ {name='FULL_FORWARD',seconds=45},{name='FULL_BRAKE',seconds=15},
+ {name='FULL_LIFT',seconds=30},
  {name='POWER_CUT_SHORT',seconds=2},{name='POWER_CUT_LONG',seconds=10},
  {name='GAS_DRAIN',seconds=45},{name='TOTAL_LOSS',seconds=120}
 }
@@ -46,6 +49,15 @@ function T.motorOverride(mode)
  elseif mode=='ROLL_STARBOARD' then lift(0,1)
  elseif mode=='BANKED_PORT' then yaw(-1,true)
  elseif mode=='BANKED_STARBOARD' then yaw(1,true)
+ elseif mode=='FORWARD_BANK_PORT' or mode=='FORWARD_BANK_STARBOARD' then
+  local sign=mode=='FORWARD_BANK_PORT' and -1 or 1
+  out.M1=C.forwardSign*C.mainMax;out.M2=out.M1
+  if sign*C.yawSign*C.forwardSign>0 then out.M2=0 else out.M1=0 end
+  out.T1=sign*C.sideSign*C.sideMax;lift(0,sign)
+ elseif mode=='FULL_FORWARD' or mode=='FULL_BRAKE' then
+  out.M1=(mode=='FULL_FORWARD' and 1 or -1)*C.forwardSign*C.mainMax;out.M2=out.M1;out.T1=0
+ elseif mode=='FULL_LIFT' then
+  for _,n in ipairs({'S1','S2','S3','S4'}) do out[n]=C.liftSign[n]*C.liftMax end
  elseif mode=='POWER_CUT_SHORT' or mode=='POWER_CUT_LONG' or mode=='TOTAL_LOSS' then
   for _,n in ipairs({'S1','S2','S3','S4','M1','M2','T1'}) do out[n]=0 end
  end
@@ -54,6 +66,7 @@ end
 function T.gasMode(mode)
  if not modes[mode] then return nil end
  if mode=='GAS_DRAIN' or mode=='TOTAL_LOSS' then return 'DRAIN' end
+ if mode=='FULL_LIFT' then return 'FILL' end
  return 'HOLD'
 end
 function T.base() return {x=433,z=63,clearance=1,heading=0,label='Testflygning / bas'} end
@@ -140,11 +153,20 @@ function T.step(m,s,gas,diag,now)
   -- A near-contact reading after a substantial fall is evidence of contact,
   -- not an assertion that the mod physically destroyed the ship.
   local contact=q.trialY and q.trialY-s.y>10 and gaps.down and gaps.down<=.3
-  if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) then
+  local h=math.rad(s.heading)
+  local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
+  local stoppedForward=q.stage=='FULL_BRAKE' and s.time-q.stageSince>=.2 and along<=.15
+  if s.time-q.stageSince>=trial.seconds or (q.stage=='TOTAL_LOSS' and contact) or stoppedForward then
    q.faultResults=q.faultResults or {}
-   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact}
-   stage(q,s,'TRIAL_RECOVER')
-   -- End injection immediately; the next normal cycle attempts recovery.
+   q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
+   if q.stage=='FULL_FORWARD' then
+    -- Brake at the attained speed, without an intervening coast or recovery.
+    q.trial=q.trial+1;stage(q,s,'FULL_BRAKE')
+    q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
+    q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed
+   else
+    stage(q,s,'TRIAL_RECOVER')
+   end
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   end
   m.message='TEST '..q.stage;return g
@@ -224,7 +246,7 @@ function T.step(m,s,gas,diag,now)
  elseif q.stage=='TRIAL_PREP' then
   m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true;g.climbLimit=1.4;g.descentLimit=.35
   if good and stopped(s) and math.abs(s.y-q.y)<=1 and gaps.down>=45 and gaps.up>=20 and range(s)<T.radius-100 then
-   q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=0;q.trialPeakYaw=0;q.trialPeakSpeed=0;q.trialPeakSink=0
+   q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=0;q.trialPeakYaw=0;q.trialPeakSpeed=0;q.trialPeakSink=0
    stage(q,s,trial.name)
   end
  end
