@@ -148,7 +148,7 @@ local function manifestAt(dir)
  return type(m)=='table' and m or nil
 end
 local function manifest(a)
- local m={formatVersion=1,format='jsonl',programVersion='1.6.1',buildId=C.buildId,gitCommit=a.gitCommit,
+ local m={formatVersion=1,format='jsonl',buildId=C.buildId,gitCommit=a.gitCommit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
@@ -202,13 +202,33 @@ end
 local function schema()
  return {version=1,replayContextVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
+-- JSON object key order is not a property of the recorded values.
+local function sameMetadata(a,b)
+ if type(a)~=type(b) then return false end
+ if type(a)~='table' then return a==b end
+ for k,v in pairs(a) do if not sameMetadata(v,b[k]) then return false end end
+ for k in pairs(b) do if a[k]==nil then return false end end
+ return true
+end
 local function writeSegmentMetadata(a,dir,first)
- local segment=a.segments[#a.segments]
+ local count=#a.segments
+ local segment,prior=a.segments[count],a.segments[count-1]
  local suffix=first and '' or '-'..session
- segment.metadata={configuration='configuration'..suffix..'.json',hardware='hardware'..suffix..'.json',schema='schema'..suffix..'.json'}
- write(dir..'/'..segment.metadata.configuration,json(a.config or {}))
- write(dir..'/'..segment.metadata.hardware,json(a.hardware or {}))
- write(dir..'/'..segment.metadata.schema,json(schema()))
+ segment.metadata={}
+ for _,item in ipairs({{'configuration',a.config or {}},{'hardware',a.hardware or {}},{'schema',schema()}}) do
+  local kind,value=item[1],item[2]
+  local name=prior and type(prior.metadata)=='table' and prior.metadata[kind]
+  if prior and a.gitCommit~='unknown' and a.gitCommit==prior.gitCommit
+      and type(name)=='string' and (name==kind..'.json' or name:match('^'..kind..'%-[%w_.%-]+%.json$')) then
+   local ok,recorded=pcall(readJSON,dir..'/'..name)
+   if ok and sameMetadata(value,recorded) then segment.metadata[kind]=name end
+  end
+  if not segment.metadata[kind] then
+   name=kind..suffix..'.json'
+   write(dir..'/'..name,json(value))
+   segment.metadata[kind]=name
+  end
+ end
 end
 local function appendSegment(a,m)
  local last=a.segments[#a.segments]

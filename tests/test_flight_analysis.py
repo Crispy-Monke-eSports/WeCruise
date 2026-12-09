@@ -160,7 +160,9 @@ class TestRecording(unittest.TestCase):
                 "configuration": "configuration.json", "hardware": "hardware.json", "schema": "schema.json"}},
             {"sessionId": "s2", "gitCommit": "b"*40, "metadata": {
                 "configuration": "configuration-s2.json", "hardware": "hardware-s2.json", "schema": "schema-s2.json"}},
-            {"sessionId": "legacy"}]
+            {"sessionId": "legacy"},
+            {"sessionId": "s3", "gitCommit": "b"*40, "metadata": {
+                "configuration": "configuration-s2.json", "hardware": "hardware-s2.json", "schema": "schema-s2.json"}}]
         for name in ("configuration.json", "hardware.json", "schema.json",
                      "configuration-s2.json", "hardware-s2.json", "schema-s2.json", "configuration-legacy.json"):
             (self.path/name).write_text(json.dumps({"name": name}))
@@ -180,6 +182,7 @@ class TestRecording(unittest.TestCase):
             header = json.loads(path.read_text().splitlines()[0])
             self.assertEqual(header["sessionMetadata"][1]["values"]["hardware"]["name"], "hardware-s2.json")
             self.assertNotIn("hardware", header["sessionMetadata"][2]["values"])
+            self.assertEqual(header["sessionMetadata"][3]["values"], header["sessionMetadata"][1]["values"])
         (self.path/"hardware-s2.json").unlink()
         result = validate(rec)
         self.assertFalse(result["valid"])

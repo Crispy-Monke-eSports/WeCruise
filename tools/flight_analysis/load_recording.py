@@ -91,6 +91,7 @@ class Recording:
         stored hardware/schema once, so later-session values remain unknown.
         Never label first-session files as later hardware measurements.
         """
+        earlier = []
         for i, segment in enumerate(self.manifest.get("segments", [])):
             session = segment.get("sessionId")
             declared = segment.get("metadata")
@@ -98,7 +99,8 @@ class Recording:
             for kind in ("configuration", "hardware", "schema"):
                 base = f"{kind}.json"
                 per_session = f"{kind}-{session}.json"
-                allowed = {base} if i == 0 else {per_session}
+                allowed = {base} if i == 0 else {base, per_session}
+                allowed.update(f"{kind}-{previous}.json" for previous in earlier)
                 if isinstance(declared, dict):
                     name = declared.get(kind)
                     if not isinstance(name, str) or name not in allowed:
@@ -121,6 +123,7 @@ class Recording:
             yield {"sessionId": session, "gitCommit": segment.get("gitCommit"),
                    "declared": declared is not None, "files": files,
                    "missing": missing, "invalid": invalid}
+            earlier.append(session)
 
     def metadata_files(self):
         names = {name for name in ("flight_plan.json", "configuration.json", "hardware.json", "schema.json", "summary.json")
