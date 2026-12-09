@@ -69,13 +69,13 @@ local goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(goal.arrivalPrecision and not goal.radarHold and goal.descentLimit==0,'ALIGN can make light correction before descent permission')
 s.x=.2;s.z=.25
 for i=1,8 do updateRadar(99.95,1);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false}) end
-check(mission.phase=='ARRIVED' and near(goal.y,99.95),'final alignment reaches ARRIVED at one-block clearance')
+check(mission.phase=='ARRIVED' and near(goal.y,99.95+C.arrivalControlMargin),'final alignment reaches ARRIVED at one-block measured clearance with positive control margin')
 -- Actual flight drifted just beyond .35 blocks behind the final heading.
 -- A safe local reverse correction must not cause another climb and turn.
 local approach=M.new();check(M.start(approach,{x=0,z=0,clearance=1,heading=0},s),'short arrival fixture')
 approach.phase='DESCEND';approach.arrivalAligned=true;s.x=0;s.z=.36;updateRadar(99.95,1)
 local correction=M.step(approach,s,{ready=true},{collective=48,saturated=false})
-check(approach.phase=='ALIGN' and correction.arrivalCorrection and not correction.arrivalRecovery and not approach.arrivalReposition and near(correction.y,s.y),'sub-block behind error keeps local altitude')
+check(approach.phase=='ALIGN' and correction.arrivalCorrection and not correction.arrivalRecovery and not approach.arrivalReposition and correction.y>=s.y and correction.y<=s.y+C.arrivalControlMargin+1e-6,'sub-block behind error keeps local altitude with control reserve')
 safe=V.protect(s,correction)
 check(safe.reverseAuthorized and safe.precisionDriveLimit==12 and not safe.radarHold and safe.descentLimit==0,'rear-clear precision reverse authorized')
 local fine=F.new();local command
@@ -323,7 +323,7 @@ updateRadar(185,115)
 local ocean=M.new();check(M.start(ocean,{x=0,z=0,heading=0,clearance=3},s),'ocean route')
 ocean.phase='ALIGN'
 for j=1,10 do updateRadar(185,115);goal=M.step(ocean,s,{ready=true},{collective=48,saturated=false}) end
-check(ocean.phase=='DESCEND' and goal.arrivalAligned and near(goal.y,84) and not ocean.arrivalDecisionId,'ocean descent uses water reference')
+check(ocean.phase=='DESCEND' and goal.arrivalAligned and near(goal.y,84+C.arrivalControlMargin) and not ocean.arrivalDecisionId,'ocean descent uses water reference')
 for j=1,12 do updateRadar(84,14);goal=M.step(ocean,s,{ready=true},{collective=48,saturated=false}) end
-check(ocean.phase=='ARRIVED' and near(ocean.arrivalY,84) and near(R.hoverClearance(s),3),'arrive 3 blocks above configured sea level')
+check(ocean.phase=='ARRIVED' and near(ocean.arrivalY,84+C.arrivalControlMargin) and near(R.hoverClearance(s),3),'arrive 3 blocks above configured sea level')
 print('PASS: '..count..' fixed-build radar assertions.')

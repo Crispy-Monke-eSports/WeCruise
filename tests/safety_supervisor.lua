@@ -27,5 +27,21 @@ assert(not S.gasValid(pose,intent,newer,g,ctx,1.2))
 local old={generation=4,validUntil=1.6,goal={x=0,z=0,y=90,heading=0}}
 local current={generation=4,validUntil=1.7,goal={x=0,z=0,y=90,heading=0}}
 assert(S.gasValid(pose,old,current,S.gasGoal(pose,old,ctx,1.2),ctx,1.2))
+-- A physically safe arrival target remains usable when only the nominal
+-- buffered target moves; a real rise in the terrain invalidates both leases.
+local L=require('domination_arrival')
+local target={x=0,z=0,clearance=1}
+local a=L.assess(pose,target,0,pose.time)
+assert(a.assessmentStatus=='SAFE')
+local y=a.approvedArrivalY+C.arrivalControlMargin
+local arrival={generation=4,validUntil=1.6,goal={x=0,z=0,y=y,heading=0,arrivalX=0,arrivalZ=0,arrivalHeading=0,arrivalClearance=1,arrivalRequestedY=y,arrivalAligned=true,descentLimit=.3,climbLimit=.3}}
+local ag,ad=s:evaluate(pose,arrival,ctx,1.1)
+assert(ag.arrivalAligned)
+local newerArrival={generation=4,validUntil=1.6,goal={}}
+for k,v in pairs(arrival.goal)do newerArrival.goal[k]=v end
+newerArrival.goal.y=y+.1
+assert(S.gasValid(pose,arrival,newerArrival,ag,ctx,1.2),'nominal rise inside existing physical margin is harmless')
+H.scan(pose,71);pose.radarRevision=100
+assert(not S.valid(ad,pose,4,1.2,{}) and not S.gasValid(pose,arrival,newerArrival,ag,ctx,1.2),'physical floor rise revokes leases')
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

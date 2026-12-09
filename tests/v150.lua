@@ -82,6 +82,13 @@ local files={music=music,voice=voice};local opened,closed=0,0
 fs={exists=function(p)return files[p]~=nil end,isDir=function()return false end,getSize=function(p)return #files[p] end,open=function(p,mode)
  local pos=1;opened=opened+1;return {read=function(n)if pos>#files[p] then return nil end;local v=files[p]:sub(pos,pos+n-1);pos=pos+#v;return v end,close=function()closed=closed+1 end} end}
 local P=require('domination_audio_player');local pos=0;local marks={0,72000,240000,552000,600000,624000,647999,648000,696000,1000000,1175999,1271999};local observed={};local maxvol=true;local frames=0;local waits=0
+-- The single-speaker player uses the current event-driven buffer worker.
+local audioClock=0;local timer=0
+os.clock=function()return audioClock end
+os.startTimer=function(t)timer=timer+1;audioClock=audioClock+t;return timer end
+os.cancelTimer=function()end
+os.pullEvent=function()waits=waits+1;return 'timer',timer end
+parallel={waitForAll=function(...)for _,job in ipairs({...})do job()end end}
 sleep=function()waits=waits+1 end
 local reject=true
 local speaker={playAudio=function(buf,vol)

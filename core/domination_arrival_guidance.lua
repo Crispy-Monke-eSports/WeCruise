@@ -85,7 +85,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   -- Small positive control reserve keeps ordinary tracking undershoot above
   -- the ordered center/hull minimum and absorbs harmless target jitter.
   -- Do not move an arrival away from an exact sea-floor/ceiling constraint.
-  if not a.seaLimited then rawY=math.min(M.guard,rawY+C.arrivalControlMargin) end
+  if not a.seaLimited and not (a.hoverReference=='SEA_LEVEL' and rawY<=floor+1e-6) then rawY=math.min(M.guard,rawY+C.arrivalControlMargin) end
   local dt=m.arrivalCommandTime and clamp(s.time-m.arrivalCommandTime,0,1) or 0
   target=math.max(rawY,(m.arrivalCommandY or rawY)-C.arrivalTargetLowerRate*dt)
   m.arrivalCommandY=target;m.arrivalCommandTime=s.time
