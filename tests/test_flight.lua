@@ -149,37 +149,30 @@ s.time=35.3;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFligh
 resumed.testFlight.stage='FULL_FORWARD';resumed.testFlight.trial=1;resumed.testFlight.y=C.cruiseY
 T.resume(resumed,s);assert(resumed.testFlight.stage=='REVALIDATE' and resumed.testFlight.resumeStage=='TRIAL_RECOVER' and resumed.testFlight.trial==2)
 assert(not T.actuation(resumed.testFlight.stage) and resumed.testFlight.faultResults[1].interrupted)
--- Residual yaw after an extreme turn must not trap destructive trial 4.
-s.x,s.z,s.y,s.time=433,63,185,900;s.speed=.2;s.vyWorld=.2;s.yawRate=.35;s.tilt=1.2;scan()
-local prep={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
-prep.testFlight.stage='TRIAL_PREP';prep.testFlight.trial=4
-local pg=T.step(prep,s,gas,diag,s.time)
-assert(prep.testFlight.stage=='TRIAL_PREP' and prep.testFlight.prepBlocker=='HORIZONTAL_SPEED' and pg.testSettle and pg.emergencyBrake)
-s.time=911;scan();T.step(prep,s,gas,diag,s.time)
-assert(prep.testFlight.stage=='YAW_STARBOARD' and prep.testFlight.trialStartYaw==.35 and prep.testFlight.trialStartTilt==1.2)
-prep.testFlight.stage='TRIAL_PREP';prep.testFlight.stageSince=900;s.speed=.7;scan()
-T.step(prep,s,gas,diag,s.time);assert(prep.testFlight.stage=='TRIAL_PREP' and prep.testFlight.prepBlocker=='HORIZONTAL_SPEED')
-s.speed=.1;s.yawRate=.1;s.vyWorld=0;s.tilt=.1;s.y=180;scan()
-pg=T.step(prep,s,gas,diag,s.time)
-assert(prep.testFlight.prepBlocker=='ALTITUDE' and pg.climbLimit>.35)
--- Reproduce the reported altitude and limited box clearance. A yaw
--- experiment must not require the vertical drop reserve of a lift test.
+-- Destructive trials no longer have flight envelope admission gates.
 local radar=require('domination_radar')
 local originalClearances=radar.clearances
-local down,up=40,100
-radar.clearances=function()return {ready=true,radius=40,fore=200,aft=200,port=200,starboard=200,down=down,up=up}end
-s.x,s.z,s.y,s.time=433,63,185,1200;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0;scan()
-local nextTrial={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
-nextTrial.testFlight.stage='TRIAL_PREP';nextTrial.testFlight.trial=4
-T.step(nextTrial,s,gas,diag,s.time);assert(nextTrial.testFlight.stage=='YAW_STARBOARD')
-nextTrial.testFlight.stage='TRIAL_PREP';nextTrial.testFlight.trial=7;nextTrial.testFlight.stageSince=s.time
-local target=T.step(nextTrial,s,gas,diag,s.time)
-assert(target.y==193 and nextTrial.testFlight.y==193 and nextTrial.testFlight.stage=='TRIAL_PREP','raise trial altitude for pitch clearance')
--- No extra overhead for the required rise: record a skipped pitch trial
--- and advance, rather than cancelling the whole flight.
-up=25;s.time=1321;scan();nextTrial.testFlight.y=185
-T.step(nextTrial,s,gas,diag,s.time)
-assert(nextTrial.testFlight.stage=='TRIAL_PREP' and nextTrial.testFlight.trial==8 and nextTrial.testFlight.faultResults[1].skipped)
-assert(nextTrial.testFlight.faultResults[1].reason=='PREP_SKIPPED_DOWN_CLEARANCE')
+radar.clearances=function()return {}end
+s.x,s.z,s.y,s.time=2433,63,170,900;s.speed=2;s.vyWorld=-1;s.yawRate=3;s.tilt=12;scan()
+local prep={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
+prep.testFlight.stage='TRIAL_PREP';prep.testFlight.trial=4
+local pg=T.step(prep,s,gas,loaded,s.time)
+assert(prep.testFlight.stage=='TRIAL_PREP' and pg.testSettle)
+s.time=911;scan();pg=T.step(prep,s,gas,loaded,s.time)
+assert(prep.testFlight.stage=='YAW_STARBOARD' and pg.testStage=='YAW_STARBOARD' and prep.testFlight.trialStartYaw==3 and prep.testFlight.trialStartTilt==12)
+assert(prep.testFlight.trialStartRadar==false and prep.testFlight.trialStartSaturated)
+-- Recovery does not abandon the campaign when the ship remains tilted,
+-- moving or outside the original radius. The next pulse starts in 20s max.
+prep.testFlight.stage='TRIAL_RECOVER';prep.testFlight.stageSince=900
+T.step(prep,s,gas,loaded,s.time)
+assert(prep.testFlight.stage=='TRIAL_PREP' and prep.testFlight.trial==5)
+s.time=922;scan();T.step(prep,s,gas,loaded,s.time)
+assert(prep.testFlight.stage=='SIDE_PORT')
+-- A failed passenger-policy comparison retains its outcome and advances.
+local comparison={dest=T.base(),testFlight=T.new(s),phase='ALT_HOLD'}
+comparison.testFlight.stage='TURN'
+T.step(comparison,s,gas,loaded,s.time)
+assert(comparison.testFlight.stage=='TURN' and comparison.testFlight.index==2 and comparison.testFlight.results[1].interrupted)
+assert(T.valid(comparison.testFlight))
 radar.clearances=originalClearances
 print('PASS: test flight admission, durable authority, restart abort, HOLD, all four brake tests, vertical steps and return')
