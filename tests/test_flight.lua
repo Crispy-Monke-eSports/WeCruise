@@ -78,7 +78,9 @@ for i=1,4 do
  assert(#m.testFlight.results==i and T.valid(m.testFlight))
  assert(m.testFlight.results[i].accel and m.testFlight.results[i].turn and not m.testFlight.accelResult and not m.testFlight.turnResult,'completed test measurements have one owner')
  -- Reproduce the actual checkpoint boundary at every completed brake trial.
- local checkpoint=X.snapshot(m,true,false,nil,s.time)
+ local draft=require('domination_state').copy(f:view())
+ draft.phase=m.phase;draft.testFlight=m.testFlight
+ local checkpoint=X.snapshot(draft,true,false,nil,s.time)
  assert(X.save(checkpoint),'CraftOS-compatible checkpoint after brake trial')
  local _,roundtrip,err=X.load()
  assert(not err and roundtrip.testFlight.results[i].accel and roundtrip.testFlight.results[i].turn,'completed brake measurements survive reload')
