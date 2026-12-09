@@ -275,28 +275,29 @@ ok,why=core.boot('offline',C);check(not ok and #core.launches==0,'old pin cannot
 local ab=machine("audio")
 ab.files["/wecruise_boot.lua"]=source;ab.files["/startup.lua"]="local startup"
 local function rev(n)
- return (source:gsub("wecruise%-bootstrap%-revision: 2","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=2","local bootRevision="..n,1))
+ return (source:gsub("wecruise%-bootstrap%-revision: 3","wecruise-bootstrap-revision: "..n,1):gsub("local bootRevision=3","local bootRevision="..n,1))
 end
 local bootRoot="/.wecruise/bootstrap/"
-ab.bootstrapBody=rev(3)
+ab.bootstrapBody=rev(4)
 ok,why=ab.boot("ok",A);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.pending") and not ab.fs.exists(bootRoot.."A.ready"),"new loader staged, not activated in place")
-check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"stable startup and root recovery unchanged")
+check(ab.files["/startup.lua"]=='shell.execute("/.wecruise/launch.lua")\n' and ab.files["/startup.lua.wecruise.bak"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"startup migrated and root recovery unchanged")
 ok,why=ab.boot("offline",A);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and #ab.launches==1,"trial confirms after application readiness offline")
-ab.bootstrapBody=rev(4)
+check(ab.files["/.wecruise/launch.lua"]==source and ab.settings["wecruise.role"]=="audio" and ab.settings["wecruise.last_core"]==2,"argument-free launcher and saved role")
+ab.bootstrapBody=rev(5)
 ok,why=ab.boot("ok",B);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and ab.fs.exists(bootRoot.."B.pending"),"inactive B staged while A retained")
 -- Simulate loss of power after the durable trial marker was written.
 ab.files[bootRoot.."B.trying"]=ab.files[bootRoot.."B.pending"]
 ok,why=ab.boot("offline",B);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."A.ready") and not ab.fs.exists(bootRoot.."B.ready") and #ab.launches==1,"interrupted trial falls back without duplicate application")
-ab.bootstrapBody=rev(5)
+ab.bootstrapBody=rev(6)
 ok,why=ab.boot("ok",C);check(ok,tostring(why))
-check(ab.files[bootRoot.."B.pending"]:match("^5 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
+check(ab.files[bootRoot.."B.pending"]:match("^6 ") and not ab.fs.exists(bootRoot.."B.trying"),"new revision replaces failed inactive slot")
 ok,why=ab.boot("offline",C);check(ok,tostring(why))
 check(ab.fs.exists(bootRoot.."B.ready") and ab.fs.exists(bootRoot.."A.ready"),"B confirmed and previous A retained")
-check(ab.files["/startup.lua"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"no startup or root replacement")
+check(ab.files["/startup.lua"]=='shell.execute("/.wecruise/launch.lua")\n' and ab.files["/startup.lua.wecruise.bak"]=="local startup" and ab.files["/wecruise_boot.lua"]==source,"startup migration idempotent; original recovery retained")
 print("PASS: "..count.." boot updater assertions")
 
 local discovered=machine('bridge');discovered.discover=17

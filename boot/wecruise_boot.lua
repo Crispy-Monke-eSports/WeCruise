@@ -1,5 +1,5 @@
 -- wecruise-bootstrap-api: 1
--- wecruise-bootstrap-revision: 2
+-- wecruise-bootstrap-revision: 3
 -- Stable root entry plus two independently verified bootloader slots.
 -- Managed programs live in commit directories, not at root.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
@@ -25,6 +25,12 @@ assert(#args<=((role=="audio" or role=="passenger") and 2 or 1),"Too many argume
 local peer=tonumber(args[1])
 if args[1]~=nil then assert(validId(peer),"Invalid peer computer ID") end
 remember("wecruise.role",role)
+if peer then
+ remember(role=="core" and "wecruise.legacy_captain" or "wecruise.last_core",peer)
+elseif role=="core" and settings then
+ local legacy=settings.get("wecruise.legacy_captain")
+ if validId(legacy) then args[1]=tostring(legacy) end
+end
 if role=="audio" or role=="passenger" then
  if args[2] then remember("wecruise.peripheral",args[2])
  elseif settings then local name=settings.get("wecruise.peripheral");if type(name)=="string" and name~="" then args[2]=name end end
@@ -159,8 +165,8 @@ local function json(url)
  local t=textutils.unserializeJSON(get(url,262144));assert(type(t)=="table","Invalid GitHub JSON");return t
 end
 -- A/B bootstrap. The original root file remains an immutable recovery
--- entry; startup.lua keeps the same invocation and local arguments.
-local bootRevision=2
+-- entry; startup may migrate after application readiness.
+local bootRevision=3
 local bootDir="/.wecruise/bootstrap"
 local inner=rawget(_ENV,"wecruise_boot_inner")==true
 local runningSlot=rawget(_ENV,"wecruise_boot_slot")
@@ -203,6 +209,33 @@ local function bestPending()
  end
  return best
 end
+-- Install an argument-free entry without overwriting the old recovery root.
+local function migrateStartup(commit)
+ if not autoEnabled() or not settings or not settings.save or not commit
+  or not fs.exists("/wecruise_boot.lua") or not fs.exists(join(join(root,commit),".ready")) then return end
+ local launcher="/.wecruise/launch.lua"
+ local startup='shell.execute("/.wecruise/launch.lua")\n'
+ if inner then
+  local info=slotInfo(runningSlot,".ready")
+  if not info or info.rev<3 then return end
+ end
+ if not fs.exists(launcher) then
+  local source=read(inner and slotPath(runningSlot,".lua") or "/wecruise_boot.lua")
+  assert(bodyRevision(source) and bodyRevision(source)>=3 and load(source,"@launcher","t",{}),"Invalid launcher")
+  fs.makeDir("/.wecruise")
+  write(launcher..".tmp",source)
+  fs.move(launcher..".tmp",launcher)
+ end
+ local body=read(launcher)
+ assert(bodyRevision(body) and bodyRevision(body)>=3 and load(body,"@launcher","t",{}),"Invalid saved launcher")
+ assert(settings.get("wecruise.role")==role and settings.save(),"Cannot save startup configuration")
+ if fs.exists("/startup.lua") and read("/startup.lua")==startup then return end
+ if fs.exists("/startup.lua") and not fs.exists("/startup.lua.wecruise.bak") then
+  write("/startup.lua.wecruise.bak",read("/startup.lua"))
+ end
+ write("/startup.lua",startup)
+ log("Startup updated")
+end
 local function runSlot(info,trial)
  local started=false
  local ok,value=pcall(function()
@@ -243,7 +276,7 @@ end
 local checkedPath=join(bootDir,".checked-"..tostring(bootRevision))
 local function stageBootstrap(commit)
  -- Existing installations must opt in once by replacing the root loader.
- -- Never alter startup.lua or the root recovery file after that.
+ -- Never overwrite the original root recovery file.
  if not autoEnabled() or not hash(commit) or not http or not fs.exists("/wecruise_boot.lua") then return end
  if inner and not slotInfo(runningSlot,".ready") then return end
  if fs.exists(checkedPath) and read(checkedPath)==commit then return end
@@ -528,6 +561,10 @@ local function build(commit)
  local ready=false;env.wecruise_boot_ready=function()
   ready=true
   if bootConfirm then local ok,why=pcall(bootConfirm);if not ok then log('Bootloader confirmation deferred: '..tostring(why)) end end
+  if commit and fs.exists(join(join(root,commit),".ready")) then
+   local ok,why=pcall(migrateStartup,commit)
+   if not ok then log("Startup migration deferred: "..tostring(why)) end
+  end
  end
  local chunk,e=loadfile(path,"t",env);assert(chunk,e)
  return chunk,function()return ready end
@@ -663,6 +700,8 @@ local ran,result=pcall(function()
    while not ready() do sleep(.1) end
    local good,e=pcall(activate,chosen)
    if not good then log("Activation/cleanup deferred: "..tostring(e)) end
+   local migrated,why=pcall(migrateStartup,chosen)
+   if not migrated then log("Startup migration deferred: "..tostring(why)) end
   end
   if rednet then
    -- Coordination errors must not terminate the active flight application.
