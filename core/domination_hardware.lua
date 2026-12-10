@@ -11,7 +11,10 @@ local function parallelJobs(jobs)
  if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end
 end
 function H.motor(motor,row)
- local dev=assert(peripheral.wrap(C.motorPrefix..C.motors[motor]),'not connected')
+ local dev=peripheral.wrap(C.motorPrefix..C.motors[motor])
+ row.connected=not not dev
+ row.commandable=not not (dev and type(dev.setTargetSpeed)=='function')
+ assert(dev,'not connected')
  parallelJobs({function() row.target,row.targetError=optional(dev,'getTargetSpeed') end,
   function() row.speed=optional(dev,'getSpeed') end,
   function() row.overstress=optional(dev,'isOverstressed') end,

@@ -31,6 +31,29 @@ function G.motor(name,target,lease,experiment)
  end
  return apply(target,lease,function() peripheral.call(C.motorPrefix..id,'setTargetSpeed',target) end)
 end
+-- A revoked horizontal drive needs a stop even if regular readback or
+-- bearings have failed. A present controller and actual target readback
+-- are separate facts: writing zero alone is not verified zero.
+function G.stopMotor(name,lease)
+ local id=C.motors[name]
+ if not id or C.liftSign[name] then return rejected('Invalid propulsion motor') end
+ local path=C.motorPrefix..id
+ if peripheral.isPresent then
+  local ok,present=pcall(peripheral.isPresent,path)
+  if ok and present==false then return {ok=true,attempted=false,disconnected=true} end
+ end
+ local result=G.motor(name,0,lease)
+ if not result.ok or result.stale then return result end
+ result.writeAccepted=true
+ local read,actual=pcall(peripheral.call,path,'getTargetSpeed')
+ if read and A.finite(actual) then
+  result.readback=actual;result.verified=actual==0
+  if not result.verified then result.ok=false;result.error='Target readback did not confirm zero' end
+ else result.verified=false;result.verificationUnavailable=true end
+ result.stale=not permitted(lease)
+ result.finished=os.clock()
+ return result
+end
 function G.burner(name,target,lease)
  if not burners[name] or not integer(target) or target<0 or target>C.gasMax then return rejected('Invalid burner target') end
  return apply(target,lease,function() local b=assert(peripheral.wrap(name),'missing burner');b.setTargetAmount(target) end)

@@ -5,7 +5,7 @@ local F=require('domination_control');local S=require('domination_sensors');loca
 local KineticCalibration=require('domination_kinetic_calibration')
 local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware');local Replay=require('domination_replay_context')
 local K=require('domination_kinetic')
-local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
+local E={cmd={},driveStop={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function validConfig()
  local seen={}
@@ -76,21 +76,42 @@ local function derate(snapshot,now)
  end
  snapshot.stressCaps={lift=stressCaps.lift,main=stressCaps.main,side=stressCaps.side}
 end
-local function apply(out,refresh,lease,experiment)
+local function apply(out,refresh,lease,experiment,stop)
  local jobs,errors={},{};local stale=false
+ local function valid()
+  if not lease then return true end
+  local ok,value=pcall(lease);return ok and not not value
+ end
+ if not valid() then return true,'',true end
  for _,n in ipairs(names) do
   local motor=n;local target=out[motor]
   local health=E.health
   local available=not health.availability or health.availability[motor]~=false
-  if not available then E.cmd[motor]=nil end
-  if available and target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
+  local safeZero=target==0 and not C.liftSign[motor] and (stop or not available)
+  if not available and not safeZero then E.cmd[motor]=nil end
+  -- For an unverified stopped drive retry at the next health sample, not on
+  -- every fast control tick. Explicit STOP always overrides this pacing.
+  local lastStop=E.driveStop[motor]
+  local retryStop=safeZero and (not lastStop or lastStop.health~=health)
+  if target~=nil and ((available and not safeZero and (rewrite[motor] or E.cmd[motor]~=target)) or
+                    (safeZero and (refresh or retryStop))) then
    jobs[#jobs+1]=function()
-    if E.health.availability and E.health.availability[motor]==false then return end
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
-    local result=Gateway.motor(motor,target,lease,experiment)
+    local result
+    if safeZero then result=Gateway.stopMotor(motor,lease)
+    else result=Gateway.motor(motor,target,lease,experiment) end
     local ok,err=result.ok,result.error;writing[motor]=nil
     if result.stale then stale=true end
+    if safeZero and not result.stale then
+     E.driveStop[motor]={health=health,commanded=result.writeAccepted==true,verified=result.verified==true,
+      disconnected=result.disconnected or nil,verificationUnavailable=result.verificationUnavailable or nil,readback=result.readback}
+    end
+    if result.disconnected then
+     E.cmd[motor]=nil;driveSince[motor]=nil;zeroSince[motor]=nil;bearingSince[motor]=nil
+     Rec.record('motors',{motor=motor,requested=target,prior=prior,attempted=false,disconnected=true,revision=revisions[motor]},true)
+     return
+    end
     if result.stale and not result.attempted then
      Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],stale=true,attempted=false,error=err},true)
      return
@@ -102,23 +123,23 @@ local function apply(out,refresh,lease,experiment)
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
-    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil},result.stale or not ok)
+    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil,readback=result.readback,verified=result.verified,writeAccepted=result.writeAccepted,verificationUnavailable=result.verificationUnavailable},result.stale or not ok)
    end
   end
  end
  parallelJobs(jobs)
- return #errors==0,table.concat(errors,'; '),stale
+ return #errors==0,table.concat(errors,'; '),stale or not valid()
 end
 function E.stopDrive()
  E.controller.main,E.controller.side,E.controller.yaw,E.controller.limit,E.controller.stable=0,0,0,0,0
  E.controller.appliedMain=0
- return apply({M1=0,M2=0,T1=0},true)
+ return apply({M1=0,M2=0,T1=0},true,nil,nil,true)
 end
 function E.sample() return S.sample() end
 -- Poll target AND network state. RSC getSpeed is network RPM, not actual propeller RPM.
 -- Never equate it with the requested shaft target. Optional bearing mapping logs actual rotation/thrust.
 function E.pollHealth()
- local snapshot={time=os.clock(),motors={},availability={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
+ local snapshot={time=os.clock(),motors={},commandable={},availability={},verified={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
  local jobs={}
  for _,n in ipairs(names) do
   local motor=n
@@ -162,10 +183,12 @@ function E.pollHealth()
     end
    end)
    m.finished=os.clock()
-   -- A readable overstressed device is still commandable; it must
-   -- remain eligible for a safe derate or zero. For confirmed loss of a
-   -- controller/readback, wait for a fresh health poll before writing.
-   snapshot.availability[motor]=ok or (m.overstress==true and A.finite(m.target))
+   -- Readback/polling faults revoke ordinary allocation, not reachability
+   -- for emergency zero. Explicit overload retains the derate path.
+   snapshot.commandable[motor]=m.commandable==true
+   snapshot.availability[motor]=m.commandable==true and (ok or m.overstress==true and A.finite(m.target))
+   snapshot.verified[motor]=m.commandable==true and ok and expected~=nil and not inFlight and not writing[motor]
+    and revision==revisions[motor] and A.finite(m.target) and math.abs(m.target-expected)<=C.motorTolerance
    if not ok then
     m.error=tostring(err);snapshot.issues[#snapshot.issues+1]=motor..': '..m.error
     snapshot.blockDrive=true;if motor:sub(1,1)=='S' then snapshot.gyroFault=true end
@@ -199,9 +222,54 @@ function E.healthForFlight(now,g)
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
   gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and h.kinetic or nil,kineticReserve=not stale and h.kineticReserve or nil}
 end
+-- A lease includes the constraints used by the allocator, not just
+-- movement permission. Harmless new polls do not cause propulsion churn;
+-- a batch is rechecked against tighter/new constraints before and after each
+-- yielding call and again before committing the completed cycle.
+local function allocationLease(initial,out,original)
+ local observed=initial
+ return function()
+  if original and not original() then return false end
+  local h=E.health
+  if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return false end
+  if h==observed then return true end
+  if not A.finite(h.time) then return false end
+  local function value(map,n) return map and map[n] or nil end
+  for _,n in ipairs(names) do
+   local prior=observed.availability and observed.availability[n]~=false
+   local current=h.availability and h.availability[n]~=false
+   if prior~=current or (observed.commandable and observed.commandable[n])~=(h.commandable and h.commandable[n]) then return false end
+   local prevMotor=observed.motors and observed.motors[n];local motor=h.motors and h.motors[n]
+   if (prevMotor and prevMotor.network)~=(motor and motor.network) or (prevMotor and prevMotor.anchor)~=(motor and motor.anchor) then return false end
+   local old=value(observed.stressCaps,stressGroup(n))
+   local cap=value(h.stressCaps,stressGroup(n))
+   -- Raw test overrides can exceed normal hard caps, never evade a
+   -- newly tightened measured stress cap in the middle of a write.
+   if cap and (not old or cap<old) and math.abs(out[n] or 0)>cap then return false end
+  end
+  for id,prior in pairs(observed.kinetic or {}) do
+   local current=h.kinetic and h.kinetic[id]
+   if not current then return false end
+   for n,m in pairs(prior.motors) do
+    if not current.motors[n] or current.motors[n].cost~=m.cost then return false end
+   end
+   for n in pairs(current.motors) do if not prior.motors[n] then return false end end
+  end
+  for _,group in pairs(h.kinetic or {}) do
+   local extra=0
+   for n,m in pairs(group.motors) do
+    if out[n]~=nil then extra=extra+math.max(0,math.abs(out[n])-m.prior)*m.cost end
+   end
+   if extra>group.room+1e-8 then return false end
+  end
+  observed=h
+  return true
+ end
+end
 local flightModel={}
 function E.update(s,g,lease,decision,generation)
- local healthTime=E.health.time
+ local healthSnapshot=E.health
+ local healthTime=healthSnapshot.time
  local h=E.healthForFlight(s.time,g)
  if not s.pressure then h.degraded=true end
  -- Observe before issuing a new command, against the independently read
@@ -214,7 +282,7 @@ function E.update(s,g,lease,decision,generation)
  h.flightModel=flightModel.control
  local out,diag=F.step(E.controller,s,g,h)
  -- Same existing command path and order: diagnostics never touch hardware.
- local ok,err,stale=apply(out,false,lease,diag.testOverride and diag.testActuation or nil)
+ local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  E.controlObservation=observation
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,actuation=observation})

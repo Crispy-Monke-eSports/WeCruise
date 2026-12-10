@@ -7,7 +7,14 @@ local function write(name,target)
  if yieldNext then yieldNext=false;coroutine.yield('in-flight') end
  actual[name]=target
 end
-peripheral={call=function(name,method,target)assert(method=='setTargetSpeed');write(name,target)end,
+local readErrors,misreported,offline={},{},{}
+peripheral={call=function(name,method,target)
+  assert(not offline[name],'detached')
+  if method=='setTargetSpeed' then write(name,target)
+  elseif method=='getTargetSpeed' then assert(not readErrors[name],'target read failed');return misreported[name] or actual[name]
+  else error('unexpected peripheral method') end
+ end,
+ isPresent=function(name)return not offline[name]end,
  wrap=function(name)return {setTargetAmount=function(target)write(name,target)end}end}
 local G=require('domination_actuators')
 assert(not G.motor('M1',257).ok and not G.motor('M1',0/0).ok and not G.motor('S1',1).ok and not G.motor('bad',0).ok)
@@ -45,7 +52,8 @@ peripheral.wrap=function(name)
  if name==missing and absent then return nil end
  return {getTargetSpeed=function()return actual[name] or 0 end,
   getSpeed=function()return 20 end,isOverstressed=function()return false end,
-  hasSource=function()return true end,getNetworkId=function()return 8 end}
+  hasSource=function()return true end,getNetworkId=function()return 8 end,
+  setTargetSpeed=function(v)write(name,v)end}
 end
 actual[missing]=-10
 local broken=E.pollHealth()
@@ -57,5 +65,58 @@ local recovered=E.pollHealth()
 assert(recovered.availability.S1)
 E.update({time=recovered.time,dt=.05,pressure=1},{},function()return true end)
 assert(actual[missing]==-20,'next valid generation rewrites recovered motor')
+-- A read failure is not disconnection: send zero, but do not claim we
+-- independently verified it. Direct set/get success can verify true zero.
+local m1,m2=C.motorPrefix..C.motors.M1,C.motorPrefix..C.motors.M2
+local liftWrap=peripheral.wrap
+peripheral.wrap=function(name)
+ local dev=liftWrap(name)
+ if not dev or offline[name] then return nil end
+ if readErrors[name] then dev.getTargetSpeed=function()error('readback unavailable')end end
+ return dev
+end
+actual[m1]=100;actual[m2]=80;readErrors[m1]=true;offline[m2]=true
+local bad=E.pollHealth()
+assert(bad.commandable.M1 and not bad.availability.M1 and not bad.verified.M1)
+assert(not bad.commandable.M2 and not bad.availability.M2 and not bad.verified.M2)
+assert(E.stopDrive() and actual[m1]==0 and actual[m2]==80)
+assert(E.driveStop.M1.commanded and not E.driveStop.M1.verified and E.driveStop.M1.verificationUnavailable)
+assert(E.driveStop.M2.disconnected and not E.driveStop.M2.commanded and E.cmd.M2==nil)
+readErrors[m1]=false;offline[m2]=false
+assert(E.stopDrive() and E.driveStop.M1.verified and E.driveStop.M2.verified and actual[m2]==0)
+misreported[m1]=3
+assert(not E.stopDrive() and E.driveStop.M1.commanded and not E.driveStop.M1.verified and E.driveStop.M1.readback==3,'nonzero readback must not claim stop')
+misreported[m1]=nil
+local sample={time=os.clock(),dt=.05,pressure=1};E.gas.time=sample.time
+local function startBatch(initial)
+ E.health=initial;assert(E.stopDrive());yieldNext=true
+ local running=coroutine.create(function()success,_,_,stale=E.update(sample,{},function()return true end)end)
+ local runningOK,point=coroutine.resume(running)
+ assert(runningOK and point=='in-flight',point)
+ return running
+end
+local function checkCorrection(running)
+ local resumed,why=coroutine.resume(running);assert(resumed,why)
+ assert(stale and success,'awaiting old batch must be invalidated without claiming success')
+ assert(actual[m1]==0 and actual[m2]==0 and not E.lastMotorOK,'post-yield zero correction')
+end
+local base={time=sample.time,availability={M1=true,M2=true,T1=true},commandable={M1=true,M2=true,T1=true}}
+local running=startBatch(base)
+E.health={time=sample.time,availability=base.availability,commandable=base.commandable,stressCaps={main=50}}
+checkCorrection(running)
+running=startBatch(base)
+E.health={time=sample.time,availability=base.availability,commandable=base.commandable,
+ kinetic={net={room=40,motors={M1={prior=0,cost=1},M2={prior=0,cost=1}}}}}
+checkCorrection(running)
+running=startBatch(base)
+E.health={time=sample.time,availability={M1=false,M2=true,T1=true},commandable=base.commandable}
+checkCorrection(running)
+running=startBatch(base)
+E.health={time=sample.time,availability=base.availability,commandable=base.commandable,motors={M1={network=23}}}
+checkCorrection(running)
+running=startBatch(base)
+E.health={time=sample.time,availability=base.availability,commandable=base.commandable,stressCaps={main=200}}
+local resumed,why=coroutine.resume(running);assert(resumed,why)
+assert(success and not stale and actual[m1]==100 and actual[m2]==100,'harmless feasible new health sample should not reset propulsion')
 peripheral.wrap=originalWrap
 print('PASS: actuator hard limits, stale leases, yielding-write correction and motor reconnect')
