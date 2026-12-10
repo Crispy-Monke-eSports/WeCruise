@@ -176,8 +176,23 @@ function M.step(m,s,gas,diag,now,searchClock)
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
-  if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
   m.message=m.performance or 'Lift reserve unavailable'
+  if m.phase~='DEPART' then
+   -- Keep horizontal motion inhibited until altitude and reserve are both
+   -- ready. From above cruise height this requires a vertical way back:
+   -- clamping y to the current height would make the release unreachable.
+   local recoveringDown=m.reserveReady and s.speed<=.15 and not s.brakeUnavailable
+    and not (g.avoidance or g.searchMovement or g.arrivalAligned or g.noTranslate or g.radarHold)
+    and finite(g.y) and g.y<s.y and finite(g.descentLimit) and g.descentLimit>0
+   if recoveringDown then
+    -- Stay below the reserve check's 0.25 b/s settling boundary. The normal
+    -- hull, sea-floor and actuator guards still have final say.
+    g.descentLimit=math.min(g.descentLimit,.20)
+    m.message='Lift reserve restored - descending before continuing'
+   else
+    g.y=math.max(s.y,g.y or s.y);g.descentLimit=0
+   end
+  end
  end
  if g and m.siteSearch and m.siteSearch.stage~='COMPLETE' and m.siteSearch.stage~='EXHAUSTED' then
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
