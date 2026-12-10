@@ -101,7 +101,7 @@ function K.protect(s,g)
   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.arrivalPrecisionSpeed)
   safe.precisionDriveLimit=C.arrivalPrecisionRPM
   local correctionDistance=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
-  if correctionDistance>.5 and low>=C.minTravelClearance and speed<C.arrivalPrecisionSpeed
+  if correctionDistance>.5 and low and low>=C.minTravelClearance and speed<C.arrivalPrecisionSpeed
    and not turn and f and p and t and b and math.min(f,p,t,b)>=10+correctionDistance then
    safe.precisionDriveLimit=math.min(C.precisionMax,C.arrivalPrecisionRPM+math.ceil((correctionDistance-.5)*24))
   end
@@ -136,7 +136,9 @@ function K.protect(s,g)
    safe.sideManeuverSpeed=P.stopSpeed(math.min(math.abs(side),sideGap-10),P.brake(s,false,'side'),C.brakeDelay)
    safe.reverseAuthorized=true
    if not turn and forward<=0 then limit=10+brake(math.max(0,along),P.brake(s,true),C.brakeDelay) end
-   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.localManeuverSpeed)
+   -- The signed axis speed caps above replace a forward-only cap.
+   -- Keep the caller's speed ceiling and the local maneuver maximum.
+   safe.speedLimit=math.min(g.speedLimit or math.huge,C.localManeuverSpeed)
    safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.localManeuverRPM,C.localManeuverRPM)
   end
  end

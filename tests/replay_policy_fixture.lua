@@ -50,10 +50,10 @@ for i=2,6 do
  s=sample(i);gas.time=i
  if i==5 then flight:hold(s,'fixture HOLD',true) end
  local before=Context.navigation(flight,s,gas,diag,now,nil);before.ordinal=i-1
- local goal=flight:step(s,gas,diag,now)
- before.goal=State.copy(goal);before.afterGeneration=flight.generation
+ local goal,_,proposal=flight:step(s,gas,diag,now)
+ before.goal=State.copy(goal);before.proposal=State.copy(proposal);before.afterGeneration=flight.generation
  -- Post-state intentionally lives only in the normal mission field.
- assert(flight:publishIntent(goal,flight.generation,now,s.sensorRevision))
+ assert(flight:publishIntent(goal,flight.generation,now,s.sensorRevision,proposal))
  emit('navigation',{replay=before,mission=flight:view(),intent=flight:intent(now),generation=flight.generation})
  local contract=flight:contract()
  local ctx={generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,

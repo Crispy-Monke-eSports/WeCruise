@@ -44,7 +44,7 @@ function M.start(m,d,s)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.arrivalNotSettled=nil;m.departCruising=nil
+ m.arrivalNotSettled=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -62,7 +62,7 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
- m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil
+ m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
@@ -100,7 +100,7 @@ function M.resume(m,s)
   if m.savedArrived then m.arrivedAt=s.time end
   m.savedElapsed=nil
  end
- m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.alignSince=nil;m.aligned=false
+ m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
@@ -179,7 +179,7 @@ function M.step(m,s,gas,diag,now,searchClock)
   local blocked=terrain and gaps.ready and finite(gaps.fore) and gaps.fore<(gaps.radius or 80)+25+P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
   local nextY=blocked and C.cruiseY or raised
   if nextY>P.cruise(m)+2 and gaps.ready and finite(gaps.up) and gaps.up>nextY-s.y+10 then
-   m.dynamicCruise=nextY<C.cruiseY or nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY
+   m.dynamicCruise=nextY<C.cruiseY or nil;m.approachTransitY=nil;m.approachPrebrake=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.max(s.y,nextY)
    m.departSettled=nil;m.departBraking=true;m.phase='DEPART';m.reserveSince=nil;m.reserveReady=nil;D.reset(m)
   end
@@ -213,6 +213,8 @@ function M.step(m,s,gas,diag,now,searchClock)
  if g and m.siteSearch and m.siteSearch.stage~='COMPLETE' and m.siteSearch.stage~='EXHAUSTED' then
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
+ local proposal=g
+ local proposalPhase=m.phase
  g=V.protect(s,g)
  if m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
  -- Only commit completion after the final actuator safety guard has accepted
@@ -265,7 +267,10 @@ function M.step(m,s,gas,diag,now,searchClock)
  m.etaSeconds=P.remaining(m,s,g,m.arrivalY or target);m.etaTime=m.etaSeconds and s.time or nil
  Events.advance(m,s)
  if m.returning and m.phase=='ARRIVED' then m.returning=nil end
- return g
+ local ordinary=proposal and m.phase==proposalPhase and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN')
+  and not m.testFlight and not m.siteSearch and not m.avoid and not m.avoidBlocked and not m.liftHold and not m.arrivalReposition
+  and not proposal.arrivalAligned and not proposal.recovery and not proposal.noTranslate
+ return g,ordinary and proposal or nil
 end
 function M.status(m,s,radar)
  radar=radar or s.radar;local d=m.pending or m.dest;local rem=d and A.norm(d.x-s.x,d.z-s.z) or nil

@@ -143,10 +143,32 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   end
   g.travel=false;g.alignTurn=ground and radar.clearance>=C.takeoffClearance and not g.arrivalPrecision or false
   g.arrivalAligned=false
+  -- Rotation and a transit descent can overlap only above a certified
+  -- buffer. The final landing gate and measured clearance remain separate.
+  local transitY=ground and validTarget and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,
+   floor+C.dynamicCruiseBuffer,target+C.maneuverMinClearance) or nil
+  local turnDescent=not parked and not m.testFlight and not m.avoid and not m.avoidBlocked
+   and not m.arrivalRecoveryY and not m.arrivalReposition and dist<=1
+   and s.speed<=.3 and s.tilt<2 and transitY and s.y>transitY+1
+   and gaps.ready and gaps.radius and finite(gaps.up) and gaps.up>10
+   and finite(gaps.down) and gaps.down>=s.y-transitY+C.maneuverMinClearance
+   and (g.alignTurn or m.turnDescent)
+  if turnDescent then
+   for _,n in ipairs({'fore','aft','port','starboard'}) do
+    if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then turnDescent=false;break end
+   end
+  end
+  if turnDescent then
+   m.turnDescent=true;m.holdY=transitY;g.y=transitY;g.transitDescent=true
+   profile(s,g,false)
+  elseif m.turnDescent then
+   m.turnDescent=nil;m.holdY=math.max(s.y,floor);g.y=m.holdY;g.descentLimit=0
+  end
   m.arrivalBlocker=not validTarget and 'RADAR' or not headingOK and 'HEADING/YAW' or dist>1 and 'POSITION' or s.speed>C.arrivalAlignSpeed and 'HORIZONTAL_SPEED' or s.tilt>2 and 'TILT' or math.abs(s.vyWorld)>C.arrivalAlignVertical and 'VERTICAL_SPEED' or 'ALIGN_DWELL'
   m.message=not validTarget and 'Waiting for valid terrain radar' or not headingOK and 'Aligning final heading - descent inhibited' or 'Holding for stable arrival alignment'
   return g
  end
+ m.turnDescent=nil
  m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
  g.y=target;g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
  profile(s,g,true)

@@ -11,11 +11,7 @@ function G.localAltitude(s,d,heading)
  local dx,dz=d.x-s.x,d.z-s.z;local distance=A.norm(dx,dz)
  if distance<=1 or distance>C.localManeuverDistance then return nil end
  local headingChange=math.abs(A.angle(heading,s.heading))
- if headingChange>C.localManeuverHeading then
-  -- Selecting an unaligned local leg needs a meaningful modeled time
-  -- advantage; no oscillating re-selection inside an already active leg.
-  if not P.physics(s) or s.brakeUnavailable or P.routeSeconds(s,d,heading,'local')+C.alignSettle>=P.routeSeconds(s,d,heading,'forward') then return nil end
- end
+ if headingChange>C.localManeuverHeading and (not P.physics(s) or s.brakeUnavailable) then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.down) or not finite(gaps.up) then return nil end
  for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -23,13 +19,29 @@ function G.localAltitude(s,d,heading)
  end
  local y=math.max(s.y,s.radar.surfaceRefY+C.takeoffClearance+1,V.floorY(s))
  if y>=C.cruiseY or gaps.up<5+y-s.y then return nil end
+ if headingChange>C.localManeuverHeading then
+  -- The local leg includes a final swept turn, so use the full turn
+  -- margin and include climb/descent overhead in the time comparison.
+  if not gaps.radius then return nil end
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if gaps[n]<gaps.radius+10+distance then return nil end
+  end
+  local landing=L.requestedHeight(s,d.clearance,s.time)
+  if not landing then return nil end
+  local normal=math.max(y,C.cruiseY)
+  local function verticalCost(h)
+   return math.max(0,h-s.y)/C.climbSpeed+math.max(0,h-landing)/C.descentMax
+  end
+  if P.routeSeconds(s,d,heading,'local')+verticalCost(y)+C.alignSettle>=
+   P.routeSeconds(s,d,heading,'forward')+verticalCost(normal) then return nil end
+ end
  return y
 end
 -- Select a lower short-route altitude only from a complete, fresh radar
 -- snapshot. Fixed beams are not a terrain map; the live guard remains active.
 function G.dynamicAltitude(s,d)
  local dist=A.norm(d.x-s.x,d.z-s.z)
- if dist<=C.localManeuverDistance or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
+ if dist<=1 or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
  -- Project the destination onto the currently observed body axes; require
@@ -171,7 +183,7 @@ function G.navigate(M,m,s,gas)
     -- Do not turn back toward the old heading on a transient lost corridor.
     m.departTurnHeading=s.heading;g.heading=s.heading;g.rotationBlocked=true
    end
-   if concurrent and s.y<m.departY-P.departTolerance() then
+   if concurrent and (m.departCruising or s.y<m.departY-P.departTolerance()) then
     m.departCruising=true;m.departTurnHeading=course
     g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=false
     g.alignTurn=false;g.brakeOnly=false;g.rotationBlocked=nil;g.departureTurn=nil
@@ -179,7 +191,7 @@ function G.navigate(M,m,s,gas)
     m.message='Climbing and advancing in verified corridor'
    elseif m.departCruising then
     m.departCruising=nil;m.depart.x,m.depart.z=s.x,s.z
-    g.x,g.z,g.heading=s.x,s.z,s.heading;g.brakeOnly=true;g.rotationBlocked=true
+    g.x,g.z,g.heading=s.x,s.z,s.heading;g.brakeOnly=true;g.rotationBlocked=true;g.alignTurn=false;g.departureTurn=nil
    end
    g.departureSettling=radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
    g.preferGas500=false;return profile(s,g,false)
@@ -275,8 +287,10 @@ function G.navigate(M,m,s,gas)
    -- This is never landing authorization: stop above a 30-block buffer.
    local lowY=ground and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer) or nil
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
-     and lowY and dist<=P.approachWindow(s,s.y-lowY) and courseError<=5 and G.turnDuringClimb(s,math.huge)
-    if approachReady and lowY<approachY-1 then g.speedLimit=C.approachDescentSpeed end
+     and lowY and (m.approachPrebrake or m.approachTransitY or dist<=P.approachWindow(s,s.y-lowY)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
+    if approachReady and (lowY<approachY-1 or m.approachTransitY) then
+     m.approachPrebrake=true;g.speedLimit=C.approachDescentSpeed
+    elseif not approachReady then m.approachPrebrake=nil end
     if approachReady and s.speed<=C.approachDescentSpeed+.1 then
     if lowY<approachY-1 or m.approachTransitY then
      m.approachTransitY=math.min(P.cruise(m),math.max(lowY,m.approachTransitY or lowY))
@@ -315,7 +329,7 @@ function G.navigate(M,m,s,gas)
    if m.approachTransitY and not g.transitDescent then profiled.descentLimit=0 end
    return profiled
   end
-  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil
+  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil;m.approachPrebrake=nil
  end
  return Arrival.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,gap,parked,centerOK,centerReason)
 end

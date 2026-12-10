@@ -227,7 +227,8 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  -- must not keep venting once the live clearance demands recovery.
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
  if increasing==true and safe.radarClimbBlocked then return false end
- if increasing==false and (safe.radarDescentBlocked or safe.seaRecovery or safe.recoveryFillOnly) then return false end
+ if increasing==false and (safe.seaRecovery or safe.recoveryFillOnly
+  or safe.radarDescentBlocked and not (safe.radarClimbBlocked and pose.vyWorld>.12)) then return false end
  if now>original.validUntil then
   if not A.finite(g.y) or not A.finite(safe.y) or math.abs(g.y-safe.y)>C.gasGoalMatchTolerance
    or not not g.arrivalAligned~=not not safe.arrivalAligned

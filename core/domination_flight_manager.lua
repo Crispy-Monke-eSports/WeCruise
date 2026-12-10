@@ -37,12 +37,12 @@ function F:clearIntent()
  self.generation=self.generation+1;self.navigationIntent=nil
 end
 function F:dropIntent() self.navigationIntent=nil end
-function F:publishIntent(goal,generation,now,sensorRevision)
+function F:publishIntent(goal,generation,now,sensorRevision,proposal)
  if generation~=self.generation or self.holdPending then return false end
  if not goal then self.navigationIntent=nil;return true end
  self.intentRevision=self.intentRevision+1
  self.navigationIntent={generation=generation,revision=self.intentRevision,sensorRevision=sensorRevision,
-  producedAt=now,validUntil=now+C.goalTimeout,goal=S.copy(goal)}
+  producedAt=now,validUntil=now+C.goalTimeout,goal=S.copy(proposal or goal)}
  return true
 end
 function F:intentView(now)
@@ -161,7 +161,7 @@ function F:checkpointFailed(reason)
 end
 local function resetDwell(m)
  m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
- m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.departCruising=nil;m.avoid=nil
+ m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.avoid=nil
  m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil end
 end
@@ -208,7 +208,7 @@ local function watchProgress(self,m,s,g)
  local arrival=phase=='ALIGN' or phase=='DESCEND' or m.arrivalReposition or m.arrivalRecoveryY
  local active=phase=='DEPART' or phase=='REALIGN' or phase=='CRUISE' or phase=='ALT_HOLD' or phase=='ALIGN' or phase=='DESCEND'
  local test=m.testFlight
- if not m.dest or phase=='ARRIVED' then self.progressWatch=nil;return end
+ if not m.dest or phase=='ARRIVED' then m.arrivalNotSettled=nil;self.progressWatch=nil;return end
  local watch=self.progressWatch
  if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
   watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
@@ -260,7 +260,7 @@ function F:step(pose,gas,diag,now,searchClock)
  if self.bootResume or self.holdPending then pauseProgress(self);return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
- local goal=M.step(m,pose,gas,diag,now,searchClock)
+ local goal,proposal=M.step(m,pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
  local stalled=watchProgress(self,m,pose,goal)
  if stalled then
@@ -271,6 +271,6 @@ function F:step(pose,gas,diag,now,searchClock)
  end
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()
  elseif priorTest and m.testFlight and (priorTest.stage~=m.testFlight.stage or priorTest.yawTrial~=m.testFlight.yawTrial) then self:clearIntent() end
- self.store:publish(m);return goal
+ self.store:publish(m);return goal,nil,proposal
 end
 return F

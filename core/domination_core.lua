@@ -340,7 +340,7 @@ local function navigate()
        if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;resumeAltitude=nil;persist() end
       end
      end
-     local passed,g=true,nil;local navigationInput,stalled
+     local passed,g=true,nil;local navigationInput,stalled,proposal
      if not flight.bootResume then
       local now=os.clock();local searchUtc
       local tm=flight:view();local rs=Rec.status()
@@ -351,15 +351,15 @@ local function navigate()
       if E.health.transientOverstress then navDiag=State.copy(navDiag or {});navDiag.transientOverstress=true end
       navigationInput=Replay.navigation(flight,current,E.gas,navDiag,now,searchUtc)
       navigationOrdinal=navigationOrdinal+1;navigationInput.ordinal=navigationOrdinal
-      passed,g,stalled=pcall(flight.step,flight,current,E.gas,navDiag,now,function()return searchUtc end);gen=flight.generation
-      navigationInput.goal=State.copy(g);navigationInput.afterGeneration=gen
+      passed,g,stalled,proposal=pcall(flight.step,flight,current,E.gas,navDiag,now,function()return searchUtc end);gen=flight.generation
+      navigationInput.goal=State.copy(g);navigationInput.proposal=State.copy(proposal);navigationInput.afterGeneration=gen
       navigationInput.after=flight:view()
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
       journalTest(current)
-      if flight.faultLatched and g then g.noTranslate=true end
-      if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
+      if flight.faultLatched and g then g.noTranslate=true;proposal=nil end
+      if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision,proposal) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       -- The normal row already contains the post-step draft. Retain a
       -- separate copy only if persistence/fault handling replaced it.
