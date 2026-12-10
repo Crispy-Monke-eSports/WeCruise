@@ -26,7 +26,7 @@ local function snapshot(s)
 end
 local function warning(s,r)
  local v=s.speed
- return r.terrain and r.fore<=r.radius+25+v*C.brakeDelay+v*v/(2*P.brake(s))
+ return r.terrain and r.fore<=r.radius+25+P.stopDistance(v,P.brake(s),C.brakeDelay)
 end
 local function state(a,name,s)
  a.stage=name;a.since=s.time;a.stable=nil

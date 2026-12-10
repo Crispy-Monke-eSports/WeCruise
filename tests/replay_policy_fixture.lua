@@ -25,7 +25,8 @@ local function emit(stream,data)
  sequence=sequence+1
  print(json({flightId='fixture',sessionId=session,sequence=sequence,time=now,stream=stream,data=data}))
 end
-local est=Est.new();local flight=Flight.new();local sv=Safety.new()
+local braking={version=1,main=.6,side=.4,coefficient=.2}
+local est=Est.new(function() return braking end);local flight=Flight.new();local sv=Safety.new()
 local pose={time=1,x=0,y=185,z=0,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,speed=0,rate=0,
  vxWorld=0,vyWorld=0,vzWorld=0,dt=.1,pressure=1,q={w=1,x=0,y=0,z=0},pivot={20481039.5,118.854527,20485128.5},unitScale=true,poseValid=true}
 local gas={ready=true,full=false,time=1};local diag={collective=48,saturated=false}
@@ -36,10 +37,10 @@ local function sample(i)
  local s=est:publishPose(pose,i,i)
  local raw={};for k,p in pairs(R.layout)do local down=k:match('^down');raw[k]={raw=down and 100+p[2]-.01 or 256,range=256,kind=down and 'terrain' or 'NO RETURN'}end
  local scan=E.project(s,raw);assert(est:publishRadar(scan,s,flight.generation,flight.generation,i,i))
- est:publishPerformance(1,false,i);s=est:view()
+ s=est:view()
  local plain=State.copy(s);plain.radar=nil;plain.physics=nil;emit('pose',plain)
  emit('radar',{snapshot=est:radarView(),poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=i,measurementFinished=i,generation=flight.generation,discarded=false})
- emit('physics',{physics=s.physics,brake={brakeFactor=1,brakeUnavailable=false}})
+ emit('physics',{physics=s.physics,braking=s.braking})
  return s
 end
 local s=sample(1)

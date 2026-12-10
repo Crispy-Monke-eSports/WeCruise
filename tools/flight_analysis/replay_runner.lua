@@ -81,7 +81,7 @@ local function replayPose(ref)
  local p=poses[ref.poseRevision]
  if not p or p.time~=ref.poseTime then return nil,'source pose missing' end
  local s=copy(p)
- for _,k in ipairs({'poseValid','sensorRevision','performanceRevision','physics','brakeFactor','brakeUnavailable','liftReserve'}) do s[k]=ref[k] end
+ for _,k in ipairs({'poseValid','sensorRevision','performanceRevision','physics','brakeFactor','brakeUnavailable','braking','liftReserve'}) do s[k]=ref[k] end
  s.radarRevision=ref.radarRevision;s.radar=nil
  if ref.radarRevision~=nil then
   local r=radars[ref.radarRevision]
@@ -227,6 +227,17 @@ local function process(row)
   if lastControl and (latest.time<=lastControl or latest.time-lastControl>1) then controller=F.new();inc(counts,'controllerResetGap') end
   lastControl=latest.time
   local s=current(latest);local goal=d.goal
+  if d.braking then s.braking=d.braking
+  elseif not s.braking then
+   -- For older rows use only health/headroom/learning recorded with this
+   -- command. Never assign a later model to an earlier navigation decision.
+   local old=d.health.flightModel and d.health.flightModel.brake
+   if A.finite(old) or d.health.stressCaps or d.health.kinetic or d.health.availability or d.health.degraded
+    or d.health.blockDrive or d.health.gyroFault then
+    s.braking=P.brakingEnvelope(d.health,old,false,d.health.degraded)
+    s.braking.legacy=true
+   end
+  end
   local out,diag=F.step(controller,s,goal,d.health)
   inc(counts,'controlReplayed');inc(b.counts,'controlReplayed')
   for _,motor in ipairs({'M1','M2','T1','S1','S2','S3','S4'}) do

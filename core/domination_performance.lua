@@ -1,5 +1,5 @@
 -- Conservative load-dependent envelope; no changes to the calibrated attitude PID.
-local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local P={}
+local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local Kinetic=require('domination_kinetic');local P={}
 function P.physics(s,now)
  local p=s.physics;local observed=now or s.observedAt or s.time
  if p and A.finite(p.time) and observed>=p.time and observed-p.time<=C.physicsMaxAge and A.finite(p.mass) and p.mass>0 then return p end
@@ -59,40 +59,62 @@ function P.factor(s)
  local p=P.physics(s);local pressure=A.finite(s.pressure) and A.clamp(s.pressure/C.pressureReference,.1,1) or .5
  return math.min(1,p and C.referenceMass/p.mass or .5)*pressure
 end
-function P.brake(s,emergency,flightModel)
- local baseline=(emergency and C.emergencyBrakeAccel or C.brakeAccel)*P.factor(s)*(s.brakeFactor or 1)
- local learned=flightModel and flightModel.brake
- if A.finite(learned) and learned>0 then return math.max(.01,math.min(baseline,learned*P.factor(s))) end
- return baseline
+-- Project existing reactive/predictive actuator limits, with no new
+-- hardware reads. Account for the opposite axis/lift RPM already commanded:
+-- a proposed decrease provides no credit while hardware writes can yield.
+function P.brakingEnvelope(h,coefficient,stale,degraded)
+ local env={version=1,coefficient=coefficient,main=0,side=0}
+ if stale or h.blockDrive or h.gyroFault then
+  env.reason=stale and 'HEALTH_STALE' or 'DRIVE_BLOCKED';return env
+ end
+ local cap=h.stressCaps or {};local available=h.availability or {}
+ local mainLimit=math.min(C.mainMax,cap.main or C.mainMax,degraded and C.degradedMax or C.mainMax)
+ local sideLimit=math.min(C.sideMax,cap.side or C.sideMax,degraded and C.degradedMax or C.sideMax)
+ local function wrench(axis,sign)
+  local out={}
+  for n,m in pairs(h.motors or {}) do
+   if A.finite(m.target) then out[n]=m.target end
+  end
+  if axis=='main' then out.M1,out.M2=sign*mainLimit,sign*mainLimit
+  else out.T1=sign*sideLimit end
+  Kinetic.limit(out,h.kinetic,nil,false)
+  out.M1,out.M2,out.T1=out.M1 or 0,out.M2 or 0,out.T1 or 0
+  local w=Mix.wrench(out)
+  return math.abs(axis=='main' and w.forward or w.side)
+ end
+ if available.M1~=false and available.M2~=false then env.main=math.min(1,wrench('main',1),wrench('main',-1)) end
+ if available.T1~=false then env.side=math.min(1,wrench('side',1),wrench('side',-1)) end
+ return env
+end
+function P.brakeUnavailable(env)
+ return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
+end
+-- One horizontal braking envelope. The physical coefficient is an
+-- upper bound; live authority and observed low response only reduce it.
+-- Legacy recordings have no kinetic snapshot: retain their recorded
+-- degradation and, when available, recorded control-model coefficient.
+function P.brake(s,emergency,axis)
+ local calibration=emergency and C.emergencyBrakeAccel or C.brakeAccel
+ local env=type(s.braking)=='table' and s.braking or nil
+ local learned=env and env.coefficient
+ if (not env or env.legacy) and A.finite(s.brakeFactor) then calibration=calibration*A.clamp(s.brakeFactor,0,1) end
+ if A.finite(learned) then calibration=math.min(calibration,math.max(0,learned)) end
+ local power=env and (axis=='side' and env.side or env.main)
+ local fraction=A.finite(power) and A.clamp(power,0,1) or (env and 0 or 1)
+ local nominal=calibration*P.factor(s)*fraction*(axis=='side' and .2 or 1)
+ return nominal>0 and nominal or 1e-9 -- positive sentinel for stopping equations
+end
+function P.brakeWeaker(previous,next)
+ if not next then return false end
+ if not previous then return true end
+ local before=previous.coefficient or math.huge
+ local after=next.coefficient or math.huge
+ return next.main<previous.main or next.side<previous.side or after<before
 end
 function P.turn(s)
  local p=P.physics(s);local row=p and p.inertia and p.inertia[2];local inertia=type(row)=='table' and row[2]
  local ratio=A.finite(inertia) and inertia>0 and C.referenceYawInertia/inertia or .5
  return math.sqrt(math.min(P.factor(s),ratio,1))
-end
--- Never increase the braking model on the basis of a short favorable observation.
-function P.observeBrake(state,s,diag)
- local prev=state.previous;state.previous=s
- local forward=diag and diag.appliedMain and diag.appliedMain*C.forwardSign
- local aligned=math.abs(s.yawRate or 0)<.5 and s.tilt<2
- -- Reverse propulsion is not a forward braking experiment.
- local function forwardMoving(p)
-  if not p or not A.finite(p.heading) or not A.finite(p.vxWorld) or not A.finite(p.vzWorld) then return true end
-  local longitudinal=P.body(p,p.vxWorld,p.vzWorld);return longitudinal>0
- end
- aligned=aligned and not (diag and diag.reverseActive) and forwardMoving(s) and forwardMoving(prev)
- if prev and s.time>prev.time and s.time-prev.time<=1 and forward and forward<=-32 and aligned and s.speed>1 and prev.speed>1 then
-  local dt=s.time-prev.time
-  state.brakeTime=(state.brakeTime or 0)+dt
-  state.brakeChange=(state.brakeChange or 0)+prev.speed-s.speed
-  if state.brakeTime>=3 then
-   local actual=state.brakeChange/state.brakeTime
-   if actual<=.01 then state.brakeUnavailable=true end
-   state.brakeFactor=math.min(state.brakeFactor or 1,A.clamp(.75*actual/(C.brakeAccel*P.factor(s)),.1,1))
-   state.brakeTime,state.brakeChange=0,0
-  end
- else state.brakeTime,state.brakeChange=0,0 end
- return state.brakeFactor
 end
 -- Shared route accounting. Estimates rank local choices, not permissions.
 -- Use calibrated upper bounds conservatively; no altitude speed bonus until
@@ -127,7 +149,7 @@ local function turnSeconds(s,from,to)
  local rate=math.max(.25,C.alignRate*P.turn(s))
  return legSeconds(angle,0,rate,C.alignAccel*P.factor(s),C.alignAccel*P.factor(s))+C.alignSettle
 end
-function P.routeSeconds(s,d,arrivalHeading,mode)
+function P.routeSeconds(s,d,arrivalHeading,mode,forwardCap)
  local dx,dz=d.x-s.x,d.z-s.z
  local dist=A.norm(dx,dz);local forward,side=P.body(s,dx,dz)
  local vh,vs=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
@@ -139,14 +161,14 @@ function P.routeSeconds(s,d,arrivalHeading,mode)
   finalHeading=s.heading
  elseif mode=='local' then
   local sideRate=C.localManeuverSpeed*.6 -- not an isolated T1 peak
-  local sideAccel=a*.2
+  local sideAccel=P.brake(s,false,'side')
   transit=math.max(
    legSeconds(math.abs(forward),forward<0 and -vh or vh,C.localManeuverSpeed,a,a),
    legSeconds(math.abs(side),side<0 and -vs or vs,sideRate,sideAccel,sideAccel))+C.brakeDelay
   finalHeading=s.heading
  else
   local along=dist>.1 and (dx*(s.vxWorld or 0)+dz*(s.vzWorld or 0))/dist or 0
-  local cap=C.referenceSpeed*math.sqrt(P.factor(s))
+  local cap=forwardCap or C.referenceSpeed*math.sqrt(P.factor(s))
   departTurn=turnSeconds(s,s.heading,course)
   transit=legSeconds(dist,departTurn>0 and 0 or along,cap,a,a)+C.brakeDelay
   finalHeading=course
@@ -154,18 +176,70 @@ function P.routeSeconds(s,d,arrivalHeading,mode)
  local arrivalTurn=turnSeconds(s,finalHeading,arrivalHeading or finalHeading)
  return (departTurn or 0)+transit+arrivalTurn
 end
-function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
- -- Evaluating the normal altitude and a safe lower one is sufficient:
- -- without a measured speed-vs-height slope, intermediates cannot beat
- -- the lower safe candidate on climb/descent plus identical transit.
- if maximum<=minimum then return maximum end
- local function cost(y)
-  local factor=math.sqrt(P.factor(s))
-  local rise=math.max(0,y-s.y)/math.max(.05,C.climbSpeed*factor)
-  local fall=math.max(0,y-landingY)/math.max(.05,C.descentNear*factor)
-  return rise+P.routeSeconds(s,d,arrivalHeading,'forward')+fall
+-- Accept only paired, reviewed altitude bands for this installation. A single
+-- quick pass (or a confounded low-altitude run) cannot change flight planning.
+-- Speeds are held-out conservative values, not peaks. No extrapolation or
+-- interpolation through an unobserved altitude/condition, and no new authority.
+local function cruiseEvidence(s)
+ local evidence=C.cruiseAltitudeEvidence
+ if type(evidence)~='table' or type(evidence.commit)~='string' or #evidence.commit~=40 or not evidence.commit:match('^%x+$')
+  or type(evidence.rows)~='table' or #evidence.rows<2 or #evidence.rows>12 then return nil end
+ local p=P.physics(s);local lo,hi=evidence.massMin,evidence.massMax
+ if not p or not A.finite(lo) or not A.finite(hi) or lo<=0 or p.mass<lo or p.mass>hi or not A.finite(s.pressure) then return nil end
+ local anchor=false
+ local previous=-math.huge
+ for i=1,#evidence.rows do
+  local row=evidence.rows[i]
+  if type(row)~='table' or not A.finite(row.yMin) or not A.finite(row.yMax) or not A.finite(row.y)
+   or row.yMin<=previous or row.yMin>row.y or row.y>row.yMax or row.yMax-row.yMin>4
+   or not A.finite(row.pressureMin) or not A.finite(row.pressureMax) or row.pressureMin<=0 or row.pressureMin>row.pressureMax
+   or not A.finite(row.forwardRuns) or row.forwardRuns<2 or row.forwardRuns%1~=0
+   or not A.finite(row.returnRuns) or row.returnRuns<2 or row.returnRuns%1~=0
+   or not A.finite(row.speed) or row.speed<=0 or row.speed>C.referenceSpeed then return nil end
+  previous=row.yMax
+  if row.yMin<=s.y and s.y<=row.yMax and row.pressureMin<=s.pressure and s.pressure<=row.pressureMax then anchor=true end
  end
- return cost(minimum)<cost(maximum) and minimum or maximum
+ return anchor and evidence.rows or nil
+end
+local function bandSpeed(rows,y,fallback)
+ for _,row in ipairs(rows or {}) do
+  if row.yMin<=y and y<=row.yMax then return math.min(fallback,row.speed) end
+ end
+end
+local function descentSeconds(fall,factor)
+ local slow=math.min(fall,2)
+ local near=math.min(math.max(0,fall-slow),C.descentCushion-slow)
+ local open=math.max(0,fall-slow-near)
+ return open/(C.descentMax*factor)+near/C.descentNear+slow/C.descentFinal
+end
+function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
+ if maximum<=minimum then return maximum end
+ local factor=math.sqrt(P.factor(s))
+ local rows=cruiseEvidence(s)
+ local baseSpeed=bandSpeed(rows,minimum,C.referenceSpeed*factor)
+ -- Preserve the existing conservative choice for unpaired conditions.
+ if not baseSpeed then
+  local transit=P.routeSeconds(s,d,arrivalHeading,'forward')
+  local function fallback(y)
+   local rise=math.max(0,y-s.y)/math.max(.05,C.climbSpeed*factor)
+   local fall=math.max(0,y-landingY)/math.max(.05,C.descentNear*factor)
+   return rise+transit+fall
+  end
+  return fallback(minimum)<fallback(maximum) and minimum or maximum
+ end
+ local function cost(y,speed)
+  local rise=math.max(0,y-s.y)/math.max(.05,C.climbSpeed*factor)
+  return rise+P.routeSeconds(s,d,arrivalHeading,'forward',speed)+descentSeconds(math.max(0,y-landingY),factor)
+ end
+ local best,bestTime=minimum,cost(minimum,baseSpeed)
+ for _,row in ipairs(rows) do
+  if row.y>minimum and row.y<=maximum then
+   local candidate=cost(row.y,bandSpeed(rows,row.y,C.referenceSpeed*factor))
+   -- Ignore tiny predicted wins within the existing settle tolerance.
+   if candidate+C.alignSettle<bestTime then best,bestTime=row.y,candidate end
+  end
+ end
+ return best
 end
 function P.remaining(m,s,g,target)
  if not m.dest or not g or g.radarHold or g.radarClimbBlocked or g.radarDescentBlocked or m.testFlight or m.avoid or m.avoidBlocked
@@ -182,14 +256,13 @@ function P.remaining(m,s,g,target)
  if phase=='ALIGN' or phase=='DESCEND' then
   route=(m.arrivalAligned and 0 or turnSeconds(s,s.heading,m.arrivalHeading or s.heading))
  else
-  route=P.routeSeconds(s,d,m.arrivalHeading,g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward')
+  local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
+  local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
+  route=P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
  end
  local fall=math.max(0,travelY-target)
- local slow=math.min(fall,2)
- local near=math.min(math.max(0,fall-slow),C.descentCushion-slow)
- local open=math.max(0,fall-slow-near)
  local factor=math.sqrt(P.factor(s))
- return climb/math.max(.05,g.climbLimit or C.climbSpeed)+route+open/(C.descentMax*factor)+near/C.descentNear+slow/C.descentFinal+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
+ return climb/math.max(.05,g.climbLimit or C.climbSpeed)+route+descentSeconds(fall,factor)+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end
@@ -275,11 +348,12 @@ local function modelRow(s,g,d,h,gas,cmd,now,generation)
   differential=(rows.M1.target-rows.M2.target)/2,sideRPM=rows.T1.target*C.sideSign,
   collective=d.collective,cruise=d.cruise and g.travel and not g.brakeOnly and not g.arrivalBraking,
   sideTravel=g.localTranslation and not g.travel and not g.brakeOnly and not g.arrivalAligned,
-  verticalTarget=d.desiredV,braking=d.emergencyBrake or g.brakeOnly or g.arrivalBraking,
+  verticalTarget=d.desiredV,braking=d.emergencyBrake or g.brakeOnly or g.arrivalBraking
+   or (not g.reverseAuthorized and (rows.M1.target+rows.M2.target)*C.forwardSign<0),
   noTranslate=g.noTranslate,generation=generation}
 end
 local function measure(state,key,value,now)
- if not A.finite(value) or value<=0 or value>coefficients[key] then return end
+ if not A.finite(value) or value<0 or (key~='brake' and value==0) or value>coefficients[key] then return end
  local entry=state[key]
  if not entry or now-entry.at>45 then
   entry={n=1,mean=value,error=0,at=now};state[key]=entry
@@ -290,8 +364,10 @@ local function measure(state,key,value,now)
   entry.error=entry.error+(math.abs(delta)-entry.error)/math.min(8,entry.n)
   entry.at=now
  end
- if key=='brake' and entry.n>=6 and entry.error<.35*entry.mean then
-  entry.safe=math.min(entry.safe or math.huge,math.max(.02,.75*(entry.mean-entry.error)))
+ if key=='brake' and entry.n>=6 and entry.error<math.max(.02,.35*entry.mean) then
+  -- Poor or absent response stays relevant until explicit service/reboot.
+  -- Expiring the descriptive fit never makes the envelope optimistic again.
+  state.brakeCeiling=math.min(state.brakeCeiling or math.huge,math.max(0,.75*(entry.mean-entry.error)))
  end
  state.dirty=true
 end
@@ -319,8 +395,8 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
    if straight and math.abs(q.sideRPM)<=16 and math.abs(q.side)<.25 then
     if q.main>=48 and q.cruise and q.forward>.5 and df>.02 and q.main<C.mainMax-8 then
      measure(state,'accel',df/(factor*q.main/C.mainMax),now)
-    elseif q.braking and q.main<=-48 and q.forward>1 and prev.forward>1 and df<-.02 then
-     measure(state,'brake',-df/factor,now)
+    elseif q.braking and q.main<=-32 and q.forward>1 and prev.forward>1 and math.abs(df)<=4 then
+     measure(state,'brake',math.max(0,-df/factor),now)
     elseif q.cruise and q.main*q.forward>0 and math.abs(q.forward)>=1 and math.abs(df)<.10
       and math.abs(q.main)>=24 and math.abs(q.main)<C.mainMax-8 then
      measure(state,q.forward>0 and 'mainForward' or 'mainReverse',
@@ -346,21 +422,21 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
  for _,k in ipairs(adaptable) do
   local t=state[k]
   if t and now-t.at>45 then state[k]=nil;expired=true end
-  if state[k] and state[k].n>=6 and state[k].error<.35*state[k].mean then qualified=true end
+  if state[k] and state[k].n>=6 and state[k].error<(k=='brake' and math.max(.02,.35*state[k].mean) or .35*state[k].mean) then qualified=true end
  end
  if not qualified then state.output=nil;state.control=nil;return end
  if not state.output or state.dirty or expired then
   local output={version=1,quality={}}
   for _,k in ipairs(adaptable) do
    local t=state[k]
-   if t and t.n>=6 and t.error<.35*t.mean then
-    output[k]=k=='brake' and t.safe or t.mean
+   if t and t.n>=6 and t.error<(k=='brake' and math.max(.02,.35*t.mean) or .35*t.mean) then
+    output[k]=k=='brake' and state.brakeCeiling or t.mean
     output.quality[k]={count=t.n,residual=t.error,lastObservation=t.at}
    end
   end
   state.output=output;state.dirty=nil
-  if output.brake or output.mainForward or output.sidePositive or output.sideNegative then
-   state.control={version=1,brake=output.brake,mainForward=output.mainForward,
+  if output.mainForward or output.sidePositive or output.sideNegative then
+   state.control={version=1,mainForward=output.mainForward,
     sidePositive=output.sidePositive,sideNegative=output.sideNegative}
   else state.control=nil end
  end

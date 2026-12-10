@@ -3,11 +3,12 @@
 local C=require('domination_config')
 local A=require('domination_math')
 local R=require('domination_radar')
+local P=require('domination_performance')
 local State=require('domination_state')
 local E={};E.__index=E
 local function shallow(t) local o={};for k,v in pairs(t or {})do o[k]=v end;return o end
-function E.new()
- return setmetatable({revision=0,poseRevision=0,radarRevision=0,performanceRevision=0},E)
+function E.new(braking)
+ return setmetatable({revision=0,poseRevision=0,radarRevision=0,performanceRevision=0,braking=braking},E)
 end
 function E:publishPose(raw,started,finished)
  assert(type(raw)=='table' and A.finite(raw.time) and A.finite(started) and A.finite(finished)
@@ -61,17 +62,18 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  r.generation=generation;self.radar=r
  return true
 end
-function E:publishPerformance(brakeFactor,brakeUnavailable,now)
- self.performanceRevision=self.performanceRevision+1;self.revision=self.revision+1
- self.performance={brakeFactor=brakeFactor,brakeUnavailable=brakeUnavailable,time=now}
-end
 -- Current pose projection of retained observations, not a new scan.
 -- Nested tables in published views are read-only by contract.
 function E:view()
  if not self.pose then return nil end
  local s=shallow(self.pose);s.sensorRevision=self.revision
- s.performanceRevision=self.performanceRevision
- local p=self.performance or {};s.brakeFactor=p.brakeFactor;s.brakeUnavailable=p.brakeUnavailable
+ local braking=self.braking and self.braking()
+ if braking~=self.lastBrake then
+  self.performanceRevision=self.performanceRevision+1
+  self.lastBrake=braking
+ end
+ s.performanceRevision=self.performanceRevision;s.braking=braking
+ s.brakeUnavailable=braking and P.brakeUnavailable(braking) or nil
  if self.radar then
   local r=shallow(self.radar)
   if r.kind=='terrain' then

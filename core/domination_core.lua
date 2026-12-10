@@ -2,7 +2,7 @@
 local B=require('domination_bus')
 local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
-local Estimator=require('domination_estimator');local estimator=Estimator.new()
+local Estimator=require('domination_estimator');local estimator=Estimator.new(function() return E.brakingEnvelope(os.clock()) end)
 local Safety=require('domination_safety');local safety=Safety.new()
 local Runtime=require('domination_runtime');local runtime=Runtime.new(os.clock,sleep)
 local R=require('domination_radar')
@@ -18,7 +18,6 @@ local function startRecording(m,resume,parked,allowReplace)
  local plan=State.copy(m.dest);plan.departureMode=m.departureMode or 'wait';if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
  Rec.begin(m.flightId,plan,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},resume,parked,allowReplace)
 end
-local brakeState={}
 local bootReady=false
 runtime:setMode('SELF_TEST')
 for _,w in ipairs({{'Health',true,C.healthInterval},{'Level',true,.05},{'Navigation',true,.1},{'Gas',true,C.gasInterval},{'Receiver',false},{'Command',true,.05},{'Reply',false,.05},{'Display',false,.5},{'Bearings',false,1},{'Pressure',false,C.pressureInterval},{'Recorder',false,C.recorderFlushInterval}})do runtime:register(w[1],w[2],w[3])end
@@ -219,6 +218,14 @@ local function safetyContext(s,g)
   faultHoldY=m.hold and m.hold.y,liftRecovery=liftRecovery and liftRecovery.generation==contract.generation and liftRecovery or nil,
   bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,resumeAltitude=resumeAltitude,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
+local function freshBrakePose(s)
+ if not s then return nil end
+ local braking=E.brakingEnvelope(os.clock())
+ if braking==s.braking then return s end
+ local view={};for k,v in pairs(s) do view[k]=v end
+ view.braking=braking;view.brakeUnavailable=P.brakeUnavailable(braking)
+ return view
+end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
  liftRecovery=V.liftRecovery(liftRecovery,s,intent,ctx,now);ctx.liftRecovery=liftRecovery
@@ -256,6 +263,7 @@ local function stabilize()
     Rec.event('test.kinetic_overstress',{issues=E.health.issues,caps=E.health.stressCaps,time=s.time});persist()
    end
    local intent=flight:intentView(os.clock())
+   s=freshBrakePose(s)
    local g,decision,safetyInput=evaluateRecorded(s,intent)
    if decision.arrivalLost then
     Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
@@ -281,7 +289,7 @@ local function stabilize()
     end
    end
    local motorStart=os.clock();local motorGen=flight.generation
-   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end,decision,motorGen)
+   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,freshBrakePose(sample),flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end,decision,motorGen)
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
@@ -334,12 +342,6 @@ local function navigate()
      end
      local passed,g=true,nil;local navigationInput
      if not flight.bootResume then
-      -- Deliberate test comparisons do not train the normal brake model.
-      local factor;local experiment=flight:view().testFlight
-      if experiment and experiment.stage~='TRANSIT' and experiment.stage~='RETURN' or E.diag and E.diag.testActuation then
-       brakeState.previous=nil;brakeState.brakeTime=0;brakeState.brakeChange=0;factor=brakeState.brakeFactor
-      else factor=P.observeBrake(brakeState,current,E.diag) end
-      estimator:publishPerformance(factor,brakeState.brakeUnavailable,os.clock());sample=estimator:view();current=sample;radar=current.radar
       local now=os.clock();local searchUtc
       local tm=flight:view();local rs=Rec.status()
       if tm.testFlight and tm.recordingStarted and (rs.status=='FAILED' or rs.storagePaused or (rs.freeSpace and rs.freeSpace<128*1024*1024)) then flight:abortTest(current,'RECORDER_CAPACITY') end
@@ -576,7 +578,7 @@ local function replyLoop()
 end
 
 local function status()
- local s=sample
+ local s=freshBrakePose(sample)
  if not s then
   if not recovery and not flight.faultLatched then return end
   return audioStatus({version='1.6.1',phase=flight.faultLatched and 'FAULT' or 'SENSOR_RECOVERY',message=flight.faultReason or (recovery and recovery.reason),faultReason=flight.faultReason,faultLatched=flight.faultLatched,faultAckReady=false,
@@ -706,7 +708,7 @@ local function pressure()
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
   local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil)
-  Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState,flightModel=E.flightModel})
+  Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,braking=E.brakingEnvelope(os.clock()),flightModel=E.flightModel})
   runtime:heartbeat('Pressure',cycleStarted);sleep(C.pressureInterval)
  end
 end

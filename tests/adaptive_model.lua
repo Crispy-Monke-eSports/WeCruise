@@ -44,8 +44,16 @@ for i=0,7 do
 end
 assert(out and out.brake and out.brake>0)
 local s=fixture(4)
-assert(P.brake(s,false,out)<P.brake(s),'adaption must only reduce braking credit')
-assert(P.brake(s,false,{brake=100})==P.brake(s))
+local baseline=P.brake(s)
+s.braking={version=1,main=1,side=1,coefficient=brake.brakeCeiling}
+assert(P.brake(s)<baseline,'adaptation must only reduce braking credit')
+assert(not observation(brake,60,{}))
+assert(brake.brakeCeiling==s.braking.coefficient,'expiring estimates must not erase a learned safety limit')
+s.braking={version=1,main=1,side=1,coefficient=100};assert(P.brake(s)==baseline)
+local stopped={}
+for i=0,7 do observation(stopped,i*.5,{forward=3,main=-150,brake=true}) end
+assert(stopped.brakeCeiling==0,'no measured braking inhibits further propulsion')
+assert(P.brakeUnavailable({main=1,coefficient=stopped.brakeCeiling}))
 local accel={}
 for i=0,7 do out=observation(accel,i*.5,{forward=3+i*.06,main=128}) end
 assert(out and math.abs(out.accel-.24)<.001)

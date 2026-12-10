@@ -275,7 +275,15 @@ for i=1,30 do attitude('y',((i%5)-2)*0.4);run(0.2) end
 attitude('y',0);run(4);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'changing commands with delayed readback tolerated');delayedRead=false
 -- A genuine stopped propeller is different from minor controller readback drift.
 stallBearing='ship_propeller_bearing_aft_port_1';run(12);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and math.abs(targets.M1)<=C.degradedMax,'sustained actual bearing stop caps cruise without false latching')
-stallBearing=nil;run(30);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'rotation recovery restores envelope')
+stallBearing=nil;run(30)
+-- Healthy bearing readback, publication and the last few RPM of the
+-- gradual re-acceleration may cross a yielding scheduler boundary.
+for _=1,10 do
+ if targets.M1==-256 and targets.M2==-256 then break end
+ run(1)
+end
+check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256 and targets.M2==-256,
+ 'rotation recovery restores the complete cruise envelope')
 -- Hardware fault: propulsion stopped, gyro remains best effort, no automatic route resume.
 local stressFlight=status.flightId
 stress=true;run(1.5);check(status.phase~='FAULT' and noDrive(),'temporary overload stops drive without losing route')

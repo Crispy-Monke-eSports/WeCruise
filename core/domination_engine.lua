@@ -255,18 +255,26 @@ local function allocationLease(initial,out,original)
    end
    for n in pairs(current.motors) do if not prior.motors[n] then return false end end
   end
-  for _,group in pairs(h.kinetic or {}) do
-   local extra=0
-   for n,m in pairs(group.motors) do
-    if out[n]~=nil then extra=extra+math.max(0,math.abs(out[n])-m.prior)*m.cost end
-   end
-   if extra>group.room+1e-8 then return false end
-  end
+  if not K.feasible(out,h.kinetic) then return false end
   observed=h
   return true
  end
 end
 local flightModel={}
+local publishedBrake
+function E.brakingEnvelope(now)
+ local h=E.health
+ local stale=not A.finite(h.time) or now<h.time or now-h.time>C.healthTimeout
+ local bearing=E.bearingState
+ local degraded=not not (h.degraded or (bearing and now-bearing.time<C.bearingMaxAge and bearing.limited))
+ local coefficient=flightModel.brakeCeiling
+ local p=publishedBrake
+ if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient then
+  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,env=P.brakingEnvelope(h,coefficient,stale,degraded)}
+  publishedBrake=p
+ end
+ return p.env
+end
 function E.update(s,g,lease,decision,generation)
  local healthSnapshot=E.health
  local healthTime=healthSnapshot.time
@@ -285,7 +293,7 @@ function E.update(s,g,lease,decision,generation)
  local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  E.controlObservation=observation
- Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,actuation=observation})
+ Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation})
  Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale,
   poseRevision=observation.poseRevision,decisionRevision=observation.decisionRevision,generation=observation.generation})
  if stale then

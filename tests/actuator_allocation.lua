@@ -10,28 +10,39 @@ local s={x=0,z=0,y=185,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRa
  speed=0,vyWorld=0,vxWorld=0,vzWorld=0,pressure=.65,dt=.1,poseRevision=1,radarRevision=1}
 H.pose(s);H.scan(s,90)
 local function near(a,b,tol) return math.abs(a-b)<(tol or .001) end
-for _,sign in ipairs({1,-1}) do
- local out,w=Mix.horizontal(sign*200,sign*40,sign*256,256,nil,false,{main=100,side=128})
- assert(out.M1==sign*100 and out.M2==sign*20 and out.T1==sign*128)
- local d=Mix.allocation(w,out,100,128)
- assert(d.infeasible and d.limits.main==100 and near(d.requested.yaw-d.achieved.yaw,d.residual.yaw))
- local assist,request=Mix.horizontal(0,sign*180,0,64,nil,false,nil,nil,80)
- local unassisted=Mix.horizontal(0,sign*180,0,64,nil,false)
- assert(assist.T1==sign*80 and math.abs(assist.M1)<math.abs(unassisted.M1))
- assert(near(Mix.wrench(assist).yaw,Mix.wrench(request).yaw,.01))
- local absent=Mix.horizontal(0,sign*180,0,64,nil,false,nil,{T1=false},80)
- assert(absent.T1==0 and absent.M1==unassisted.M1)
+local function demand(main,yaw,side,pitch,roll,collective)
+ return Mix.demand(main,yaw,side,pitch or 0,roll or 0,collective or 0)
 end
-local emergency=Mix.horizontal(180,120,0,200,nil,false,nil,nil,nil,true)
-assert(emergency.M1==200 and emergency.M2==160,'emergency braking claims the common budget first')
+for _,sign in ipairs({1,-1}) do
+ local w=demand(sign*200,sign*40,sign*256)
+ local out,d=Mix.allocate(w,{mainCap=100,sideCap=128})
+ assert(math.abs(out.M1)<=100 and math.abs(out.M2)<=100 and out.T1==sign*128)
+ assert(d.infeasible and d.limits.main==100 and near(d.requested.yaw-d.achieved.yaw,d.residual.yaw))
+ assert(d.achieved.yaw*sign>0 and d.achieved.forward*sign*C.forwardSign>0)
+ local request=demand(0,sign*180,0)
+ local starting=demand(0,sign*100,0).yaw
+ local assist,da=Mix.allocate(request,{mainCap=180,assistRPM=80,initialYaw=starting})
+ local unassisted,du=Mix.allocate(request,{mainCap=180,initialYaw=starting})
+ assert(assist.T1==sign*80 and assist.M1==unassisted.M1 and assist.M2==unassisted.M2)
+ assert(math.abs(da.achieved.yaw)>math.abs(du.achieved.yaw),'T1 adds moment instead of replacing differential pull')
+ local absent=Mix.allocate(request,{mainCap=180,assistRPM=80,initialYaw=starting,available={T1=false}})
+ assert(absent.T1==0 and absent.M1==unassisted.M1)
+ local spent=Mix.allocate(request,{mainCap=180,assistRPM=80,initialYaw=starting,kinetic={group={room=0,motors={T1={prior=0,cost=1}}}}})
+ assert(spent.T1==0 and spent.M1==unassisted.M1,'no boost if shared capacity is spent')
+end
+local req=demand(180,120,0)
+local emergency,e=Mix.allocate(req,{mainCap=200,brakeFirst=true})
+local turnFirst,t=Mix.allocate(req,{mainCap=200})
+assert(math.abs(e.residual.forward)<math.abs(t.residual.forward),'emergency braking claims the common budget first')
+assert(math.abs(emergency.M1)<=200 and math.abs(emergency.M2)<=200)
 local negative=C.motorEffect.T1.negative
 C.motorEffect.T1.negative=.8
-local trim=Mix.horizontal(0,0,-80,64,nil,false)
+local trim=Mix.allocate(demand(0,0,-80),{})
 assert(trim.T1<-80,'only measured signed direction receives correction')
-local positive=Mix.horizontal(0,0,80,64,nil,false)
+local positive=Mix.allocate(demand(0,0,80),{})
 assert(positive.T1==80)
 C.motorEffect.T1.negative=-1
-assert(Mix.horizontal(0,0,-80,64,nil,false).T1==-80,'invalid coefficient falls back')
+assert(Mix.allocate(demand(0,0,-80),{}).T1==-80,'invalid coefficient falls back')
 C.motorEffect.T1.negative=negative
 
 local turn={x=0,z=0,y=185,heading=90,alignTurn=true,departureTurn=true,brakeOnly=true}
@@ -71,10 +82,43 @@ local motors={M1={network=9,target=30},M2={network=9,target=60},T1={network=12,t
 local meters={[9]={used=80,capacity=100,impact={M1=1,M2=1,S1=1}},[12]={used=0,capacity=10,impact={T1=1}}}
 local budgets=K.budgets(motors,meters)
 assert(budgets['number:9'].room==10 and budgets['number:12'].room==9 and K.summary(budgets,motors).complete)
-local out={M1=60,M2=0,S1=-25,T1=-80}
-assert(K.limit(out,budgets,nil,false))
-assert(out.M1==35 and out.M2==0 and out.S1==-25 and out.T1==-9,'reserve lift; no optimistic credit for concurrent decreases')
-assert(not K.limit(out,budgets,nil,true))
+local request=demand(60,0,-80)
+local limited,dl=Mix.allocate(request,{kinetic=budgets})
+assert(K.feasible(limited,budgets))
+assert(limited.T1==-9 and dl.limits.kinetic,'network budget constrains T1 before command')
+local liftBudget={shared={room=90,motors={S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},
+ S4={prior=0,cost=1},M1={prior=0,cost=1},M2={prior=0,cost=1}}}}
+local command=demand(150,30,0,8,-4,40)
+local candidate,log=Mix.allocate(command,{kinetic=liftBudget,available={S2=false}})
+assert(K.feasible(candidate,liftBudget) and candidate.S2==0 and log.limits.kinetic)
+assert(log.infeasible and log.unavailable[1]=='S2' and log.requested.collective==40)
+local wrench=Mix.wrench(candidate)
+assert(near(log.achieved.pitch,wrench.pitch) and near(log.achieved.roll,wrench.roll))
+assert(near(log.lift.collectiveResidual,40-wrench.collective))
+local hold=demand(0,0,0,0,0,40)
+local symmetric,balanced=Mix.allocate(hold,{kinetic={left={room=80,motors={S1={prior=0,cost=1},S3={prior=0,cost=1}}}}})
+assert(symmetric.S1+symmetric.S3>=-80 and math.abs(balanced.achieved.pitch)<1 and math.abs(balanced.achieved.roll)<1,
+ 'asymmetric network pressure cannot be independently clipped into an attitude impulse')
+local raw,diagnostic=Mix.allocate(command,{kinetic=liftBudget,override={S1=256}})
+assert(raw.S1==256 and K.feasible(raw,liftBudget,{S1=256}),'exact timed test outputs retained without spending them twice')
+local pose={x=0,z=0,y=185,time=5,dt=.1,heading=0,tilt=2,pitch=1.5,roll=-1.5,
+ pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vyWorld=-.055,vxWorld=0,vzWorld=0,pressure=.65}
+H.pose(pose);H.scan(pose,90)
+pose.q={w=math.sqrt(1-2*(.014)^2),x=.014,y=0,z=-.014}
+local ctrl=F.new()
+local _,frozen=F.step(ctrl,pose,{x=0,z=0,y=185,heading=0,brakeOnly=true},
+ {kinetic={all={room=0,motors={S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},S4={prior=0,cost=1}}}}})
+assert(frozen.allocation.achieved.pitch==0 and frozen.allocation.achieved.roll==0 and frozen.allocation.achieved.collective==0)
+assert(frozen.components.attitude.pitchTrimConstrained and frozen.components.attitude.rollTrimConstrained
+ and frozen.components.vertical.trimConstrained and ctrl.pTrim==0 and ctrl.rTrim==0 and ctrl.vTrim==0,
+ 'actual multiaxis residual freezes only increments demanding unavailable stabilization')
+local unwinding=F.new()
+unwinding.pTrim=-10*math.abs(frozen.components.attitude.pitchTrimDelta)/frozen.components.attitude.pitchTrimDelta
+local oldTrim=unwinding.pTrim
+local _,recovered=F.step(unwinding,pose,{x=0,z=0,y=185,heading=0,brakeOnly=true},
+ {kinetic={all={room=0,motors={S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},S4={prior=0,cost=1}}}}})
+assert(not recovered.components.attitude.pitchTrimConstrained and math.abs(unwinding.pTrim)<math.abs(oldTrim),
+ 'a saturated axis still allows an integrator to unwind')
 meters[12].capacity=0
 motors.M2.network=14
 assert(next(K.budgets(motors,meters))==nil,'topology changes and invalid capacity disable prediction')

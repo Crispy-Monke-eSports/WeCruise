@@ -8,14 +8,13 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local model=health.flightModel
-  local aBrake=P.brake(s,false,model)
+  local aBrake=P.brake(s)
   detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
   detail.stoppingDistance=P.stopDistance(s.speed,aBrake,C.brakeDelay)
-  local brake=math.sqrt(2*aBrake*math.max(0,distance-C.brakeDelay*s.speed))
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
   -- No arbitrary referenceSpeed or currentSpeed+2 ceiling on this route.
-  destinationSpeedLimit=fullPowerCruise and P.stopSpeed(distance,aBrake,C.brakeDelay) or brake
+  destinationSpeedLimit=P.stopSpeed(distance,aBrake,C.brakeDelay)
   local nominal=fullPowerCruise and math.huge or (g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or .35)
   speedGoal=math.min(nominal,0.32*distance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))

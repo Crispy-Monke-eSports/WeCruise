@@ -12,11 +12,6 @@ local disk=dofile('tests/mock_blackbox_fs.lua');local snap=X.snapshot(m,true,fal
 s.y=155;diag.collective=48;time(32);P.update(m,s,full,diag,V.floorY(s));time(38);P.update(m,s,full,diag,V.floorY(s));check(m.reserveReady and not m.liftHold,'reserve dwell releases hold');m.phase='CRUISE';s.vyWorld=-.5;time(39);P.update(m,s,full,diag,V.floorY(s));check(m.liftHold,'sinking cruise blocks travel')
 s.vyWorld=0;s.y=150;s.radar.surfaceRefY=148;m.phase='DEPART';diag.collective=56;time(40);P.update(m,s,full,diag,V.floorY(s));time(71);P.update(m,s,full,diag,V.floorY(s));check(m.performance=='INSUFFICIENT_LIFT' and m.effectiveCruiseY==155,'no unsafe lower altitude')
 s.physics.time=0;check(not P.physics(s),'stale physics rejected');check(M.validate({x=29999984,z=0,clearance=1})~=nil,'existing border validation unchanged')
-local state={};s.speed=7;s.physics.mass=C.referenceMass;s.pressure=1;diag.appliedMain=64
-for i=1,5 do time(80+i);s.speed=7-i*.05;P.observeBrake(state,{time=s.time,speed=s.speed,tilt=0,yawRate=0,physics=s.physics,pressure=1},diag) end
-check(state.brakeFactor and state.brakeFactor<1,'measured poor braking only reduces model')
-local stopped={};for i=1,5 do P.observeBrake(stopped,{time=100+i,speed=7,tilt=0,yawRate=0,pressure=1},diag) end
-check(stopped.brakeUnavailable,'no measured braking inhibits further propulsion')
 -- The independently sampled gas/physics data may be newer than pose but must
 -- already exist at evaluation, and still satisfy the maximum-age limits.
 local hover={phase='DEPART',dest={x=0,z=2000},departY=185,liftHold=true}

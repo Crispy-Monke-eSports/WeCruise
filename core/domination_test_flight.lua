@@ -459,11 +459,11 @@ function T.step(m,s,gas,diag,now)
  elseif q.stage=='ACCEL' then
   m.phase='CRUISE'
   local h=math.rad(q.heading);local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
-  local a=P.brake(s);local stop=s.speed*C.brakeDelay+s.speed*s.speed/(2*a)
+  local a=P.brake(s);local stop=P.stopDistance(s.speed,a,C.brakeDelay)
   local remaining=T.radius-range(s)
   q.peak=math.max(q.peak,s.speed);q.accelPeakTilt=math.max(q.accelPeakTilt or 0,s.tilt)
   q.accelPeakRPM=math.max(q.accelPeakRPM or 0,math.abs(diag.appliedMain or 0))
-  local limit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,gaps.fore-30))-a*C.brakeDelay)
+  local limit=P.stopSpeed(gaps.fore-30,a,C.brakeDelay)
   local cap=math.min(targets[q.index],limit)
   if along<-.2 or math.abs(A.angle(q.heading,s.heading))>5 or math.abs(s.y-q.y)>3 then return abort('ACCEL_STABILITY') end
   if cap<1 then return abort('TEST_ROOM') end
@@ -480,7 +480,8 @@ function T.step(m,s,gas,diag,now)
   m.phase='ALT_HOLD';g.testBrakeMethod=method.brake
   q.brakePeakTilt=math.max(q.brakePeakTilt or 0,s.tilt)
   local elapsed=s.time-q.stageSince;local distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z))
-  local fallback=(method.brake~='EMERGENCY' and diag.emergencyBrake==true) or elapsed>=35 or range(s)+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))>T.radius-100 or gaps.fore<30+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
+  local stop=P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
+  local fallback=(method.brake~='EMERGENCY' and diag.emergencyBrake==true) or elapsed>=35 or range(s)+stop>T.radius-100 or gaps.fore<30+stop
   if fallback and not q.brakeFallback then q.brakeFallback=true;q.brakeMeasured={seconds=elapsed,distance=distance,endSpeed=s.speed} end
   g.emergencyBrake=method.brake=='EMERGENCY' or q.brakeFallback
   if s.speed<=.15 then

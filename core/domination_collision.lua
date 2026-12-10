@@ -123,7 +123,7 @@ function K.protect(s,g)
    local forwardGap=forward>=0 and f or b
    local sideGap=side>=0 and p or t
    safe.forwardManeuverSpeed=P.stopSpeed(math.min(math.abs(forward),forwardGap-10),P.brake(s),C.brakeDelay)
-   safe.sideManeuverSpeed=P.stopSpeed(math.min(math.abs(side),sideGap-10),P.brake(s)*.2,C.brakeDelay)
+   safe.sideManeuverSpeed=P.stopSpeed(math.min(math.abs(side),sideGap-10),P.brake(s,false,'side'),C.brakeDelay)
    safe.reverseAuthorized=true
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.localManeuverSpeed)
    safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.localManeuverRPM,C.localManeuverRPM)
@@ -185,7 +185,7 @@ function K.protect(s,g)
  end
  local moving=overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
-  or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
+  or p<4+brake(math.max(0,lateral),P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s,false,'side'),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)

@@ -106,6 +106,9 @@ return {
  gasInterval=0.75,pressureInterval=1,physicsMaxAge=4,
  arrivalTilt=0.8,arrivalRate=0.6,arrivalMargin=0.0,
  cruiseY=185,
+ -- Optional reviewed paired steady-cruise measurements; the available Y185
+ -- sample alone cannot establish a relative speed advantage at other heights.
+ cruiseAltitudeEvidence=false,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
  arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin

@@ -35,6 +35,39 @@ function K.summary(budgets,motors)
  for n in pairs(motors) do if not known[n] then complete=false end end
  return {room=room,complete=complete}
 end
+-- Build a reservation view for candidate targets. A motor slowing down
+-- cannot fund a concurrent acceleration; only observed target RPM counts.
+-- Exact experimental targets are charged first, but not silently clipped.
+function K.reservation(budgets,targets,except)
+ local byMotor={}
+ for _,group in pairs(budgets or {}) do
+  local remaining=group.room
+  for n,m in pairs(group.motors) do
+   if n~=except and targets[n]~=nil then
+    remaining=remaining-math.max(0,math.abs(targets[n])-m.prior)*m.cost
+   end
+  end
+  for n,m in pairs(group.motors) do
+   byMotor[n]=math.floor(m.prior+math.max(0,remaining)/m.cost+1e-8)
+  end
+ end
+ return byMotor
+end
+function K.feasible(targets,budgets,override)
+ for _,group in pairs(budgets or {}) do
+  local fixed,ordinary=0,0
+  for n,m in pairs(group.motors) do
+   if targets[n]~=nil then
+    local rise=math.max(0,math.abs(targets[n])-m.prior)*m.cost
+    if override and override[n]~=nil then fixed=fixed+rise else ordinary=ordinary+rise end
+   end
+  end
+  if ordinary>math.max(0,group.room-fixed)+1e-7 then return false end
+ end
+ return true
+end
+-- Hypothetical group projection for braking forecasts only. Never apply
+-- this to the final motor mix; reserve capacity inside the allocator.
 function K.limit(out,budgets,override,liftOnly)
  local limited=false
  for _,group in pairs(budgets or {}) do

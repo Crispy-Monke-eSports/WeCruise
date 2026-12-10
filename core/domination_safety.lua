@@ -3,6 +3,7 @@
 local C=require('domination_config')
 local A=require('domination_math')
 local V=require('domination_vertical')
+local P=require('domination_performance')
 local R=require('domination_radar')
 local State=require('domination_state')
 local Estimator=require('domination_estimator')
@@ -45,7 +46,7 @@ function S:evaluate(pose,intent,ctx,now)
  local function reason(name) reasons[#reasons+1]=name end
  local d={revision=self.revision,generation=ctx.generation,producedAt=now,validUntil=now,
   sensorRevision=pose and pose.sensorRevision,poseRevision=pose and pose.poseRevision,
-  radarRevision=pose and pose.radarRevision,intentRevision=intent and intent.revision,
+  radarRevision=pose and pose.radarRevision,braking=pose and pose.braking,intentRevision=intent and intent.revision,
   permissions={stabilize=false,brake=false,translate=false,rotate=false,climb=false,descend=false},
   limits={maxHorizontalSpeed=0,maxClimbSpeed=0,maxDescentSpeed=0},
   reasons=reasons,mode='RESTRICTED'}
@@ -126,7 +127,7 @@ function S.valid(d,pose,generation,now,health)
  -- Intentional crash pulses are not collision-limited. Pose freshness,
  -- real hardware health and the generation lease above remain mandatory.
  if d.goal and d.goal.testActuation then return true end
- if pose.radarRevision~=d.radarRevision and d.goal then
+ if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
   if not safe or (not d.goal.radarHold and safe.radarHold)
    or (not d.goal.rotationBlocked and safe.rotationBlocked)

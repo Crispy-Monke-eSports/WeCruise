@@ -50,6 +50,8 @@ assert(recovering.recoveryHold and not recovering.testStage and mission.testFlig
 local mix=require('domination_mixer')
 local capped=mix.mix(0,0,mix.force(64),nil,32)
 for _,motor in ipairs({'S1','S2','S3','S4'}) do assert(math.abs(capped[motor])==32) end
-local horizontal=mix.horizontal(200,40,256,256,nil,false,{main=100,side=128})
-assert(horizontal.M1==100 and horizontal.M2==20 and horizontal.T1==128,'bounded ordinary allocation preserves yaw first')
+local demand=mix.demand(200,40,256,0,0,0)
+local horizontal,allocated=mix.allocate(demand,{mainCap=100,sideCap=128})
+assert(horizontal.M1<=100 and math.abs(horizontal.M2)<=100 and horizontal.T1==128 and allocated.achieved.yaw>0,
+ 'bounded ordinary allocation preserves yaw first')
 print('PASS: destructive test authority, maximum maneuver outputs, gas/motor loss and HOLD fencing')

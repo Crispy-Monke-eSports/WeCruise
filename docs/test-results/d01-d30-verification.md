@@ -27,3 +27,26 @@ matchade testpar vid tillräcklig frigång. Ta med full Git-commit, session,
 last, höjd, tryck, minsta frigång, toppvärden, faktisk stopptid och
 utfall. Blanda inte vattennära eller avbrutna körningar med godkända
 observationer utan att markera skillnaden.
+
+## Uppföljning efter granskning
+
+- **Motorstopp och lease:** skilj på nåbarhet, tillgänglighet för allokering
+  och verifierad avläsning. Ett skrivbart drivsystem som har felaktig
+  avläsning tas ur normal drift men får fortfarande ett stoppkommando.
+  Loggen skiljer skickat nollkommando från bekräftat motorvarvsmål på noll. Ändrade
+  nät, gränser eller budgetar omprövas före och efter motoranrop som kan pausa.
+- **Bromsförmåga:** Core beräknar en gemensam nedåtriktad begränsning med den
+  observerade bromsresponsen och den kapacitet som faktiskt är tillgänglig.
+  Det styr både kollisionsskydd, planering, fartreglering och ETA.
+- **Motorallokering:** begärd kraft och moment fördelas inom aktuella
+  motor- och nätgränser innan skrivningen. T1 kan bidra med extra
+  girmoment i en skyddad sväng, inte i ordinarie kryssning. Mockar
+  verifierar tecken, gränser och att restfel inte bygger upp mer trim.
+- **Journalen:** resultatets identitet och commit följer checkpointen
+  före den separata journalskrivningen. Ett särskilt test simulerar en omstart
+  efter checkpointen och återställer den saknade raden utan att tillskriva
+  den den nya programversionen. Kampanjvalet hoppar endast över jämförbara
+  journalförda försök med samma testversion och commit.
+- **Krysshöjd:** tidsmodellen kan använda jämförbara höjdserier, men
+  ingen profil har aktiverats. Underlaget räcker bara för ett
+  jämförbart marschprov vid Y185.

@@ -156,7 +156,7 @@ function M.step(m,s,gas,diag,now,searchClock)
   local gaps=R.clearances(s);local terrain=false
   for n,h in pairs(s.radar and s.radar.hits or {}) do if n:match('^fore_') and h.kind=='terrain' then terrain=true end end
   local raised=Guidance.terrain(s) and math.min(C.cruiseY,s.radar.surfaceRefY+C.dynamicCruiseBuffer) or P.cruise(m)
-  local blocked=terrain and gaps.ready and finite(gaps.fore) and gaps.fore<(gaps.radius or 80)+25+s.speed*C.brakeDelay+s.speed*s.speed/(2*P.brake(s))
+  local blocked=terrain and gaps.ready and finite(gaps.fore) and gaps.fore<(gaps.radius or 80)+25+P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
   local nextY=blocked and C.cruiseY or raised
   if nextY>P.cruise(m)+2 and gaps.ready and finite(gaps.up) and gaps.up>nextY-s.y+10 then
    m.dynamicCruise=nextY<C.cruiseY or nil;m.approachTransitY=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY

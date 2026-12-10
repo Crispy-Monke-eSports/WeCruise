@@ -63,3 +63,24 @@ On the development runner (Lua 5.3.6), 20,001 synthetic fixture-and-fit calls
 consumed 0.325 s CPU and retained 2.35 KiB of additional Lua heap after GC.
 This includes fixture construction and is not a CraftOS tick-budget
 measurement.
+
+## Shared stopping envelope
+
+One horizontal stopping model in `domination_performance.lua` now drives
+route costs, ETA, collision protection and Translation. Each pose has a
+read-only versioned view of available main and side authority. The estimate
+combines normal hard limits, learned RPM ceilings, lost or degraded motors,
+and the remaining measured kinetic room using the same limiter as allocation.
+A proposed command does not claim credit for pending motor reductions. Unknown
+meter readings do not add authority; stale health gives no braking credit.
+The independent service and emergency calibration values remain ceilings; one
+readback-validated learner may lower both, and expiry of the descriptive fit
+does not forget a weak or absent braking response. A weaker envelope can
+revoke a lease without waiting for a new radar sweep.
+
+New replay inputs contain the exact braking envelope used for the decision.
+Older recordings retain their available degradation and control-model data;
+no later or simulated measurement is backfilled into an old decision. The
+tests compare the same pose and radar before and after a main RPM cap change:
+the expected stopping distance and ETA increase, and the radar speed limit
+decreases. These are deterministic safety checks, not new Minecraft results.

@@ -57,12 +57,47 @@ elapsed time; attach the full commit hash and preserve all raw recordings.
 
 ### Motor allocation, protected turn aid and kinetic telemetry
 
-Core allocates common and differential main drive together and reserves yaw headroom before ordinary traction. Emergency braking reserves the requested common drive first. Attitude feedforward uses the allocated motor targets; the allocation snapshot separates request, output and residual in normalized force proxies, not calibrated SI units. Core continues to be the only hardware writer and the actuator lease and immutable hardware bounds still apply.
+The controller requests normalized forward and lateral force, yaw moment, pitch, roll, and collective lift. One deterministic allocator sets final RPM from available motors, calibrated directions, hard ceilings and measured shared kinetic budget. Its residual limits each integrator independently while allowing it to unwind. This is a relative force model, not SI thrust. Permission, topology, stress ceilings and budget feasibility are checked again around yielding motor calls.
 
-A specifically authorized departure turn can use bounded same-sign T1 yaw aid, fading with approach angle and measured lateral drift (bounded conservatively using total horizontal speed). It requires a fresh fully clear swept corridor and is withdrawn if that permission changes. There is no T1 turn aid in cruise, final precision, avoidance, HOLD, hardware degradation or test override. Predictive braking uses remaining angle, measured angular rate, tilt/pressure, available differential RPM and inertia to start counter-yaw before the target. It can only learn a lower braking estimate from ordinary repeated counter-yaw observations. The previous cruise/final-heading bounds are unchanged.
+A specifically authorized departure turn can use bounded same-sign T1 yaw aid for outstanding moment, without trading away the main motors’ differential effort. It fades with approach angle and measured lateral drift (bounded conservatively using total horizontal speed). It requires a fresh fully clear swept corridor and is withdrawn if that permission changes. There is no T1 turn aid in cruise, final precision, avoidance, HOLD, hardware degradation or test override. Predictive braking uses remaining angle, measured angular rate, tilt/pressure, available differential RPM and inertia to start counter-yaw before the target. It can only learn a lower braking estimate from ordinary repeated counter-yaw observations. The previous cruise/final-heading bounds are unchanged.
 
 The requested 45–60 s turn is still a development target. The recorded FAST 180° run took 86.35 s. Mock comparisons verify signs, caps, interruption and stop-envelope behavior, not real turn time, stopping error or passenger comfort. Re-test both directions against that baseline in-game before increasing authority. Survey 163df9c isolated T1 response supports the sign and only a provisional share; it does not identify independent force curves for all motors. Per-direction coefficients default to 1 until matched repeated +/- runs at known load and pressure, with held-out runs; invalid coefficients fall back to 1.
 
-Confirmed unavailable motors are omitted from writes until a fresh health poll observes recovery. Remaining lift motors use the existing lift-geometry basis, weight attitude ahead of collective, and flag infeasible requests; this does not restore route authority or permit unmapped motor substitution. Degraded flight requires controlled in-game acceptance; there is no verified rescue claim if lift is physically insufficient.
+Unavailable motors are excluded from normal allocation. A reachable horizontal controller still receives zero when stopped; a write receipt and a verified zero readback are recorded separately. A visibly disconnected controller is not treated as stopped. Remaining lift motors use the existing lift-geometry basis, weight attitude ahead of collective, and flag infeasible requests; this does not restore route authority or permit unmapped motor substitution. Degraded flight requires controlled in-game acceptance; there is no verified rescue claim if lift is physically insufficient.
 
 The RSC readback observes target, speed, overstress, source and network ID, but does not establish a safe stress/capacity budget by itself. A parked, surveyed rig can configure `kineticMeters` with its exact network IDs, stressometer names exposing `getNetworkId`, `getStress` and `getStressCapacity`, and measured positive stress units per target RPM for each known actuator on each measured network. All values are checked, a 10% capacity reserve is held, and simultaneous motor decreases are not credited toward increases. If no such measurements or a mismatched controller identity is present, predictive caps are absent and reactive derating stays active. The shipped config intentionally contains no speculative stressometer or calibration. Running cost is bounded by the seven actuators and by the number of explicitly configured meters, using the existing slow health poll.
+
+### Optional measured cruise bands
+
+`cruiseAltitudeEvidence` in the canonical Core configuration is disabled.
+[0bfd307](../test-results/2026-12-09-0bfd307.md) measured ordinary cruise at
+Y185 (median 7.118 blocks/s, peak 7.431 blocks/s, about 254 RPM). It does not
+establish a speed curve. The lower-altitude rows in
+[163df9c](../test-results/2026-12-09-163df9c.md) were contaminated by terrain
+or water proximity or used a different maneuver; they are not calibration
+inputs. Do not copy the synthetic test profile into production.
+
+To fill the profile, collect steady ordinary cruise segments at each
+candidate height using the same build and payload, with both directions and
+matched weather/pressure conditions. Retain the full recorder archives and
+record commit, actual height/rate, pressure, mass, tilt, command/readback
+and clearance. Reject acceleration, braking, drift, overlap, stress-capped,
+terrain-confounded and sensor-stale windows. Hold out at least two
+independent runs per direction per height; use the lower of the two
+directional lower-quartile steady speeds rather than a peak. Review those
+runs against the active hardware/calibration before enabling the table:
+
+- `commit`: full 40-character hash for the reviewed campaign.
+- `massMin` / `massMax`: tested common mass interval across bands.
+- `rows`: 2–12 ascending, nonoverlapping bands, each with `y`, `yMin`/
+  `yMax` (maximum 4 blocks wide), `pressureMin`/`pressureMax`, conservative
+  `speed`, and integer held-out `forwardRuns`/`returnRuns`.
+
+The live ship must match the measured mass range and the pressure range at
+one observed height. The lowest safe candidate also needs an observed
+band, otherwise the existing default wins. No interpolation or
+extrapolation fills missing bands. The planner compares climb, horizontal
+travel and descent at every observed candidate inside the existing radar
+corridor; the estimates never increase physical limits. Core's ETA uses
+the same estimate when available. Keep the table disabled after hardware
+or flight-control changes until the measurement remains applicable.
