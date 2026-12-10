@@ -1,0 +1,17 @@
+{
+  "snapshot": "2026-12-10",
+  "world_archive_sha256": "ab1073cf1f83273afc8f75cb824ebfe23b12cf9e0203a8a0aaffaccd715d4b21",
+  "modpack_sha256": "7bb34c13c836405405352745f6af46b0276ee77cb965a6fe91f63eb569fb33fe",
+  "sublevel_sha256": "a5a65e80820db6955a43e8001b928bd964e2e1878e98cdaa7a192bb090f022f7",
+  "survey_sha256": "79eeeb8d6773c96118b9d8300ac200b13e319bab6f33650b9a533a19e543f0e6",
+  "registry_csv_sha256": "1b385eb96e8125eb9cd107aa0e9e39bb5fdabb3c750cb6966e9838c3b5858476",
+  "archive_member": "World Border Go BRRRR/sublevels/r.1.0.0.slvls",
+  "sector": 31,
+  "origin": [
+    20481039,
+    101,
+    20485128
+  ],
+  "source_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d",
+  "comparison_commit": "68378cb6103112cac200507f74c605ae9c7d8f86"
+}

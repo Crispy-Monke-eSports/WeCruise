@@ -1,0 +1,172 @@
+{
+  "source": "Active Sable sublevel sector 31 and CC:Tweaked computer directories in supplied save",
+  "avionics": {
+    "mount": [
+      0,
+      7,
+      -1
+    ],
+    "bow": "south",
+    "named_peripherals": 521
+  },
+  "computer_roles": [
+    {
+      "id": 1,
+      "mount": [
+        0,
+        9,
+        33
+      ],
+      "block": "computercraft:computer_advanced",
+      "facing": "north",
+      "role": "bridge (inferred from bridge position/installed role)"
+    },
+    {
+      "id": 2,
+      "mount": [
+        0,
+        8,
+        -3
+      ],
+      "block": "computercraft:computer_advanced",
+      "facing": "south",
+      "role": "core (verified by installed core version and kinetic_calibration.json)"
+    },
+    {
+      "id": 3,
+      "mount": [
+        -2,
+        7,
+        -3
+      ],
+      "block": "computercraft:computer_advanced",
+      "facing": "south",
+      "role": "verify installed role before control use"
+    },
+    {
+      "id": 4,
+      "mount": [
+        -4,
+        4,
+        -5
+      ],
+      "block": "computercraft:computer_normal",
+      "facing": "south",
+      "role": "unassigned in survey; no computer directory files"
+    }
+  ],
+  "wireless_modems": [
+    {
+      "mount": [
+        1,
+        8,
+        -3
+      ],
+      "facing": "west"
+    },
+    {
+      "mount": [
+        0,
+        8,
+        33
+      ],
+      "facing": "up"
+    }
+  ],
+  "wired_cable_mounts": [
+    [
+      0,
+      7,
+      -2
+    ],
+    [
+      0,
+      7,
+      -3
+    ],
+    [
+      -1,
+      7,
+      -3
+    ],
+    [
+      -4,
+      5,
+      -5
+    ]
+  ],
+  "additional_rsc": [
+    {
+      "id": 0,
+      "mount": [
+        -6,
+        14,
+        -10
+      ],
+      "target": 32,
+      "speed": 64,
+      "network": "4e21019389400076"
+    },
+    {
+      "id": 1,
+      "mount": [
+        -6,
+        14,
+        19
+      ],
+      "target": 64,
+      "speed": 64,
+      "network": "4e21019389419076"
+    },
+    {
+      "id": 8,
+      "mount": [
+        6,
+        14,
+        -10
+      ],
+      "target": 32,
+      "speed": 64,
+      "network": "4e21061389401076"
+    },
+    {
+      "id": 9,
+      "mount": [
+        6,
+        14,
+        19
+      ],
+      "target": 64,
+      "speed": 64,
+      "network": "4e21019389419076"
+    }
+  ],
+  "additional_stressometers": [
+    {
+      "name": "ship_Create_Stressometer_0",
+      "mount": [
+        -5,
+        20,
+        -9
+      ],
+      "saved_speed": 0,
+      "saved_value": 0,
+      "saved_network_id": null
+    },
+    {
+      "name": "ship_Create_Stressometer_2",
+      "mount": [
+        5,
+        20,
+        -9
+      ],
+      "saved_speed": 0,
+      "saved_value": 0,
+      "saved_network_id": null
+    }
+  ],
+  "notes": [
+    "ComputerId and physical block/facing are observed; role labels are separate from physical facts.",
+    "The additional four RSCs must not be assigned to flight control solely from their names or positions."
+  ]
+}
