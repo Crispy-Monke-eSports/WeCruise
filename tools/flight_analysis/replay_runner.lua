@@ -110,6 +110,7 @@ end
 local function clearChain() chain=nil;chainRef=nil end
 local function anchorFlight(ref)
  local f=Flight.new(ref.before,nil,ref.faultReason)
+ f.progressWatch=State.copy(ref.progressWatch)
  f.generation=ref.generation;f.bootResume=ref.bootResume==true;f.holdPending=ref.holdPending==true;f.faultLatched=ref.faultLatched==true
  return f
 end

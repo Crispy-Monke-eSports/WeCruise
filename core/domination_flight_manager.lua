@@ -5,6 +5,7 @@ local M=require('domination_mission')
 local S=require('domination_state')
 local C=require('domination_config')
 local A=require('domination_math')
+local V=require('domination_vertical')
 local F={};F.__index=F
 local phases={STANDBY='STANDBY',WAIT_CLEARANCE='PLANNED',DEPART='DEPARTURE',
  REALIGN='CRUISE',CRUISE='CRUISE',ALT_HOLD='CRUISE',ALIGN='APPROACH',
@@ -140,7 +141,7 @@ function F:requestHold()
  self:clearIntent();self.holdPending=true
 end
 function F:hold(pose,reason,clearFault)
- self:clearIntent();self.bootResume=false;self.holdPending=false
+ self.progressWatch=nil;self:clearIntent();self.bootResume=false;self.holdPending=false
  if clearFault then self.faultLatched=false;self.faultReason=nil end
  local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
  if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
@@ -197,12 +198,55 @@ function F:arrivalLost()
  else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end
  self.store:publish(m)
 end
+-- Watch meaningful progress toward the authorized target, not time in a
+-- single phase. ALIGN/DESCEND oscillation must not restart the deadline.
+local function watchProgress(self,m,s,g)
+ local phase=m.phase
+ local arrival=phase=='ALIGN' or phase=='DESCEND' or m.arrivalReposition or m.arrivalRecoveryY
+ local active=phase=='DEPART' or phase=='REALIGN' or phase=='CRUISE' or phase=='ALT_HOLD' or phase=='ALIGN' or phase=='DESCEND'
+ local test=m.testFlight
+ if not m.dest or not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
+  self.progressWatch=nil;return
+ end
+ local leg=arrival and 'arrival' or 'travel'
+ local watch=self.progressWatch
+ if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
+  watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
+ end
+ local q=watch[leg]
+ local distance=A.norm(s.x-m.dest.x,s.z-m.dest.z)
+ local heading=arrival and m.arrivalHeading or g.heading
+ local turn=A.finite(heading) and math.abs(A.angle(heading,s.heading)) or nil
+ local altitude=A.finite(g.y) and math.abs(g.y-s.y) or nil
+ if not q or s.time<q.at then
+  watch[leg]={at=s.time,distance=distance,turn=turn,heading=heading,altitude=altitude,targetY=g.y};return
+ end
+ local progress=false
+ if distance<=q.distance-.50 then q.distance=distance;progress=true end
+ if not turn or not A.finite(q.heading) or math.abs(A.angle(heading,q.heading))>5 then
+  q.turn=turn;q.heading=heading
+ elseif q.turn and turn<=q.turn-5 then q.turn=turn;progress=true end
+ if not altitude or not A.finite(q.targetY) or math.abs(g.y-q.targetY)>.75 then
+  q.altitude=altitude;q.targetY=g.y
+ elseif q.altitude and altitude<=q.altitude-.60 then q.altitude=altitude;progress=true end
+ if progress then q.at=s.time end
+ if s.time-q.at<(arrival and 120 or 180) then return end
+ return {flightId=m.flightId,phase=phase,seconds=s.time-q.at,distance=distance,
+  reason=m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
+end
 function F:step(pose,gas,diag,now,searchClock)
  if self.bootResume or self.holdPending then return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal=M.step(m,pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
+ local stalled=watchProgress(self,m,pose,goal)
+ if stalled then
+  M.hold(m,pose,'Färden pausad: ingen framgång ('..stalled.reason..')')
+  m.planRevision=nil;self.progressWatch=nil;self:clearIntent()
+  self.store:publish(m)
+  return V.recoveryGoal(pose,pose.y),stalled
+ end
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()
  elseif priorTest and m.testFlight and (priorTest.stage~=m.testFlight.stage or priorTest.yawTrial~=m.testFlight.yawTrial) then self:clearIntent() end
  self.store:publish(m);return goal

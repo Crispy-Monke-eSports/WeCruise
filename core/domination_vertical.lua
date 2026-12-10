@@ -41,6 +41,12 @@ local function protected(s,g)
   -- If a fresh safe bound is above us, allow a slow corrective climb,
   -- provided overhead radar and the sea-floor guard have not blocked it.
   if safe.y>s.y and not safe.radarClimbBlocked then safe.climbLimit=math.max(safe.climbLimit or 0,C.descentNear) end
+ elseif safe and (safe.arrivalRecovery or safe.arrivalCorrection) and safe.descentLimit==0
+   and A.finite(safe.y) and safe.y>s.y then
+  -- Alignment/repositioning can need the exact same clearance restoration
+  -- before the actual landing is authorized. Do not lose the gas interlock
+  -- merely because the previous descent lost alignment.
+  safe.arrivalClearanceRecovery=true
  end
  return safe
 end
@@ -67,8 +73,8 @@ end
 -- Include the commanded hold height: the fast loop may already be climbing
 -- to restore its margin before measured clearance crosses the lower bound.
 function V.arrivalGasHold(s,g)
- return not not (g and g.arrivalAligned and (g.arrivalClearanceRecovery or g.arrivalBraking
-  or (g.descentLimit==0 and A.finite(g.y) and g.y>s.y)))
+ return not not (g and (g.arrivalClearanceRecovery or (g.arrivalAligned and (g.arrivalBraking
+  or (g.descentLimit==0 and A.finite(g.y) and g.y>s.y)))))
 end
 function V.clearance(s)
  local r=s.radar

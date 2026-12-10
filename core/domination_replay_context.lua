@@ -25,7 +25,7 @@ function R.actuation(s,decision,health,diag,ok,stale,healthTime)
 end
 function R.navigation(flight,s,gas,diag,now,utc)
  return {version=R.version,pose=R.pose(s),now=now,searchUtc=utc,
-  before=flight:view(),generation=flight.generation,bootResume=flight.bootResume,holdPending=flight.holdPending,
+  before=flight:view(),progressWatch=State.copy(flight.progressWatch),generation=flight.generation,bootResume=flight.bootResume,holdPending=flight.holdPending,
   faultLatched=flight.faultLatched,faultReason=flight.faultReason,
   gas=gas and {ready=gas.ready,full=gas.full,time=gas.time,volume=gas.volume} or nil,
   diag=diag and {collective=diag.collective,saturated=diag.saturated,severe=diag.severe,appliedMain=diag.appliedMain,emergencyBrake=diag.emergencyBrake,transientOverstress=diag.transientOverstress} or nil}

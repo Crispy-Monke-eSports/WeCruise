@@ -44,9 +44,16 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   -- reason to climb and turn the entire ship through 180 degrees.
   local reposition=dist>C.arrivalPrecisionDistance
   local large=reposition or headingError>C.arrivalPrecisionHeading
-  if m.arrivalRecoveryY or (ground and gaps.ready and gaps.down and gaps.down<C.takeoffClearance and large) then
+  -- Sub-block corrections are also blocked when the local hull gap is
+  -- below the precision-motion threshold. Climb vertically first instead
+  -- of waiting indefinitely for a horizontal correction that cannot run.
+  local correction=m.arrivalCorrectionY and dist>C.arrivalCorrectionExit or dist>C.arrivalCorrectionEnter
+  local localGap=gaps.localDown or gaps.down
+  local fineBlocked=correction and finite(localGap) and localGap<C.arrivalPrecisionGap
+  if m.arrivalRecoveryY or (ground and gaps.ready and gaps.down and
+      ((gaps.down<C.takeoffClearance and large) or fineBlocked)) then
    if not m.arrivalRecoveryY then m.arrivalRecoveryY=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance+1)) end
-   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil
+   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil;m.arrivalCorrectionY=nil
    if ground and gaps.ready and gaps.down and gaps.down>=C.takeoffClearance and math.abs(s.vyWorld)<=C.arrivalAlignVertical then
     m.arrivalRecoveryY=nil
     if reposition then m.phase='REALIGN';m.arrivalReposition=true;m.arrivalRepositionY=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance+1));m.alignSince=nil;m.aligned=false end

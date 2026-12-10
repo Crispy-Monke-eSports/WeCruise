@@ -179,7 +179,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- If the ship is still sinking below the approved height, cancel
  -- pending venting and support the fast lift motors even at a slow sink.
  -- An obstructed climb still forbids adding buoyancy.
- local restoringClearance=g.arrivalAligned and g.arrivalClearanceRecovery and s.vyWorld<=0 and not g.radarClimbBlocked
+ local restoringClearance=g.arrivalClearanceRecovery and s.vyWorld<=0 and not g.radarClimbBlocked
  if restoringClearance then step=math.max(step,C.gasBrakeMinStep) end
  local rise=verticalBrake and C.gasBrakeRise or C.gasRise
  -- The observed volume follows the target slowly. During final descent

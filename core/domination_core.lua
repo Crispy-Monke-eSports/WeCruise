@@ -340,7 +340,7 @@ local function navigate()
        if not called or not resumed then fault('Blackbox recovery error: '..tostring(called and why or resumed)) else gen=flight.generation;resumeAltitude=nil;persist() end
       end
      end
-     local passed,g=true,nil;local navigationInput
+     local passed,g=true,nil;local navigationInput,stalled
      if not flight.bootResume then
       local now=os.clock();local searchUtc
       local tm=flight:view();local rs=Rec.status()
@@ -351,7 +351,7 @@ local function navigate()
       if E.health.transientOverstress then navDiag=State.copy(navDiag or {});navDiag.transientOverstress=true end
       navigationInput=Replay.navigation(flight,current,E.gas,navDiag,now,searchUtc)
       navigationOrdinal=navigationOrdinal+1;navigationInput.ordinal=navigationOrdinal
-      passed,g=pcall(flight.step,flight,current,E.gas,navDiag,now,function()return searchUtc end);gen=flight.generation
+      passed,g,stalled=pcall(flight.step,flight,current,E.gas,navDiag,now,function()return searchUtc end);gen=flight.generation
       navigationInput.goal=State.copy(g);navigationInput.afterGeneration=gen
       navigationInput.after=flight:view()
      end
@@ -379,7 +379,9 @@ local function navigate()
        lastRecordedSearch=searchKey
       end
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
-      if arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
+      if stalled then
+       Rec.event('flight.no_progress',stalled,true);Rec.finish('NAVIGATION_STALLED',stalled.flightId)
+      elseif arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
      end
     end
    end

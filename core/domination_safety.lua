@@ -198,7 +198,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing)
  -- Recheck after each yield: a fill plan from just before the threshold
  -- must not keep venting once the live clearance demands recovery.
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
- if increasing==true and safe.radarClimbBlocked and (safe.arrivalAligned or g.arrivalAligned) then return false end
+ if increasing==true and safe.radarClimbBlocked and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g) or safe.arrivalAligned or g.arrivalAligned) then return false end
  if increasing and pose.vyWorld<-.12 and not safe.radarClimbBlocked and (safe.y and safe.y<=pose.y or safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery) then
   -- Adding lift during an actual sink remains useful after a modest target
   -- change or descent revocation. Never grant a stale deflation write.
