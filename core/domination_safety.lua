@@ -7,7 +7,7 @@ local P=require('domination_performance')
 local R=require('domination_radar')
 local State=require('domination_state')
 local Estimator=require('domination_estimator')
-local Test=require('domination_test_flight')
+local Test=require('domination_test_flight');local Mix=require('domination_mixer')
 local S={};S.__index=S
 -- Never trust a marker on an incoming goal. Only Core's current authorized
 -- mission stage can grant an experimental actuator mode.
@@ -132,7 +132,7 @@ end
 function S:view() return self.last end
 -- Recheck the lease at each actuator write. A newer radar scan can invalidate
 -- a previously feasible command, without requiring identical scan IDs.
-function S.valid(d,pose,generation,now,health)
+function S.valid(d,pose,generation,now,health,out)
  if not d or d.generation~=generation or not Estimator.fresh(pose,now)
   or now<d.producedAt or now>d.validUntil or pose.poseRevision~=d.poseRevision then return false end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false end
@@ -144,7 +144,11 @@ function S.valid(d,pose,generation,now,health)
   if safe and safe.axisLimits then
    for n,limit in pairs(safe.axisLimits) do
     local old=d.goal.axisLimits and d.goal.axisLimits[n]
-    if limit<(old or math.huge)-.01 then return false end
+    if limit<(old or math.huge)-.01 then
+     local w=out and Mix.wrench(out)
+     local demand=w and ({fore=w.forward,aft=-w.forward,port=w.side,starboard=-w.side})[n]
+     if not demand or demand>1e-8 then return false end
+    end
    end
   end
   if not safe or (not d.goal.radarHold and safe.radarHold)
@@ -214,7 +218,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   local safe=S.gasGoal(pose,nil,ctx,now)
   if not safe or not safe.recoveryHold then return false end
   if increasing==false and (pose.vyWorld<-.12 or safe.y>g.y+.1) then return false end
-  if increasing==true and safe.radarClimbBlocked and not g.radarClimbBlocked then return false end
+  if increasing==true and safe.radarClimbBlocked then return false end
   return true
  end
  if not original or not latest or original.generation~=ctx.generation
@@ -247,6 +251,13 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   return true
  end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
+ -- Revoke a materially changed vertical target before expiry as well.
+ -- A genuine sink-arrest fill was handled above.
+ if increasing==true and A.finite(g.y) and A.finite(safe.y)
+  and g.y-safe.y>C.gasGoalMatchTolerance and safe.y<pose.y then return false end
+ if increasing==false and A.finite(g.y) and A.finite(safe.y)
+  and safe.y-g.y>C.gasGoalMatchTolerance and safe.y>pose.y then return false end
+ if increasing~=nil and not not g.recoveryFillOnly~=not not safe.recoveryFillOnly then return false end
  -- Do not keep descending toward a superseded lower target.
  if g.y and g.y<pose.y then
   -- Compare the physical lower bound, not a slightly different buffered

@@ -247,11 +247,12 @@ local function watchProgress(self,m,s,g)
   and not g.radarDescentBlocked and not g.seaRecovery and a and a.assessmentStatus=='SAFE'
   and distance<=.35 and turn and turn<=C.arrivalHeadingTolerance
   and altitude and altitude<=.5 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+  and A.finite(s.vyWorld) and math.abs(s.vyWorld)<=C.arrivalAlignVertical and math.abs(s.yawRate or 0)<=C.arrivalYawRate
  if not settling then m.arrivalNotSettled=nil end
  if q.elapsed<(arrival and 120 or 180) then return end
  if settling then
   m.arrivalNotSettled=true;m.message='Arrival position reached - waiting for stable hover'
-  return
+  if q.elapsed<300 then return end
  end
  return {flightId=m.flightId,phase=phase,seconds=q.elapsed,distance=distance,
   reason=m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}

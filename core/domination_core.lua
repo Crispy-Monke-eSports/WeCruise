@@ -289,7 +289,7 @@ local function stabilize()
     end
    end
    local motorStart=os.clock();local motorGen=flight.generation
-   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,freshBrakePose(sample),flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end,decision,motorGen)
+   local ran,good,why,h,stale=pcall(E.update,s,g,function(out)return Safety.valid(decision,freshBrakePose(sample),flight.generation,os.clock(),E.healthForFlight(os.clock(),g),out)end,decision,motorGen)
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})

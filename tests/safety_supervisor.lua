@@ -74,5 +74,13 @@ newerArrival.goal.y=y+.1
 assert(S.gasValid(pose,arrival,newerArrival,ag,ctx,1.2),'nominal rise inside existing physical margin is harmless')
 H.scan(pose,71);pose.radarRevision=100
 assert(not S.valid(ad,pose,4,1.2,{}) and not S.gasValid(pose,arrival,newerArrival,ag,ctx,1.2),'physical floor rise revokes leases')
+H.scan(pose,70);pose.radarRevision=101
+local climb={generation=4,validUntil=1.6,goal={x=0,z=0,y=120,heading=0}}
+local sink={generation=4,validUntil=1.7,goal={x=0,z=0,y=90,heading=0}}
+assert(not S.gasValid(pose,climb,sink,S.gasGoal(pose,climb,ctx,1.2),ctx,1.2,true))
+ctx.recovery={y=120};pose.radar.groups.up.distance=0
+local roof=S.gasGoal(pose,nil,ctx,1.2)
+assert(roof and roof.radarClimbBlocked and not S.gasValid(pose,nil,nil,roof,ctx,1.2,true))
+ctx.recovery=nil
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

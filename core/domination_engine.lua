@@ -240,7 +240,7 @@ end
 local function allocationLease(initial,out,original)
  local observed=initial
  return function()
-  if original and not original() then return false end
+  if original and not original(out) then return false end
   local h=E.health
   if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return false end
   if h==observed then return true end
@@ -451,7 +451,9 @@ function E.setGas(g,s,stillValid,refresh,reconcile)
      if plan.arrivalGasHold and plan.total<=state.totalTarget then target=r.target end
      target=math.max(C.gasMinTarget,(g.recoveryFillOnly or plan.arrivalGasHold) and r.target or 0,target)
      local lease=stillValid and function()return stillValid(target>r.target,reconcile~=nil)end or nil
-     if lease and not lease() then return end
+     if target==r.target then return end
+     if pendingGas[r.name] then superseded=true;return end
+     if lease and not lease() then superseded=true;r.writeRejected=true;return end
      if target~=r.target and not pendingGas[r.name] then
       r.requested=targets[r.name];r.attempted=target
       local result=Gateway.burner(r.name,target,lease)

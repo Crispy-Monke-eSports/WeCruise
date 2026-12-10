@@ -126,8 +126,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  if not g or not g.y then return nil,p end
  local desired=V.goal(s,g)
  local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
- local sameGoal=diag and diag.goalY==g.y and A.finite(diag.controlTime)
-  and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
+ local freshDiag=diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
+ local sameGoal=freshDiag and diag.goalY==g.y and (diag.verticalMode==nil or diag.verticalMode==mode)
  local recentArrival=mode~='OTHER' and diag and diag.verticalMode==mode
   and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
@@ -145,15 +145,15 @@ function Z.plan(state,s,g,diag,previous,dt)
  if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
- if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
+ if freshDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local cruiseFine=g.cruiseAltitudeHold and diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
  local arrivalGasHold=V.arrivalGasHold(s,g)
  local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
-  and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
-  and math.abs(g.y-s.y)<=C.gasFineAltitudeBand+(p.fineSettling and .25 or 0)
-  and math.abs(s.vyWorld)<=C.gasFineSpeedBand+(p.fineSettling and .05 or 0)
+  and (sameGoal or recentArrival or cruiseFine) and A.finite(diag.collective) and not diag.saturated and not diag.severe
+  and math.abs(g.y-s.y)<=C.gasFineAltitudeBand+(p.fineSettling and p.fineMode==mode and .25 or 0)
+  and math.abs(s.vyWorld)<=C.gasFineSpeedBand+(p.fineSettling and p.fineMode==mode and .05 or 0)
  if fineSettling then
   -- The fast lift motors control velocity. Avoid pumping hundreds of
   -- cubic meters per second in response to every small settling oscillation.
