@@ -20,4 +20,9 @@ s.radar.groups.up.ready=false
 assert(V.protect(s,goal).radarHold,'concurrent climb still obeys live ceiling data')
 s.vyWorld=0;s.y=185;s.speed=5;s.vzWorld=5;s.time=3;H.refresh(s)
 assert(P.approachWindow(s,70)>C.approachDescentDistance,'top of descent accounts for altitude and braking')
-print('PASS: observed cruise re-entry, bounded concurrent climb and dynamic descent window')
+s.y=100;s.vyWorld=0;s.speed=0;s.vzWorld=0;s.liftReserve=nil;s.time=4;H.refresh(s)
+local rolling=M.new();assert(M.start(rolling,d,s));assert(rolling.departY<C.cruiseY,'long clear route must not select unnecessary high cruise')
+local fixed=C.dynamicCruiseRolling;C.dynamicCruiseRolling=false
+local high=M.new();assert(M.start(high,d,s));assert(high.departY==C.cruiseY,'optional fixed long-route policy selects standard altitude')
+C.dynamicCruiseRolling=fixed
+print('PASS: observed cruise re-entry, bounded concurrent climb, rolling altitude and dynamic descent window')

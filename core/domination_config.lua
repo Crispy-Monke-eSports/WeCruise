@@ -128,7 +128,7 @@ return {
  -- Cruise drag compensation stays below the live stopping envelope.
  cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,cruiseBiasRelease=80,
  maneuverSoftTilt=3,maneuverSoftRate=3,maneuverMinClearance=18,
- dynamicCruiseDistance=350,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
+ dynamicCruiseDistance=350,dynamicCruiseRolling=true,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
  gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,

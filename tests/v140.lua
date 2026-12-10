@@ -25,7 +25,7 @@ c.radar={ready=true,kind='NO RETURN'};u=V.limits(c,226,false);check(near(u,.6),'
 check(near(V.ramp(0,1.4,1),C.verticalAccel),'climb acceleration ramp');check(near(V.ramp(0,-1.5,1),-C.verticalAccel),'descent acceleration ramp');check(V.ramp(-1.5,0,.05)==0,'safety braking not delayed');check(V.ramp(1.4,-1.5,.05)>-.02,'reversal starts gently')
 local m=M.new();a=s(150,0);check(M.start(m,{x=0,z=0,clearance=1,heading='north'},a),'north mission accepted')
 local gas={ready=true};local g=H.step(M,m,a,gas);check(m.phase=='ALIGN' and g.alignTurn and g.heading==180 and not g.travel,'same-position route aligns at existing safe altitude')
-check(g.descentLimit==0 and g.y>=a.y and g.y<C.cruiseY,'wrong heading blocks descent without an unnecessary climb')
+check(not g.arrivalAligned and g.transitDescent and g.descentLimit>0 and g.y>=a.radar.surfaceRefY+C.dynamicCruiseBuffer and g.y<a.y,'wrong heading permits only a buffered transit descent while turning')
 a.heading=180;a.yawRate=.3;a.time=8;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','yaw rate blocks descent')
 a.yawRate=0;a.time=9;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','start alignment dwell');a.time=11.9;g=H.step(M,m,a,gas);check(m.phase=='ALIGN','dwell not completed');a.time=12;g=H.step(M,m,a,gas);check(m.phase=='DESCEND' and g.descentLimit==1.5,'aligned descent enabled')
 a.heading=177;a.vyWorld=-1;check(V.goal(a,g)>=0,'fast loop inhibits stale descent goal on heading loss');g=H.step(M,m,a,gas);check(m.phase=='ALIGN' and g.descentLimit==0 and g.y>=a.y,'lost heading pauses descent')

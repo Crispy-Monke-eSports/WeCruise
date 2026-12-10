@@ -37,11 +37,11 @@ function G.localAltitude(s,d,heading)
  end
  return y
 end
--- Select a lower short-route altitude only from a complete, fresh radar
+-- Select a lower rolling-corridor altitude only from a complete, fresh radar
 -- snapshot. Fixed beams are not a terrain map; the live guard remains active.
 function G.dynamicAltitude(s,d)
  local dist=A.norm(d.x-s.x,d.z-s.z)
- if dist<=1 or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
+ if dist<=1 or (C.dynamicCruiseRolling==false and dist>C.dynamicCruiseDistance) or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
  -- Project the destination onto the currently observed body axes; require
