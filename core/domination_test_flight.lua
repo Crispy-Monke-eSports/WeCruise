@@ -2,14 +2,16 @@
 -- readable for recovery and replay; new Bridge requests never select them.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
-local T={version=4,radius=1200,seconds=3600}
+local T={version=5,radius=1200,seconds=3600}
 T.measurementCampaign='flight-envelope-v1'
+local yawCases={{method='MAINS_ONLY',angle=170},{method='T1_ASSIST',angle=-170},
+ {method='T1_ASSIST',angle=170},{method='MAINS_ONLY',angle=-170}}
 local bands={0,-20,-20,0} -- ABBA: one leg per direction and height
-local protectedStages={TRANSIT=true,CLIMB=true,BAND=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,
+local protectedStages={TRANSIT=true,CLIMB=true,BAND=true,YAW_AB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,
  NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,REVALIDATE=true,ABORT=true,RETURN=true}
 function T.measuring(q) return q and q.campaign==T.measurementCampaign end
 local latestEvidence='163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b'
-local stages={TRANSIT=true,CLIMB=true,BAND=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
+local stages={TRANSIT=true,CLIMB=true,BAND=true,YAW_AB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
 -- A/B comparisons use the same nominal speed and alternating directions.
 -- Store actual entry speed and achieved power: never compare unlike runs blindly.
 local targets={6,6,6,6}
@@ -140,14 +142,19 @@ function T.newMeasurement(s)
  return q
 end
 function T.valid(q)
- if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=3 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
+ if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=3 and q.version~=4 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
  if q.repeatLowAltitude~=nil and type(q.repeatLowAltitude)~='boolean' then return false end
  if q.journalRevision~=nil and (not A.finite(q.journalRevision) or q.journalRevision%1~=0 or q.journalRevision<0 or q.journalRevision>256) then return false end
  if T.measuring(q) then
-  if q.version~=T.version or not protectedStages[q.stage] or q.trial~=nil or q.remainingOnly or q.campaignPlan~=nil
+  if (q.version~=4 and q.version~=T.version) or not protectedStages[q.stage] or q.trial~=nil or q.remainingOnly or q.campaignPlan~=nil
    or (q.stage=='REVALIDATE' and not protectedStages[q.resumeStage]) then return false end
+  if q.yawResults~=nil and (type(q.yawResults)~='table' or #q.yawResults>#yawCases) then return false end
+  if q.stage=='YAW_AB' or (q.stage=='REVALIDATE' and q.resumeStage=='YAW_AB') then
+   if q.version~=T.version or not yawCases[q.yawTrial] or type(q.yawResults)~='table'
+    or #q.yawResults~=q.yawTrial-1 or not A.finite(q.yawOrigin) then return false end
+  end
  elseif q.campaign~=nil then
   if q.campaign~=campaign or not q.remainingOnly or not validPlan(q.campaignPlan,q.trial) then return false end
  elseif q.repeatLowAltitude and (not q.remainingOnly or q.priorResultsCommit~=latestEvidence) then return false end
@@ -158,7 +165,7 @@ function T.valid(q)
  end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
- if q.stage=='REVALIDATE' and not ({CLIMB=true,BAND=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
+ if q.stage=='REVALIDATE' and not ({CLIMB=true,BAND=true,YAW_AB=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
  if q.resumeY~=nil and (not A.finite(q.resumeY) or q.resumeY<C.minY or q.resumeY>C.guardY) then return false end
  if q.stage=='NAV_CRAB' or q.stage=='NAV_TURN' or q.stage=='NAV_FORWARD' then
   local n=q.nav;if type(n)~='table' or not A.finite(n.x) or not A.finite(n.z) or not A.finite(n.heading) or not A.finite(n.started) then return false end
@@ -211,7 +218,7 @@ function T.resume(m,s)
  if not q or q.stage=='RETURN' then return false end
  local elapsed=m.savedTestElapsed or math.max(0,q.stageSince-q.started)
  q.started=s.time-elapsed
- q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil
+ q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil;q.yawProbe=nil;q.yawPrep=nil
  if q.stage=='ABORT' then q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;return false end
  if q.version~=T.version then
   T.abort(m,s,'TEST_VERSION_CHANGED');return false
@@ -278,8 +285,18 @@ local function entry(s,gaps,diag)
  return {x=s.x,y=s.y,z=s.z,heading=s.heading,pressure=s.pressure,speed=s.speed,
   mass=s.physics and s.physics.mass,down=gaps.down,up=gaps.up,saturated=diag.saturated==true}
 end
--- Consecutive qualified observations only. An interrupted or unsteady run
--- still gives braking data, but cannot provide a comparable cruise window.
+local function yawResult(q,s,reason)
+ local probe=q.yawProbe
+ local case=yawCases[q.yawTrial]
+ return {index=q.yawTrial,method=case.method,angle=case.angle,interrupted=reason~=nil,reason=reason,
+  seconds=probe and math.max(0,(probe.settledAt or s.time)-probe.started) or nil,
+  entry=probe and probe.entry or nil,endHeading=s.heading,
+  headingError=probe and math.abs(A.angle(probe.target,s.heading)) or nil,
+  peakYaw=probe and probe.peakYaw or nil,peakTilt=probe and probe.peakTilt or nil,
+  overshoot=probe and probe.overshoot or nil,maxDrift=probe and probe.maxDrift or nil,
+  assistAllocated=probe and probe.assistRPM>0 or false,peakAllocatedAssistRPM=probe and probe.assistRPM or nil}
+end
+-- Consecutive qualified observations only; smaller windows remain unqualified.
 local function addSteady(q,s,along,gaps,diag,cap)
  local rpm=diag.appliedMain
  local target=cap-C.cruiseSpeedMargin
@@ -320,7 +337,7 @@ function T.step(m,s,gas,diag,now)
  -- Do not advance to another experimental pulse while a network is
  -- still overloaded. Core will interrupt an active pulse once; this
  -- guard avoids spending a subsequent trial on a non-running motor.
- if diag and diag.transientOverstress then
+ if diag and diag.transientOverstress and q.stage~='YAW_AB' then
   m.message='TEST KINETIC RECOVERY';return V.recoveryGoal(s,math.max(s.y,q.y))
  end
  local gaps=R.clearances(s)
@@ -340,6 +357,9 @@ function T.step(m,s,gas,diag,now)
     q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
      seconds=math.max(0,s.time-q.stageSince),distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z)),
      interrupted=true,reason=reason,phase=phase,targetY=q.y,entry=q.entry,accel=q.accelResult,turn=q.turnResult}
+   end
+   if phase=='YAW_AB' and yawCases[q.yawTrial] and #q.yawResults<q.yawTrial then
+    q.yawResults[#q.yawResults+1]=yawResult(q,s,reason)
    end
    T.abort(m,s,reason)
    local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
@@ -381,6 +401,7 @@ function T.step(m,s,gas,diag,now)
   local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
   return g
  end
+ if q.stage=='YAW_AB' and diag and diag.transientOverstress then return abort('YAW_KINETIC_INTERRUPTED') end
  if q.stage=='ABORT' then
   if stopped(s) and good and gaps.ready then
    T.returnHome(m,s,q.reason or 'INTERRUPTED');return nil
@@ -497,6 +518,7 @@ function T.step(m,s,gas,diag,now)
  end
  if s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
  if not fresh or not gaps.ready then
+  if q.stage=='YAW_AB' and q.yawProbe then return abort('YAW_TELEMETRY_INTERRUPTED') end
   if s.time-q.stageSince<10 then
    local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.descentLimit=0;g.rotationBlocked=true;g.emergencyBrake=measuring or nil;return g
   end
@@ -531,8 +553,53 @@ function T.step(m,s,gas,diag,now)
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
   if math.abs(delta)<=.75 and stopped(s) and good then
    q.dwell=q.dwell or s.time
-   if s.time-q.dwell>=3 then q.entry=entry(s,gaps,diag);stage(q,s,'TURN') end
+   if s.time-q.dwell>=3 then
+    if q.index==1 and not q.yawResults then
+     q.yawResults={};q.yawTrial=1;q.yawOrigin=s.heading%360;stage(q,s,'YAW_AB')
+    else q.entry=entry(s,gaps,diag);stage(q,s,'TURN') end
+   end
   else q.dwell=nil end
+ elseif q.stage=='YAW_AB' then
+  m.phase='REALIGN'
+  if gaps.down<45 or math.abs(s.y-q.y)>2 then return abort('YAW_CLEARANCE_OR_HEIGHT') end
+  local case=yawCases[q.yawTrial]
+  local startHeading=(q.yawOrigin+(case.angle<0 and 170 or 0))%360
+  local target=(startHeading+case.angle)%360
+  local probe=q.yawProbe
+  if not probe then
+   -- Repeat an interrupted turn only after safely returning to its original
+   -- heading. That setup turn is not included in the measured interval.
+   g.heading=startHeading;g.alignTurn=true
+   if stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1 then
+    q.yawPrep=q.yawPrep or s.time
+    if s.time-q.yawPrep>=3 then
+     probe={started=s.time,target=target,entry=entry(s,gaps,diag),peakYaw=0,peakTilt=0,overshoot=0,maxDrift=0,assistRPM=0}
+     q.yawProbe=probe
+    end
+   else q.yawPrep=nil end
+  end
+  if probe then
+   g.heading=target;g.alignTurn=true;g.departureTurn=case.method=='T1_ASSIST'
+   local err=A.angle(s.heading,target)
+   probe.peakYaw=math.max(probe.peakYaw,math.abs(s.yawRate));probe.peakTilt=math.max(probe.peakTilt,s.tilt)
+   if math.abs(err)<=20 then probe.overshoot=math.max(probe.overshoot,err*(case.angle>0 and 1 or -1)) end
+   probe.maxDrift=math.max(probe.maxDrift,A.norm(s.x-probe.entry.x,s.z-probe.entry.z))
+   if probe.maxDrift>6 then return abort('YAW_DRIFT') end
+   if A.finite(diag.headingGoal) and math.abs(A.angle(diag.headingGoal,target))<.1 then
+    local assist=diag.allocation and diag.allocation.assistRPM
+    if A.finite(assist) then probe.assistRPM=math.max(probe.assistRPM,math.abs(assist)) end
+   end
+   if stopped(s) and math.abs(err)<=1 then probe.settledAt=probe.settledAt or s.time else probe.settledAt=nil end
+   if probe.settledAt and s.time-probe.settledAt>=3 then
+    q.yawResults[#q.yawResults+1]=yawResult(q,s)
+    q.yawProbe=nil;q.yawPrep=nil
+    if q.yawTrial<#yawCases then q.yawTrial=q.yawTrial+1;stage(q,s,'YAW_AB')
+    else
+     q.yawTrial=nil;q.entry=entry(s,gaps,diag);q.heading=(s.heading+180)%360;stage(q,s,'TURN')
+    end
+    g=goal(s,q);g.y=s.y;g.heading=s.heading;g.rotationBlocked=true
+   end
+  end
  elseif q.stage=='TURN' then
   if measuring and gaps.down<45 then return abort('FREE_AIR_CLEARANCE') end
   m.phase='REALIGN';g.alignTurn=true
@@ -656,7 +723,7 @@ function T.step(m,s,gas,diag,now)
  if measuring and g.measurementStage~=q.stage then
   g=goal(s,q);g.y=s.y;g.heading=s.heading;g.rotationBlocked=true
  end
- m.message='TEST '..q.stage..' '..(q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))..(q.prepBlocker and (' '..q.prepBlocker) or '')
+ m.message='TEST '..q.stage..' '..(q.yawTrial and ('SVÄNG '..q.yawTrial..'/'..#yawCases) or q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))..(q.prepBlocker and (' '..q.prepBlocker) or '')
  return g
 end
 return T

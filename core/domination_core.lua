@@ -367,7 +367,7 @@ local function navigate()
       Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
       local test=flight:view().testFlight
-      local testKey=test and (flight:view().flightId..':'..test.stage..':'..test.index)
+      local testKey=test and (flight:view().flightId..':'..test.stage..':'..test.index..':'..(test.yawTrial or 0))
       if testKey~=lastRecordedTest then
        if test then Rec.event('test.stage',{flightId=flight:view().flightId,test=test,pose={x=current.x,y=current.y,z=current.z,heading=current.heading,speed=current.speed}}) end
        lastRecordedTest=testKey

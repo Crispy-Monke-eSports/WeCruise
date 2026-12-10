@@ -29,6 +29,20 @@ for i,y in ipairs(heights) do
  assert(q.stage=='BAND' and q.y==y and q.index==i)
  s.y=y
  for _=1,7 do step() end
+ if i==1 then
+  for j,case in ipairs({{170,false},{0,true},{170,true},{0,false}}) do
+   assert(q.stage=='YAW_AB' and q.yawTrial==j)
+   local turn
+   for _=1,7 do turn=step() end
+   assert(turn.heading==case[1] and turn.departureTurn==case[2] and turn.alignTurn)
+   diag.headingGoal=case[1];diag.allocation={assistRPM=case[2] and 28 or nil}
+   s.heading=case[1]
+   for _=1,7 do step() end
+   local r=q.yawResults[j]
+   assert(r.seconds==.5 and r.assistAllocated==case[2] and r.headingError==0)
+  end
+  diag.headingGoal=nil;diag.allocation=nil
+ end
  assert(q.stage=='TURN' and q.entry.down==100 and q.entry.mass==C.referenceMass)
  local turn=step();assert(turn.alignTurn and turn.departureTurn)
  s.heading=q.heading

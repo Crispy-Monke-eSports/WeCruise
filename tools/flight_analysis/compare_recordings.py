@@ -11,7 +11,7 @@ CONTEXT_FIELDS = ("pressure", "mass", "height", "direction")
 STREAMS = ("pose", "physics", "navigation", "control", "motors", "motor_health",
            "balloons", "burners", "arrival", "events")
 TEST_GROUPS = {"results": "BRAKE", "navResults": "LOCAL_NAV",
-               "verticalResults": "VERTICAL", "faultResults": "TRIAL"}
+               "verticalResults": "VERTICAL", "faultResults": "TRIAL", "yawResults": "YAW_AB"}
 CLOCK_GRACE = 1.0  # Core navigation inputs beyond this gap cannot bound phase duration.
 
 
@@ -223,6 +223,7 @@ def run_metrics(rec):
         if sid != session:
             session, last, phase, last_nav, previous_phase = sid, {}, "UNKNOWN", None, None
             stage_entries.clear()
+            last_stage = None
         bounds = end_times.setdefault(sid, [t, t, 0])
         if t < bounds[1]:
             bounds[2] += 1
@@ -265,13 +266,15 @@ def run_metrics(rec):
         test = mapping(mapping(data.get("details")).get("test"))
         stage = test.get("stage")
         index = test.get("index")
-        trial = test.get("trial")
+        trial = test.get("yawTrial") if stage == "YAW_AB" else test.get("trial")
         # Never treat the resumed mid-test snapshot as a newly observed start.
         stage_key = (stage, index, trial)
         if isinstance(stage, str) and last_stage != stage_key:
             entry = entry_context(last, t)
             if stage in ("TURN", "ACCEL", "BRAKE", "UP", "DOWN") and type(index) is int and 1 <= index <= 4:
                 stage_entries.setdefault((stage, index), entry)
+            if stage == "YAW_AB" and type(trial) is int and 1 <= trial <= 4:
+                stage_entries.setdefault((stage, trial), entry)
             if stage in ("NAV_CRAB", "NAV_TURN", "NAV_FORWARD"):
                 stage_entries.setdefault((stage, 0), entry)
             if stage in TRIAL_ORDER and type(trial) is int and 1 <= trial <= len(TRIAL_ORDER):
@@ -293,7 +296,7 @@ def run_metrics(rec):
                     seen.add(identity)
                     stage_key = {"TRIAL": variant, "VERTICAL": variant, "LOCAL_NAV":
                                  {"CRAB": "NAV_CRAB", "TURN_THEN_FORWARD": "NAV_TURN"}.get(variant),
-                                 "TURN": "TURN", "ACCEL": "ACCEL", "BRAKE": "BRAKE"}[group]
+                                 "TURN": "TURN", "ACCEL": "ACCEL", "BRAKE": "BRAKE", "YAW_AB": "YAW_AB"}[group]
                     stage_number = ordinal if group not in ("TRIAL", "LOCAL_NAV") else (
                         0 if group == "LOCAL_NAV" else TRIAL_ORDER.index(variant) + 1
                         if variant in TRIAL_ORDER else -1)
@@ -304,6 +307,13 @@ def run_metrics(rec):
                     seconds = finite(detail, "seconds")
                     if group == "BRAKE" and finite(val, "startSpeed") is not None and ctx is not None:
                         ctx = {**ctx, "entrySpeed": finite(val, "startSpeed")}
+                    if group == "YAW_AB" and ctx is not None:
+                        # Use actual measured start after setup, not the pose at
+                        # the earlier stage-entry event; that event fences session.
+                        start = mapping(detail.get("entry"))
+                        ctx = {"height": finite(start, "y"), "direction": finite(start, "heading"),
+                               "pressure": finite(start, "pressure"), "mass": finite(start, "mass"),
+                               "entrySpeed": finite(start, "speed")}
                     latest_test[(group, field, i)] = {
                         "sessionId": sid, "gitCommit": commits.get(sid), "group": group,
                         "variant": variant, "index": ordinal,
@@ -363,7 +373,9 @@ def matching_issue(left, right):
         return "mass differs"
     if abs((a["direction"] - b["direction"] + 180) % 360 - 180) > 10:
         return "heading differs"
-    if left["group"] in ("ACCEL", "BRAKE", "LOCAL_NAV", "TRIAL"):
+    if left["group"] == "YAW_AB" and left["reported"].get("angle") != right["reported"].get("angle"):
+        return "turn direction differs"
+    if left["group"] in ("ACCEL", "BRAKE", "LOCAL_NAV", "TRIAL", "YAW_AB"):
         sa, sb = a.get("entrySpeed"), b.get("entrySpeed")
         if sa is None or sb is None or min(sa, sb) < 0 or abs(sa - sb) > .3:
             return "entry speed differs or is missing"
@@ -407,6 +419,30 @@ def compare_phases(runs):
     return pairs
 
 
+def yaw_comparisons(cases):
+    """Within a single recording and session, match each signed A/B turn."""
+    pairs = []
+    for base in cases:
+        detail = base["reported"]
+        angle = detail.get("angle")
+        if base["variant"] != "MAINS_ONLY" or base["group"] != "YAW_AB" or angle not in (-170, 170):
+            continue
+        for assisted in cases:
+            if (assisted["group"] != "YAW_AB" or assisted["variant"] != "T1_ASSIST" or
+                    base["recording"] != assisted["recording"] or base["sessionId"] != assisted["sessionId"] or
+                    base["gitCommit"] != assisted["gitCommit"] or
+                    base["testVersion"] != assisted["testVersion"] or
+                    not assisted["reported"].get("assistAllocated") or detail.get("assistAllocated") or
+                    matching_issue(base, assisted)):
+                continue
+            pairs.append({"recording": base["recording"], "angle": angle,
+                          "baseSeconds": base["seconds"], "assistedSeconds": assisted["seconds"],
+                          "deltaSeconds": assisted["seconds"] - base["seconds"],
+                          "assistedOvershoot": assisted["reported"].get("overshoot"),
+                          "baseOvershoot": detail.get("overshoot")})
+    return pairs
+
+
 def compare(recordings):
     runs = [run_metrics(rec) for rec in recordings]
     cases = []
@@ -440,6 +476,7 @@ def compare(recordings):
                       "candidateSession": b["sessionId"], "deltaSeconds": b["seconds"] - a["seconds"]})
     return {"version": 1, "runs": runs, "matchedCount": len(pairs), "matched": pairs,
             "excludedPairReasons": dict(sorted(reasons.items())), "matchedPhases": compare_phases(runs),
+            "yawComparisons": yaw_comparisons(cases),
             "interpretation": "Descriptive paired differences only; observational, not causal. "
                               "Phase time excludes gaps/reboots; no cross-clock duration."}
 
@@ -474,6 +511,14 @@ def markdown(report):
     for m in report["matchedPhases"]:
         row = (m["phase"], m["base"], m["candidate"], f"{m['deltaObservedSeconds']:+.3f}")
         lines.append("| " + " | ".join(map(cell, row)) + " |")
+    if report.get("yawComparisons"):
+        lines += ["", "## In-flight T1 A/B", "",
+                  "| Run | Turn (°) | Main motors (s) | With T1 (s) | Difference (s) |",
+                  "| --- | ---: | ---: | ---: | ---: |"]
+        for m in report["yawComparisons"]:
+            row = (m["recording"], m["angle"], m["baseSeconds"], m["assistedSeconds"],
+                   f"{m['deltaSeconds']:+.3f}")
+            lines.append("| " + " | ".join(map(cell, row)) + " |")
     if report["excludedPairReasons"]:
         lines += ["", "Excluded pairs:"]
         lines += [f"- {why}: {n}" for why, n in report["excludedPairReasons"].items()]

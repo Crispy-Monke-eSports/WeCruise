@@ -1,6 +1,6 @@
 -- Durable summaries only. This module never restores or grants flight authority.
 local J={};J.__index=J
-local streams={'results','navResults','verticalResults','faultResults'}
+local streams={'results','navResults','verticalResults','faultResults','yawResults'}
 local root='/data/test_results'
 local maxDocuments,maxQueue,maxBytes=256,64,8192
 

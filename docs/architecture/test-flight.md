@@ -10,6 +10,7 @@ Ingen teststart vid en alternativ landningsplats.
 
 | Moment | Vad vi vill få svar på |
 | --- | --- |
+| Fyra 170°-svängar på Y185 | A/B: huvudmotorer mot huvudmotorer med radargodkänd T1-hjälp. Båda varianterna körs åt båda håll. Tid till stabil kurs, översläng, sidodrift och allokerad T1-hjälp journalförs. |
 | Fyra fram- och återben, Y185 / Y165 / Y165 / Y185 | Hur mycket motorpådrag krävs för samma fart på respektive höjd? Varje höjd provas i båda riktningarna. Farttak 6 b/s; lokal radar eller tillgänglig bromsförmåga får sätta ett lägre tak. |
 | Kursvändning inför varje ben | Hur lång tid tar en verklig 180°-vändning med ordinarie girreglering? Recorder visar huvudmotorer, T1, girhastighet, bromsning och översläng. |
 | Bromsning efter varje ben | Hur lång blir den uppmätta stoppsträckan jämfört med modellens prognos? Ingångsfart, uppmätt sträcka och eventuell nödbroms särredovisas. |
@@ -25,6 +26,8 @@ får inte ersättas med ett antaget värde. Jämför samma riktning och överlap
 korridor från Recorder, med liknande massa och styrförutsättningar; skillnad
 i lufttryck mellan höjderna är en del av mätningen. Fartprov med samma farttak
 visar framför allt skillnad i pådrag, inte vilken höjd som har högst toppfart.
+
+En T1-sväng utan registrerad T1-allokering är inget bevis för att hjälpen är snabbare eller långsammare. Bekräfta faktisk utskrift och återläsning i Recorder, inte bara beordrad hjälp.
 
 Kampanjen ändrar inte kalibreringen från ett testresultat. Den använder
 ordinarie regulator och skydd, utan råa motororder, tömning av ballonger eller

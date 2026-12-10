@@ -204,7 +204,7 @@ function F:step(pose,gas,diag,now,searchClock)
  local goal=M.step(m,pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()
- elseif priorTest and m.testFlight and priorTest.stage~=m.testFlight.stage then self:clearIntent() end
+ elseif priorTest and m.testFlight and (priorTest.stage~=m.testFlight.stage or priorTest.yawTrial~=m.testFlight.yawTrial) then self:clearIntent() end
  self.store:publish(m);return goal
 end
 return F

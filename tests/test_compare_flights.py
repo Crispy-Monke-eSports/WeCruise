@@ -134,3 +134,19 @@ class TestPerformanceComparison(unittest.TestCase):
         self.assertEqual(cruise["p90AbsoluteErrorSecondsLower"], 1)
         b = fixture(self.root / "b", "b", [("b", COMMIT_B)], dropped=True, with_eta=True)
         self.assertEqual(run_metrics(Recording(b))["etaAccuracyByPhase"], {})
+
+class YawABMatching(unittest.TestCase):
+    def test_require_matched_direction_session_and_actual_assist_allocation(self):
+        from compare_recordings import yaw_comparisons
+        base = dict(group="YAW_AB", variant="MAINS_ONLY", recording=1, sessionId="a",
+                    gitCommit=COMMIT_A, testVersion=5, status="measured", seconds=90,
+                    entry=dict(height=185, direction=0, pressure=.7, mass=100, entrySpeed=0),
+                    reported=dict(angle=170, assistAllocated=False, overshoot=1))
+        assisted = {**base, "variant": "T1_ASSIST", "seconds": 73,
+                    "reported": dict(angle=170, assistAllocated=True, overshoot=2)}
+        self.assertEqual(yaw_comparisons([base, assisted])[0]["deltaSeconds"], -17)
+        for override in (dict(sessionId="b"), dict(status="incomplete"),
+                         dict(reported=dict(angle=-170, assistAllocated=True)),
+                         dict(reported=dict(angle=170, assistAllocated=False)),
+                         dict(entry={**base["entry"], "mass": 120})):
+            self.assertEqual(yaw_comparisons([base, {**assisted, **override}]), [])
