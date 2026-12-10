@@ -1,0 +1,6047 @@
+{
+  "survey_version": 1,
+  "source": {
+    "world_archive": "World Border Go BRRRR.zip",
+    "sublevel": "sublevels/r.1.0.0.slvls",
+    "sublevel_sha256": "a5a65e80820db6955a43e8001b928bd964e2e1878e98cdaa7a192bb090f022f7",
+    "active_sector": 31,
+    "modpack": "World border go brrr.mrpack",
+    "dependencies": {
+      "minecraft": "1.21.1",
+      "neoforge": "21.1.268"
+    },
+    "mods": [
+      "mods/Clumps-neoforge-1.21.1-19.0.0.1.jar",
+      "mods/CreateDragonsPlus-1.11.9.jar",
+      "mods/Design-n-Decor-1.21.1-2.2b.jar",
+      "mods/DnDesires-1.21.1-2.3a-BETA.jar",
+      "mods/Essential_1-5-2_neoforge_1-21-1.jar",
+      "mods/FarmersDelight-1.21.1-1.3.4.jar",
+      "mods/ImmediatelyFast-NeoForge-1.6.15+1.21.1.jar",
+      "mods/Jade-1.21.1-NeoForge-15.10.6.jar",
+      "mods/MoreMobGriefingOptions-1.21.1-3.0.2.jar",
+      "mods/SSRD-2.1.0-1.21.1.jar",
+      "mods/aerocopycats-1.1.1.jar",
+      "mods/aeronauticscompat-1.1.3.jar",
+      "mods/architectury-13.0.12-neoforge.jar",
+      "mods/bellsandwhistles-0.4.7-1.21.1.jar",
+      "mods/cc-tweaked-1.21.1-forge-1.122.0.jar",
+      "mods/cc_sable-neoforge-1.3.4.jar",
+      "mods/copycats-3.0.11+mc.1.21.1-neoforge.jar",
+      "mods/coroutil-neoforge-1.21.0-1.3.8.jar",
+      "mods/create-1.21.1-6.0.10.jar",
+      "mods/create-aeronautics-bundled-1.21.1-1.3.3.jar",
+      "mods/create-central-kitchen-2.6.2b.jar",
+      "mods/create-enchantment-industry-2.5.4b.jar",
+      "mods/create-extended-wrenches-1.21.1-2.0.2.jar",
+      "mods/create-new-age-1.2.0+neoforge-mc1.21.1.jar",
+      "mods/create_avionics-neoforge-1.21.1-0.7.0.jar",
+      "mods/create_compressed-2.2.0-neoforge-1.21.1.jar",
+      "mods/create_connected-1.3.4-mc1.21.1.jar",
+      "mods/create_copper_and_zinc-2.0.0-neoforge-1.21.1.jar",
+      "mods/create_flight_control-neoforge-0.8.5.jar",
+      "mods/create_jetpack-forge-5.2.1.jar",
+      "mods/create_mobile_packages-1.21.1-0.7.8.jar",
+      "mods/create_pattern_schematics-2.0.10.jar",
+      "mods/create_power_loader-2.0.5-mc1.21.1.jar",
+      "mods/create_ultimate_factory-2.2.4-neoforge-1.21.1.jar",
+      "mods/createaddition-1.7.2.jar",
+      "mods/createbigcannons-5.11.7+mc.1.21.1.jar",
+      "mods/createcobblestone-1.5.1+neoforge-1.21.1-160.jar",
+      "mods/createdeco-2.1.3.jar",
+      "mods/createdieselgenerators-1.21.1-1.3.16.jar",
+      "mods/creategoggles-1.21.1-6.1.1-[NEOFORGE].jar",
+      "mods/createliquidfuel-3.0.0-1.21.1.jar",
+      "mods/createpropulsion-2.0.jar",
+      "mods/createrenewablenaturalblocks-1.0.0.jar",
+      "mods/createschematicchecker-3.30.63-6.0-neoforge-1.21.1.jar",
+      "mods/cwb-5.0.0+1.21.0.neoforge.jar",
+      "mods/electroenergetics-1.21.1-1.1.4.jar",
+      "mods/entityculling-neoforge-1.12.2-mc1.21.1.jar",
+      "mods/ferritecore-7.0.3-neoforge.jar",
+      "mods/freecam-neoforge-1.3.0+mc1.21.jar",
+      "mods/geckolib-neoforge-1.21.1-4.9.6.jar",
+      "mods/interiors-1.21.1-neoforge-0.6.1.jar",
+      "mods/jei-1.21.1-neoforge-19.76.1.484.jar",
+      "mods/kotlinforforge-5.13.0-all.jar",
+      "mods/lambdynamiclights-4.8.11+1.21.1.jar",
+      "mods/lithium-neoforge-0.15.4+mc1.21.1.jar",
+      "mods/mezz_config-1.21.1-neoforge-0.7.1-standalone.jar",
+      "mods/modernfix-neoforge-5.28.0+mc1.21.1.jar",
+      "mods/pipeorgans-0.9.2.1+1.21.1.jar",
+      "mods/railways-0.3.0-beta.2+neoforge-mc1.21.1.jar",
+      "mods/ritchiesprojectilelib-2.1.2+mc.1.21.1-neoforge.jar",
+      "mods/sable-neoforge-1.21.1-2.0.6.jar",
+      "mods/sliceanddice-4.3.4-neoforge.jar",
+      "mods/sodium-neoforge-0.8.13+mc1.21.1.jar",
+      "mods/spark-1.10.124-neoforge.jar",
+      "mods/watut-neoforge-1.21.0-1.2.7.jar"
+    ],
+    "recorded_flight_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d",
+    "compared_main_commit": "68378cb6103112cac200507f74c605ae9c7d8f86"
+  },
+  "local_origin": [
+    20481039,
+    101,
+    20485128
+  ],
+  "bow_axis": "+Z",
+  "pose": {
+    "rotation_point": {
+      "z": 20485128.83942099,
+      "x": 20481039.583953865,
+      "y": 118.9220372012498
+    },
+    "position": {
+      "z": 500.02385785476235,
+      "x": 999.8914927351427,
+      "y": 90.73542776327855
+    },
+    "orientation": {
+      "z": 0.00010782629396999255,
+      "x": -8.23811351438053e-05,
+      "w": -0.7070205211639404,
+      "y": 0.7071930766105652
+    }
+  },
+  "static_hull": {
+    "block_count": 32715,
+    "block_entity_count": 1129,
+    "bounds": {
+      "min": [
+        -28,
+        0,
+        -49
+      ],
+      "max_inclusive": [
+        28,
+        40,
+        52
+      ]
+    },
+    "columns": 3502,
+    "previous_columns": 3706,
+    "changed_common_columns": [
+      {
+        "x": -26,
+        "z": -23,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_fence"
+      },
+      {
+        "x": -26,
+        "z": 37,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_fence"
+      },
+      {
+        "x": -23,
+        "z": -32,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -23,
+        "z": -28,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -23,
+        "z": 28,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -23,
+        "z": 32,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -17,
+        "z": -31,
+        "old_low": 15,
+        "saved_low": 19,
+        "saved_low_block": "minecraft:oak_trapdoor"
+      },
+      {
+        "x": -17,
+        "z": -29,
+        "old_low": 11,
+        "saved_low": 19,
+        "saved_low_block": "minecraft:oak_trapdoor"
+      },
+      {
+        "x": -10,
+        "z": -33,
+        "old_low": 20,
+        "saved_low": 7,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -9,
+        "z": -9,
+        "old_low": 4,
+        "saved_low": 3,
+        "saved_low_block": "minecraft:oak_slab"
+      },
+      {
+        "x": -7,
+        "z": -2,
+        "old_low": 2,
+        "saved_low": 1,
+        "saved_low_block": "simulated:white_handle"
+      },
+      {
+        "x": -7,
+        "z": 2,
+        "old_low": 2,
+        "saved_low": 1,
+        "saved_low_block": "simulated:white_handle"
+      },
+      {
+        "x": -7,
+        "z": 39,
+        "old_low": 9,
+        "saved_low": 7,
+        "saved_low_block": "simulated:laser_pointer"
+      },
+      {
+        "x": -4,
+        "z": -42,
+        "old_low": 16,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": -4,
+        "z": -41,
+        "old_low": 14,
+        "saved_low": 12,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 0,
+        "z": 38,
+        "old_low": 3,
+        "saved_low": 2,
+        "saved_low_block": "simulated:laser_pointer"
+      },
+      {
+        "x": 4,
+        "z": -42,
+        "old_low": 16,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 4,
+        "z": -41,
+        "old_low": 14,
+        "saved_low": 12,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 7,
+        "z": -2,
+        "old_low": 2,
+        "saved_low": 1,
+        "saved_low_block": "simulated:white_handle"
+      },
+      {
+        "x": 7,
+        "z": 2,
+        "old_low": 2,
+        "saved_low": 1,
+        "saved_low_block": "simulated:white_handle"
+      },
+      {
+        "x": 7,
+        "z": 39,
+        "old_low": 9,
+        "saved_low": 7,
+        "saved_low_block": "simulated:laser_pointer"
+      },
+      {
+        "x": 9,
+        "z": -9,
+        "old_low": 4,
+        "saved_low": 3,
+        "saved_low_block": "minecraft:oak_slab"
+      },
+      {
+        "x": 10,
+        "z": -33,
+        "old_low": 20,
+        "saved_low": 7,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 17,
+        "z": -31,
+        "old_low": 15,
+        "saved_low": 19,
+        "saved_low_block": "minecraft:oak_trapdoor"
+      },
+      {
+        "x": 17,
+        "z": -29,
+        "old_low": 11,
+        "saved_low": 19,
+        "saved_low_block": "minecraft:oak_trapdoor"
+      },
+      {
+        "x": 23,
+        "z": -32,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 23,
+        "z": -28,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 23,
+        "z": 28,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 23,
+        "z": 32,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_log"
+      },
+      {
+        "x": 26,
+        "z": -23,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_fence"
+      },
+      {
+        "x": 26,
+        "z": 37,
+        "old_low": 11,
+        "saved_low": 13,
+        "saved_low_block": "minecraft:oak_fence"
+      }
+    ],
+    "previous_only_columns": [
+      [
+        -33,
+        -31
+      ],
+      [
+        -33,
+        -29
+      ],
+      [
+        -33,
+        29
+      ],
+      [
+        -33,
+        31
+      ],
+      [
+        -32,
+        -31
+      ],
+      [
+        -32,
+        -29
+      ],
+      [
+        -32,
+        29
+      ],
+      [
+        -32,
+        31
+      ],
+      [
+        -31,
+        -32
+      ],
+      [
+        -31,
+        -28
+      ],
+      [
+        -31,
+        28
+      ],
+      [
+        -31,
+        32
+      ],
+      [
+        -30,
+        -32
+      ],
+      [
+        -30,
+        -28
+      ],
+      [
+        -30,
+        28
+      ],
+      [
+        -30,
+        32
+      ],
+      [
+        -29,
+        -32
+      ],
+      [
+        -29,
+        -28
+      ],
+      [
+        -29,
+        28
+      ],
+      [
+        -29,
+        32
+      ],
+      [
+        -28,
+        -32
+      ],
+      [
+        -28,
+        -28
+      ],
+      [
+        -28,
+        28
+      ],
+      [
+        -28,
+        32
+      ],
+      [
+        -27,
+        -36
+      ],
+      [
+        -27,
+        -35
+      ],
+      [
+        -27,
+        -34
+      ],
+      [
+        -27,
+        -33
+      ],
+      [
+        -27,
+        -32
+      ],
+      [
+        -27,
+        -28
+      ],
+      [
+        -27,
+        -27
+      ],
+      [
+        -27,
+        -26
+      ],
+      [
+        -27,
+        -25
+      ],
+      [
+        -27,
+        -24
+      ],
+      [
+        -27,
+        24
+      ],
+      [
+        -27,
+        25
+      ],
+      [
+        -27,
+        26
+      ],
+      [
+        -27,
+        27
+      ],
+      [
+        -27,
+        28
+      ],
+      [
+        -27,
+        32
+      ],
+      [
+        -27,
+        33
+      ],
+      [
+        -27,
+        34
+      ],
+      [
+        -27,
+        35
+      ],
+      [
+        -27,
+        36
+      ],
+      [
+        -26,
+        -38
+      ],
+      [
+        -26,
+        -31
+      ],
+      [
+        -26,
+        -29
+      ],
+      [
+        -26,
+        -22
+      ],
+      [
+        -26,
+        22
+      ],
+      [
+        -26,
+        29
+      ],
+      [
+        -26,
+        31
+      ],
+      [
+        -26,
+        38
+      ],
+      [
+        -24,
+        -38
+      ],
+      [
+        -24,
+        -37
+      ],
+      [
+        -24,
+        -31
+      ],
+      [
+        -24,
+        -29
+      ],
+      [
+        -24,
+        -23
+      ],
+      [
+        -24,
+        -22
+      ],
+      [
+        -24,
+        22
+      ],
+      [
+        -24,
+        23
+      ],
+      [
+        -24,
+        29
+      ],
+      [
+        -24,
+        31
+      ],
+      [
+        -24,
+        37
+      ],
+      [
+        -24,
+        38
+      ],
+      [
+        -23,
+        -36
+      ],
+      [
+        -23,
+        -35
+      ],
+      [
+        -23,
+        -34
+      ],
+      [
+        -23,
+        -33
+      ],
+      [
+        -23,
+        -27
+      ],
+      [
+        -23,
+        -26
+      ],
+      [
+        -23,
+        -25
+      ],
+      [
+        -23,
+        -24
+      ],
+      [
+        -23,
+        24
+      ],
+      [
+        -23,
+        25
+      ],
+      [
+        -23,
+        26
+      ],
+      [
+        -23,
+        27
+      ],
+      [
+        -23,
+        33
+      ],
+      [
+        -23,
+        34
+      ],
+      [
+        -23,
+        35
+      ],
+      [
+        -23,
+        36
+      ],
+      [
+        -22,
+        -32
+      ],
+      [
+        -22,
+        -28
+      ],
+      [
+        -22,
+        28
+      ],
+      [
+        -22,
+        32
+      ],
+      [
+        -21,
+        -32
+      ],
+      [
+        -21,
+        -28
+      ],
+      [
+        -21,
+        28
+      ],
+      [
+        -21,
+        32
+      ],
+      [
+        -20,
+        -32
+      ],
+      [
+        -20,
+        -28
+      ],
+      [
+        -20,
+        28
+      ],
+      [
+        -20,
+        32
+      ],
+      [
+        -19,
+        -32
+      ],
+      [
+        -19,
+        -28
+      ],
+      [
+        -19,
+        28
+      ],
+      [
+        -19,
+        32
+      ],
+      [
+        -18,
+        -31
+      ],
+      [
+        -18,
+        -29
+      ],
+      [
+        -18,
+        29
+      ],
+      [
+        -18,
+        31
+      ],
+      [
+        -17,
+        29
+      ],
+      [
+        -17,
+        31
+      ],
+      [
+        17,
+        29
+      ],
+      [
+        17,
+        31
+      ],
+      [
+        18,
+        -31
+      ],
+      [
+        18,
+        -29
+      ],
+      [
+        18,
+        29
+      ],
+      [
+        18,
+        31
+      ],
+      [
+        19,
+        -32
+      ],
+      [
+        19,
+        -28
+      ],
+      [
+        19,
+        28
+      ],
+      [
+        19,
+        32
+      ],
+      [
+        20,
+        -32
+      ],
+      [
+        20,
+        -28
+      ],
+      [
+        20,
+        28
+      ],
+      [
+        20,
+        32
+      ],
+      [
+        21,
+        -32
+      ],
+      [
+        21,
+        -28
+      ],
+      [
+        21,
+        28
+      ],
+      [
+        21,
+        32
+      ],
+      [
+        22,
+        -32
+      ],
+      [
+        22,
+        -28
+      ],
+      [
+        22,
+        28
+      ],
+      [
+        22,
+        32
+      ],
+      [
+        23,
+        -36
+      ],
+      [
+        23,
+        -35
+      ],
+      [
+        23,
+        -34
+      ],
+      [
+        23,
+        -33
+      ],
+      [
+        23,
+        -27
+      ],
+      [
+        23,
+        -26
+      ],
+      [
+        23,
+        -25
+      ],
+      [
+        23,
+        -24
+      ],
+      [
+        23,
+        24
+      ],
+      [
+        23,
+        25
+      ],
+      [
+        23,
+        26
+      ],
+      [
+        23,
+        27
+      ],
+      [
+        23,
+        33
+      ],
+      [
+        23,
+        34
+      ],
+      [
+        23,
+        35
+      ],
+      [
+        23,
+        36
+      ],
+      [
+        24,
+        -38
+      ],
+      [
+        24,
+        -37
+      ],
+      [
+        24,
+        -31
+      ],
+      [
+        24,
+        -29
+      ],
+      [
+        24,
+        -23
+      ],
+      [
+        24,
+        -22
+      ],
+      [
+        24,
+        22
+      ],
+      [
+        24,
+        23
+      ],
+      [
+        24,
+        29
+      ],
+      [
+        24,
+        31
+      ],
+      [
+        24,
+        37
+      ],
+      [
+        24,
+        38
+      ],
+      [
+        26,
+        -38
+      ],
+      [
+        26,
+        -31
+      ],
+      [
+        26,
+        -29
+      ],
+      [
+        26,
+        -22
+      ],
+      [
+        26,
+        22
+      ],
+      [
+        26,
+        29
+      ],
+      [
+        26,
+        31
+      ],
+      [
+        26,
+        38
+      ],
+      [
+        27,
+        -36
+      ],
+      [
+        27,
+        -35
+      ],
+      [
+        27,
+        -34
+      ],
+      [
+        27,
+        -33
+      ],
+      [
+        27,
+        -32
+      ],
+      [
+        27,
+        -28
+      ],
+      [
+        27,
+        -27
+      ],
+      [
+        27,
+        -26
+      ],
+      [
+        27,
+        -25
+      ],
+      [
+        27,
+        -24
+      ],
+      [
+        27,
+        24
+      ],
+      [
+        27,
+        25
+      ],
+      [
+        27,
+        26
+      ],
+      [
+        27,
+        27
+      ],
+      [
+        27,
+        28
+      ],
+      [
+        27,
+        32
+      ],
+      [
+        27,
+        33
+      ],
+      [
+        27,
+        34
+      ],
+      [
+        27,
+        35
+      ],
+      [
+        27,
+        36
+      ],
+      [
+        28,
+        -32
+      ],
+      [
+        28,
+        -28
+      ],
+      [
+        28,
+        28
+      ],
+      [
+        28,
+        32
+      ],
+      [
+        29,
+        -32
+      ],
+      [
+        29,
+        -28
+      ],
+      [
+        29,
+        28
+      ],
+      [
+        29,
+        32
+      ],
+      [
+        30,
+        -32
+      ],
+      [
+        30,
+        -28
+      ],
+      [
+        30,
+        28
+      ],
+      [
+        30,
+        32
+      ],
+      [
+        31,
+        -32
+      ],
+      [
+        31,
+        -28
+      ],
+      [
+        31,
+        28
+      ],
+      [
+        31,
+        32
+      ],
+      [
+        32,
+        -31
+      ],
+      [
+        32,
+        -29
+      ],
+      [
+        32,
+        29
+      ],
+      [
+        32,
+        31
+      ],
+      [
+        33,
+        -31
+      ],
+      [
+        33,
+        -29
+      ],
+      [
+        33,
+        29
+      ],
+      [
+        33,
+        31
+      ]
+    ],
+    "lowerRows_x_minus33_to_plus33": {
+      "-49": "...............................MLLLM...............................",
+      "-48": ".............................LKJJJJJKL.............................",
+      "-47": "............................LKJIIIIIJKL............................",
+      "-46": "...........................MKJIIHHHIIJKM...........................",
+      "-45": "...........................LJIIHHHHHIIJL...........................",
+      "-44": ".........................LJIHGGFFFFFGGHIJL.........................",
+      "-43": "...................JJKKKKKKIHHGGFDFGGHHIKKKKKKJJ...................",
+      "-42": ".................DGIIJJJJJIIGDGFFDFFGDGIIJJJJJIIGD.................",
+      "-41": ".................CGIIJJJJJIIGCFFECEFFCGIIJJJJJIIGC.................",
+      "-40": ".................BGIIJJJJJIIGBEEECEEEBGIIJJJJJIIGB.................",
+      "-39": ".....DCCCCBBB....BAIIJJJJJIIAAJJJCJJJAAIIJJJJJIIAB....BBBCCCCD.....",
+      "-38": "......D....DBBB..B9IIJJJJJII9AJJIBIJJA9IIJJJJJII9B..BBBD....D......",
+      "-37": "......DD.....DBB.A98IJJJJJI89AABBBBBAA98IJJJJJI89A.BBD.....DD......",
+      "-36": ".......D......DBBA988JJJJJ889AADCBCDAA988JJJJJ889ABBD......D.......",
+      "-35": ".......D.......DBA9887JJJ7889AAABABAAA9887JJJ7889ABD.......D.......",
+      "-34": ".......DD.......BB98877J77889AAAA9AAAA98877J77889BB.......DD.......",
+      "-33": "........D.......DB988777778899A77677A998877777889BD.......D........",
+      "-32": "........DDD.....JB9887777788997444447998877777889BJ.....DDD........",
+      "-31": "........D.DDDDD.JB9887777788974443444798877777889BJ.DDDDD.D........",
+      "-30": "........CDDDDDDDDB9887777788744333334478877777889BDDDDDDDDC........",
+      "-29": "........D.DDDDD.JB9887777787443333333447877777889BJ.DDDDD.D........",
+      "-28": "........DDD.....JB9887777787443332333447877777889BJ.....DDD........",
+      "-27": "........D......JIB9887777787443322233447877777889BIJ......D........",
+      "-26": ".......DD......JBB9887777774433322233344777777889BBJ......DD.......",
+      "-25": ".......D.......DBB9887777774433222223344777777889BBD.......D.......",
+      "-24": ".......D......DBBI9887777774433222223344777777889IBBD......D.......",
+      "-23": "......DD.....DBBJI9887777774432221222344777777889IJBBD.....DD......",
+      "-22": "......D....DBBBJJJI88777776433222122233467777788IJJJBBBD....D......",
+      "-21": ".....DCCCCBBB.KJJJJI877777643322101223346777778IJJJJK.BBBCCCCD.....",
+      "-20": "..............KJJJJJJ7777764322111112234677777JJJJJJK..............",
+      "-19": "..............KJJJJJJJ77776322111111122367777JJJJJJJK..............",
+      "-18": "..............KJJJJIJJJ777632111111111236777JJJIJJJJK..............",
+      "-17": "..............KJJJJHEDCB9732211111111122379BCDEHJJJJK..............",
+      "-16": "..............KJJJJIFECB9632211110111122369BCEFIJJJJK..............",
+      "-15": "..............KJJJJIFEC993221111000111122399CEFIJJJJK..............",
+      "-14": "..............KJJJJIFEC983221110000011122389CEFIJJJJK..............",
+      "-13": ".............KKJJJJHFEC973221100000001122379CEFHJJJJKK.............",
+      "-12": ".............KJJJJJHFEC963211000000000112369CEFHJJJJJK.............",
+      "-11": ".............JJJJJHEDCB862210000000000012268BCDEHJJJJJ.............",
+      "-10": ".............KJJJJJGEDC952211000000000112259CDEGJJJJJK.............",
+      "-9": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
+      "-8": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
+      "-7": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "-6": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "-5": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "-4": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "-3": ".............KJJJJHFDCA732200000000000002237ACDFHJJJJK.............",
+      "-2": ".............KJJJJHFDCA743100000000000001347ACDFHJJJJK.............",
+      "-1": ".............KJJJJHFDCA754000000000000000457ACDFHJJJJK.............",
+      "0": ".............JJJJHFDCB97550000000000000005579BCDFHJJJJ.............",
+      "1": ".............KJJJJHFDCA754000000000000000457ACDFHJJJJK.............",
+      "2": ".............KJJJJHFDCA743100000000000001347ACDFHJJJJK.............",
+      "3": ".............KJJJJHFDCA732200000000000002237ACDFHJJJJK.............",
+      "4": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "5": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "6": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "7": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "8": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
+      "9": ".............KJJJJIGEDB842210000000000012248BDEGIJJJJK.............",
+      "10": ".............KJJJJJGEDC952211000000000112259CDEGJJJJJK.............",
+      "11": ".............JJJJJHEDCB862210000000000012268BCDEHJJJJJ.............",
+      "12": ".............KJJJJJHFEC963211000000000112369CEFHJJJJJK.............",
+      "13": ".............KKJJJJHFEC963221100000001122369CEFHJJJJKK.............",
+      "14": "..............KJJJJIFEC963221110000011122369CEFIJJJJK..............",
+      "15": "..............KJJJJIFEC963221111000111122369CEFIJJJJK..............",
+      "16": "..............KJJJJIFEC963221111101111122369CEFIJJJJK..............",
+      "17": "..............KJJJJJFED963221111101111122369DEFJJJJJK..............",
+      "18": "...............JJIIHFED853321111101111123358DEFHIIJJ...............",
+      "19": "................KKKJHFD974321111101111123479DFHJKKK................",
+      "20": "..................NKHFDA8432211110111122348ADFHKN..................",
+      "21": ".....DCCCCBBB......KHFEC8432211110111122348CEFHK......BBBCCCCD.....",
+      "22": "......D....DBBB...KJGFDC8432211110111122348CDFGJK...BBBD....D......",
+      "23": "......DD.....DBB...LIGEA8433211111111123348AEGIL...BBD.....DD......",
+      "24": ".......D......DBB..LIGFA9433211111111123349AFGIL..BBD......D.......",
+      "25": ".......D.......DB..MJHGA9433211111111123349AGHJM..BD.......D.......",
+      "26": ".......DD.......BB.NJIGA9543221111111223459AGIJN.BB.......DD.......",
+      "27": "........D.......DBCDDDCA9543221111111223459ACDDDCBD.......D........",
+      "28": "........DDD......B..KIHA8543222111112223458AHIK..B......DDD........",
+      "29": "........D.DDDDD..B..LIHA8543222111112223458AHIL..B..DDDDD.D........",
+      "30": "........CDDDDDDDDBDDDDDA8643322211122233468ADDDDDBDDDDDDDDC........",
+      "31": "........D.DDDDD..B...KIA9643322221222233469AIK...B..DDDDD.D........",
+      "32": "........DDD......B...LKA9744332222222334479AKL...B......DDD........",
+      "33": "........D.......DBCDDDCA8644332222222334468ACDDDCBD.......D........",
+      "34": ".......DD.......BB....KB9844332222222334489BK....BB.......DD.......",
+      "35": ".......D.......DB.....KBA84443322222334448ABK.....BD.......D.......",
+      "36": ".......D......DBB.....LBA97443332223334479ABL.....BBD......D.......",
+      "37": "......DD.....DBB......NKB97443333233334479BKN......BBD.....DD......",
+      "38": "......D....DBBB........LB96443333233334469BL........BBBD....D......",
+      "39": ".....DCCCCBBB..........MBA754433333334457ABM..........BBBCCCCD.....",
+      "40": "........................KBA7443333333447ABK........................",
+      "41": "........................MBA7444333334447ABM........................",
+      "42": ".........................LBA54443334445ABL.........................",
+      "43": ".........................MBA74444444447ABM.........................",
+      "44": ".........................LJBA754444457ABJL.........................",
+      "45": "...........................LBAA77677AABL...........................",
+      "46": "...........................MKJBAA9AABJKM...........................",
+      "47": "............................LKJBBABBJKL............................",
+      "48": ".............................LKJJAJJKL.............................",
+      "49": "...............................MLALM...............................",
+      "50": ".................................B.................................",
+      "51": ".................................B.................................",
+      "52": ".................................C................................."
+    },
+    "encoding": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+  },
+  "controllers": {
+    "M1": {
+      "peripheral": "ship_Create_RotationSpeedController_6",
+      "mount": [
+        3,
+        12,
+        -30
+      ],
+      "saved_target_rpm": 0,
+      "saved_network_rpm": -64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        3,
+        12,
+        -29
+      ],
+      "bearings": [
+        "aft_port_1"
+      ]
+    },
+    "M2": {
+      "peripheral": "ship_Create_RotationSpeedController_3",
+      "mount": [
+        -3,
+        12,
+        -30
+      ],
+      "saved_target_rpm": 0,
+      "saved_network_rpm": -64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        -3,
+        12,
+        -29
+      ],
+      "bearings": [
+        "aft_starboard_2"
+      ]
+    },
+    "T1": {
+      "peripheral": "ship_Create_RotationSpeedController_5",
+      "mount": [
+        0,
+        14,
+        -36
+      ],
+      "saved_target_rpm": 0,
+      "saved_network_rpm": 0.0,
+      "saved_network_id": null,
+      "saved_source": null,
+      "bearings": [
+        "aft_port_0",
+        "aft_starboard_3"
+      ]
+    },
+    "S1": {
+      "peripheral": "ship_Create_RotationSpeedController_10",
+      "mount": [
+        6,
+        15,
+        30
+      ],
+      "saved_target_rpm": -44,
+      "saved_network_rpm": 64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        6,
+        15,
+        31
+      ],
+      "bearings": [
+        "fore_port_0",
+        "fore_port_1"
+      ]
+    },
+    "S2": {
+      "peripheral": "ship_Create_RotationSpeedController_2",
+      "mount": [
+        -6,
+        15,
+        30
+      ],
+      "saved_target_rpm": -43,
+      "saved_network_rpm": 64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        -6,
+        15,
+        31
+      ],
+      "bearings": [
+        "fore_starboard_0",
+        "fore_starboard_1"
+      ]
+    },
+    "S3": {
+      "peripheral": "ship_Create_RotationSpeedController_7",
+      "mount": [
+        3,
+        14,
+        -30
+      ],
+      "saved_target_rpm": -44,
+      "saved_network_rpm": -64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        3,
+        14,
+        -29
+      ],
+      "bearings": [
+        "aft_port_2",
+        "aft_port_3"
+      ]
+    },
+    "S4": {
+      "peripheral": "ship_Create_RotationSpeedController_4",
+      "mount": [
+        -3,
+        14,
+        -30
+      ],
+      "saved_target_rpm": -43,
+      "saved_network_rpm": -64.0,
+      "saved_network_id": "4e21019389419076",
+      "saved_source": [
+        -3,
+        14,
+        -29
+      ],
+      "bearings": [
+        "aft_starboard_0",
+        "aft_starboard_1"
+      ]
+    }
+  },
+  "rotors": {
+    "fore_port_1": {
+      "mount": [
+        25,
+        14,
+        30
+      ],
+      "axis": 2,
+      "facing": "up",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": 0.5,
+      "axialMax": 1.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -4
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -4
+        ],
+        [
+          -2,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          4
+        ],
+        [
+          2,
+          0,
+          -6
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -3,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          -6
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          6
+        ],
+        [
+          3,
+          0,
+          2
+        ],
+        [
+          -4,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          2
+        ],
+        [
+          -5,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          2
+        ],
+        [
+          -6,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -3
+        ],
+        [
+          -2,
+          0,
+          3
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          3
+        ],
+        [
+          2,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -3,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -5
+        ],
+        [
+          -2,
+          0,
+          5
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          5
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          4,
+          0,
+          1
+        ],
+        [
+          -5,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          5,
+          0,
+          1
+        ],
+        [
+          -6,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          6,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "fore_port_0": {
+      "mount": [
+        25,
+        12,
+        30
+      ],
+      "axis": 2,
+      "facing": "down",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -1,
+          0,
+          -4
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -4
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4
+        ],
+        [
+          -1,
+          0,
+          -6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          6
+        ],
+        [
+          -2,
+          0,
+          -6
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          2,
+          0,
+          6
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          -1
+        ],
+        [
+          -6,
+          0,
+          1
+        ],
+        [
+          4,
+          0,
+          -1
+        ],
+        [
+          -5,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          -1
+        ],
+        [
+          -4,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -3
+        ],
+        [
+          1,
+          0,
+          3
+        ],
+        [
+          -2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          3
+        ],
+        [
+          -1,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          1,
+          0,
+          5
+        ],
+        [
+          -2,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          2,
+          0,
+          5
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -2
+        ],
+        [
+          5,
+          0,
+          -2
+        ],
+        [
+          -6,
+          0,
+          2
+        ],
+        [
+          4,
+          0,
+          -2
+        ],
+        [
+          -5,
+          0,
+          2
+        ],
+        [
+          3,
+          0,
+          -2
+        ],
+        [
+          -4,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -2
+        ],
+        [
+          -3,
+          0,
+          2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "aft_starboard_0": {
+      "mount": [
+        -25,
+        12,
+        -30
+      ],
+      "axis": 2,
+      "facing": "down",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -4
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -4
+        ],
+        [
+          -2,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          4
+        ],
+        [
+          2,
+          0,
+          -6
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -3,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          -6
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          6
+        ],
+        [
+          3,
+          0,
+          2
+        ],
+        [
+          -4,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          2
+        ],
+        [
+          -5,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          2
+        ],
+        [
+          -6,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -3
+        ],
+        [
+          -2,
+          0,
+          3
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          3
+        ],
+        [
+          2,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -3,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -5
+        ],
+        [
+          -2,
+          0,
+          5
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          5
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          4,
+          0,
+          1
+        ],
+        [
+          -5,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          5,
+          0,
+          1
+        ],
+        [
+          -6,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          6,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "aft_starboard_1": {
+      "mount": [
+        -25,
+        14,
+        -30
+      ],
+      "axis": 2,
+      "facing": "up",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": 0.5,
+      "axialMax": 1.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -1,
+          0,
+          -4
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -4
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4
+        ],
+        [
+          -1,
+          0,
+          -6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          6
+        ],
+        [
+          -2,
+          0,
+          -6
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          2,
+          0,
+          6
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          -1
+        ],
+        [
+          -6,
+          0,
+          1
+        ],
+        [
+          4,
+          0,
+          -1
+        ],
+        [
+          -5,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          -1
+        ],
+        [
+          -4,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -3
+        ],
+        [
+          1,
+          0,
+          3
+        ],
+        [
+          -2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          3
+        ],
+        [
+          -1,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          1,
+          0,
+          5
+        ],
+        [
+          -2,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          2,
+          0,
+          5
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -2
+        ],
+        [
+          5,
+          0,
+          -2
+        ],
+        [
+          -6,
+          0,
+          2
+        ],
+        [
+          4,
+          0,
+          -2
+        ],
+        [
+          -5,
+          0,
+          2
+        ],
+        [
+          3,
+          0,
+          -2
+        ],
+        [
+          -4,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -2
+        ],
+        [
+          -3,
+          0,
+          2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "fore_starboard_0": {
+      "mount": [
+        -25,
+        12,
+        30
+      ],
+      "axis": 2,
+      "facing": "down",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -4
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -4
+        ],
+        [
+          -2,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          4
+        ],
+        [
+          2,
+          0,
+          -6
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -3,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          -6
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          6
+        ],
+        [
+          3,
+          0,
+          2
+        ],
+        [
+          -4,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          2
+        ],
+        [
+          -5,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          2
+        ],
+        [
+          -6,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -3
+        ],
+        [
+          -2,
+          0,
+          3
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          3
+        ],
+        [
+          2,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -3,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -5
+        ],
+        [
+          -2,
+          0,
+          5
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          5
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          4,
+          0,
+          1
+        ],
+        [
+          -5,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          5,
+          0,
+          1
+        ],
+        [
+          -6,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          6,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "fore_starboard_1": {
+      "mount": [
+        -25,
+        14,
+        30
+      ],
+      "axis": 2,
+      "facing": "up",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": 0.5,
+      "axialMax": 1.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -1,
+          0,
+          -4
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -4
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4
+        ],
+        [
+          -1,
+          0,
+          -6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          6
+        ],
+        [
+          -2,
+          0,
+          -6
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          2,
+          0,
+          6
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          -1
+        ],
+        [
+          -6,
+          0,
+          1
+        ],
+        [
+          4,
+          0,
+          -1
+        ],
+        [
+          -5,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          -1
+        ],
+        [
+          -4,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -3
+        ],
+        [
+          1,
+          0,
+          3
+        ],
+        [
+          -2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          3
+        ],
+        [
+          -1,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          1,
+          0,
+          5
+        ],
+        [
+          -2,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          2,
+          0,
+          5
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -2
+        ],
+        [
+          5,
+          0,
+          -2
+        ],
+        [
+          -6,
+          0,
+          2
+        ],
+        [
+          4,
+          0,
+          -2
+        ],
+        [
+          -5,
+          0,
+          2
+        ],
+        [
+          3,
+          0,
+          -2
+        ],
+        [
+          -4,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -2
+        ],
+        [
+          -3,
+          0,
+          2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "aft_starboard_3": {
+      "mount": [
+        -3,
+        13,
+        -36
+      ],
+      "axis": 1,
+      "facing": "west",
+      "sails_saved": 8,
+      "assembled_block_count": 9,
+      "radiusSquared": 6.5,
+      "radius": 2.5495097567963922,
+      "previous_radiusSquared": 48.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          0,
+          -2,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ],
+      "saved_stress_per_rpm": null
+    },
+    "aft_starboard_2": {
+      "mount": [
+        -10,
+        13,
+        -32
+      ],
+      "axis": 3,
+      "facing": "north",
+      "sails_saved": 56,
+      "assembled_block_count": 57,
+      "radiusSquared": 32.5,
+      "radius": 5.70087712549569,
+      "previous_radiusSquared": 42.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -3,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          -4,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          0
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          1,
+          -5,
+          0
+        ],
+        [
+          5,
+          -1,
+          0
+        ],
+        [
+          0,
+          -5,
+          0
+        ],
+        [
+          4,
+          -1,
+          0
+        ],
+        [
+          -1,
+          5,
+          0
+        ],
+        [
+          -5,
+          1,
+          0
+        ],
+        [
+          3,
+          -1,
+          0
+        ],
+        [
+          0,
+          5,
+          0
+        ],
+        [
+          -4,
+          1,
+          0
+        ],
+        [
+          -1,
+          -5,
+          0
+        ],
+        [
+          2,
+          -1,
+          0
+        ],
+        [
+          -3,
+          1,
+          0
+        ],
+        [
+          1,
+          5,
+          0
+        ],
+        [
+          1,
+          -1,
+          0
+        ],
+        [
+          -2,
+          1,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          -1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -1,
+          -1,
+          0
+        ],
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          -4,
+          -1,
+          0
+        ],
+        [
+          4,
+          1,
+          0
+        ],
+        [
+          -5,
+          -1,
+          0
+        ],
+        [
+          5,
+          1,
+          0
+        ],
+        [
+          3,
+          -2,
+          0
+        ],
+        [
+          2,
+          -2,
+          0
+        ],
+        [
+          -3,
+          2,
+          0
+        ],
+        [
+          -2,
+          2,
+          0
+        ],
+        [
+          0,
+          -2,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          -1,
+          -2,
+          0
+        ],
+        [
+          1,
+          2,
+          0
+        ],
+        [
+          -2,
+          -2,
+          0
+        ],
+        [
+          2,
+          2,
+          0
+        ],
+        [
+          0,
+          -3,
+          0
+        ],
+        [
+          0,
+          3,
+          0
+        ],
+        [
+          -1,
+          -3,
+          0
+        ],
+        [
+          1,
+          3,
+          0
+        ],
+        [
+          -2,
+          -3,
+          0
+        ],
+        [
+          2,
+          3,
+          0
+        ],
+        [
+          1,
+          -4,
+          0
+        ],
+        [
+          0,
+          -4,
+          0
+        ],
+        [
+          -1,
+          4,
+          0
+        ],
+        [
+          0,
+          4,
+          0
+        ],
+        [
+          -1,
+          -4,
+          0
+        ],
+        [
+          1,
+          4,
+          0
+        ]
+      ],
+      "saved_stress_per_rpm": null
+    },
+    "aft_port_0": {
+      "mount": [
+        3,
+        13,
+        -36
+      ],
+      "axis": 1,
+      "facing": "east",
+      "sails_saved": 8,
+      "assembled_block_count": 9,
+      "radiusSquared": 6.5,
+      "radius": 2.5495097567963922,
+      "previous_radiusSquared": 48.5,
+      "axialMin": 0.5,
+      "axialMax": 1.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          0,
+          -2,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ]
+      ],
+      "saved_stress_per_rpm": null
+    },
+    "aft_port_1": {
+      "mount": [
+        10,
+        13,
+        -32
+      ],
+      "axis": 3,
+      "facing": "north",
+      "sails_saved": 56,
+      "assembled_block_count": 57,
+      "radiusSquared": 32.5,
+      "radius": 5.70087712549569,
+      "previous_radiusSquared": 42.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -3,
+          0,
+          0
+        ],
+        [
+          3,
+          0,
+          0
+        ],
+        [
+          -4,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          0
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          1,
+          -5,
+          0
+        ],
+        [
+          5,
+          -1,
+          0
+        ],
+        [
+          0,
+          -5,
+          0
+        ],
+        [
+          4,
+          -1,
+          0
+        ],
+        [
+          -1,
+          5,
+          0
+        ],
+        [
+          -5,
+          1,
+          0
+        ],
+        [
+          0,
+          5,
+          0
+        ],
+        [
+          -4,
+          1,
+          0
+        ],
+        [
+          -1,
+          -5,
+          0
+        ],
+        [
+          1,
+          5,
+          0
+        ],
+        [
+          1,
+          -1,
+          0
+        ],
+        [
+          0,
+          -1,
+          0
+        ],
+        [
+          -1,
+          1,
+          0
+        ],
+        [
+          0,
+          1,
+          0
+        ],
+        [
+          -1,
+          -1,
+          0
+        ],
+        [
+          1,
+          1,
+          0
+        ],
+        [
+          -2,
+          -1,
+          0
+        ],
+        [
+          2,
+          1,
+          0
+        ],
+        [
+          -3,
+          -1,
+          0
+        ],
+        [
+          3,
+          1,
+          0
+        ],
+        [
+          -4,
+          -1,
+          0
+        ],
+        [
+          4,
+          1,
+          0
+        ],
+        [
+          -5,
+          -1,
+          0
+        ],
+        [
+          5,
+          1,
+          0
+        ],
+        [
+          2,
+          -2,
+          0
+        ],
+        [
+          1,
+          -2,
+          0
+        ],
+        [
+          -2,
+          2,
+          0
+        ],
+        [
+          0,
+          -2,
+          0
+        ],
+        [
+          -1,
+          2,
+          0
+        ],
+        [
+          0,
+          2,
+          0
+        ],
+        [
+          -2,
+          -2,
+          0
+        ],
+        [
+          2,
+          2,
+          0
+        ],
+        [
+          -3,
+          -2,
+          0
+        ],
+        [
+          3,
+          2,
+          0
+        ],
+        [
+          2,
+          -3,
+          0
+        ],
+        [
+          1,
+          -3,
+          0
+        ],
+        [
+          -2,
+          3,
+          0
+        ],
+        [
+          0,
+          -3,
+          0
+        ],
+        [
+          -1,
+          3,
+          0
+        ],
+        [
+          0,
+          3,
+          0
+        ],
+        [
+          1,
+          -4,
+          0
+        ],
+        [
+          0,
+          -4,
+          0
+        ],
+        [
+          -1,
+          4,
+          0
+        ],
+        [
+          0,
+          4,
+          0
+        ],
+        [
+          -1,
+          -4,
+          0
+        ],
+        [
+          1,
+          4,
+          0
+        ]
+      ],
+      "saved_stress_per_rpm": null
+    },
+    "aft_port_3": {
+      "mount": [
+        25,
+        14,
+        -30
+      ],
+      "axis": 2,
+      "facing": "up",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": 0.5,
+      "axialMax": 1.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -4
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -4
+        ],
+        [
+          -2,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          4
+        ],
+        [
+          2,
+          0,
+          -6
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -3,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          -6
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          6
+        ],
+        [
+          3,
+          0,
+          2
+        ],
+        [
+          -4,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          6
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          4,
+          0,
+          2
+        ],
+        [
+          -5,
+          0,
+          -2
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          5,
+          0,
+          2
+        ],
+        [
+          -6,
+          0,
+          -2
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          6,
+          0,
+          2
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -3
+        ],
+        [
+          -2,
+          0,
+          3
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -2,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          3
+        ],
+        [
+          2,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          -3,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          -5
+        ],
+        [
+          -2,
+          0,
+          5
+        ],
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          -4,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          5
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          4,
+          0,
+          1
+        ],
+        [
+          -5,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          5,
+          0,
+          1
+        ],
+        [
+          -6,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          6,
+          0,
+          1
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    },
+    "aft_port_2": {
+      "mount": [
+        25,
+        12,
+        -30
+      ],
+      "axis": 2,
+      "facing": "down",
+      "sails_saved": 84,
+      "assembled_block_count": 85,
+      "radiusSquared": 74.5,
+      "radius": 8.631338250816034,
+      "previous_radiusSquared": 74.5,
+      "axialMin": -1.5,
+      "axialMax": -0.5,
+      "contraption_local_blocks": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          0
+        ],
+        [
+          -2,
+          0,
+          2
+        ],
+        [
+          1,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -2
+        ],
+        [
+          -2,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          -2
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          -2,
+          0,
+          -2
+        ],
+        [
+          2,
+          0,
+          2
+        ],
+        [
+          -1,
+          0,
+          -4
+        ],
+        [
+          -5,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          4
+        ],
+        [
+          -2,
+          0,
+          -4
+        ],
+        [
+          5,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -6
+        ],
+        [
+          -6,
+          0,
+          0
+        ],
+        [
+          2,
+          0,
+          4
+        ],
+        [
+          -1,
+          0,
+          -6
+        ],
+        [
+          6,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          6
+        ],
+        [
+          -7,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          -8
+        ],
+        [
+          1,
+          0,
+          6
+        ],
+        [
+          -2,
+          0,
+          -6
+        ],
+        [
+          7,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          -8
+        ],
+        [
+          -8,
+          0,
+          0
+        ],
+        [
+          -1,
+          0,
+          8
+        ],
+        [
+          2,
+          0,
+          6
+        ],
+        [
+          -1,
+          0,
+          -8
+        ],
+        [
+          8,
+          0,
+          0
+        ],
+        [
+          0,
+          0,
+          8
+        ],
+        [
+          1,
+          0,
+          8
+        ],
+        [
+          8,
+          0,
+          -1
+        ],
+        [
+          7,
+          0,
+          -1
+        ],
+        [
+          -8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -1
+        ],
+        [
+          -7,
+          0,
+          1
+        ],
+        [
+          5,
+          0,
+          -1
+        ],
+        [
+          -6,
+          0,
+          1
+        ],
+        [
+          4,
+          0,
+          -1
+        ],
+        [
+          -5,
+          0,
+          1
+        ],
+        [
+          3,
+          0,
+          -1
+        ],
+        [
+          -4,
+          0,
+          1
+        ],
+        [
+          2,
+          0,
+          -1
+        ],
+        [
+          -3,
+          0,
+          1
+        ],
+        [
+          1,
+          0,
+          -1
+        ],
+        [
+          -2,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          -1
+        ],
+        [
+          -1,
+          0,
+          1
+        ],
+        [
+          0,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          1
+        ],
+        [
+          -1,
+          0,
+          -3
+        ],
+        [
+          1,
+          0,
+          3
+        ],
+        [
+          -2,
+          0,
+          -3
+        ],
+        [
+          0,
+          0,
+          -5
+        ],
+        [
+          2,
+          0,
+          3
+        ],
+        [
+          -1,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          5
+        ],
+        [
+          1,
+          0,
+          -7
+        ],
+        [
+          1,
+          0,
+          5
+        ],
+        [
+          -2,
+          0,
+          -5
+        ],
+        [
+          0,
+          0,
+          -7
+        ],
+        [
+          -1,
+          0,
+          7
+        ],
+        [
+          2,
+          0,
+          5
+        ],
+        [
+          -1,
+          0,
+          -7
+        ],
+        [
+          0,
+          0,
+          7
+        ],
+        [
+          -7,
+          0,
+          -1
+        ],
+        [
+          1,
+          0,
+          7
+        ],
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          -8,
+          0,
+          -1
+        ],
+        [
+          8,
+          0,
+          1
+        ],
+        [
+          6,
+          0,
+          -2
+        ],
+        [
+          5,
+          0,
+          -2
+        ],
+        [
+          -6,
+          0,
+          2
+        ],
+        [
+          4,
+          0,
+          -2
+        ],
+        [
+          -5,
+          0,
+          2
+        ],
+        [
+          3,
+          0,
+          -2
+        ],
+        [
+          -4,
+          0,
+          2
+        ],
+        [
+          2,
+          0,
+          -2
+        ],
+        [
+          -3,
+          0,
+          2
+        ]
+      ],
+      "saved_stress_per_rpm": 168.0
+    }
+  },
+  "radars": {
+    "down_4": {
+      "mount": [
+        -16,
+        11,
+        -30
+      ],
+      "facing": "down"
+    },
+    "fore_3": {
+      "mount": [
+        0,
+        30,
+        45
+      ],
+      "facing": "south"
+    },
+    "starboard_1": {
+      "mount": [
+        -28,
+        13,
+        39
+      ],
+      "facing": "west"
+    },
+    "down_0": {
+      "mount": [
+        0,
+        0,
+        0
+      ],
+      "facing": "down"
+    },
+    "port_1": {
+      "mount": [
+        28,
+        13,
+        39
+      ],
+      "facing": "east"
+    },
+    "fore_1": {
+      "mount": [
+        -10,
+        13,
+        33
+      ],
+      "facing": "south"
+    },
+    "fore_2": {
+      "mount": [
+        10,
+        13,
+        33
+      ],
+      "facing": "south"
+    },
+    "down_5": {
+      "mount": [
+        16,
+        11,
+        -30
+      ],
+      "facing": "down"
+    },
+    "port_0": {
+      "mount": [
+        10,
+        8,
+        0
+      ],
+      "facing": "east"
+    },
+    "aft_0": {
+      "mount": [
+        0,
+        7,
+        -33
+      ],
+      "facing": "north"
+    },
+    "starboard_2": {
+      "mount": [
+        -10,
+        8,
+        0
+      ],
+      "facing": "west"
+    },
+    "down_2": {
+      "mount": [
+        0,
+        3,
+        41
+      ],
+      "facing": "down"
+    },
+    "fore_0": {
+      "mount": [
+        0,
+        7,
+        45
+      ],
+      "facing": "south"
+    },
+    "down_3": {
+      "mount": [
+        -16,
+        11,
+        30
+      ],
+      "facing": "down"
+    },
+    "down_1": {
+      "mount": [
+        16,
+        11,
+        30
+      ],
+      "facing": "down"
+    },
+    "up_1": {
+      "mount": [
+        0,
+        40,
+        11
+      ],
+      "facing": "up"
+    },
+    "port_2": {
+      "mount": [
+        28,
+        13,
+        -39
+      ],
+      "facing": "east"
+    },
+    "up_0": {
+      "mount": [
+        0,
+        40,
+        -11
+      ],
+      "facing": "up"
+    },
+    "starboard_0": {
+      "mount": [
+        -28,
+        13,
+        -39
+      ],
+      "facing": "west"
+    }
+  },
+  "balloons": {
+    "FORE": {
+      "bounds": {
+        "min": [
+          -15,
+          19,
+          8
+        ],
+        "max": [
+          16,
+          37,
+          55
+        ]
+      },
+      "air_cell_count": 5147,
+      "geometric_centroid": [
+        0.5,
+        27.07994948513697,
+        31.019331649504565
+      ],
+      "burners_with_air_above": [
+        "ship_hot_air_burner_6",
+        "ship_hot_air_burner_7",
+        "ship_hot_air_burner_fore_0",
+        "ship_hot_air_burner_fore_1",
+        "ship_hot_air_burner_fore_port_0",
+        "ship_hot_air_burner_fore_port_1",
+        "ship_hot_air_burner_fore_starboard_0",
+        "ship_hot_air_burner_fore_starboard_1",
+        "ship_hot_air_burner_port_6",
+        "ship_hot_air_burner_port_7",
+        "ship_hot_air_burner_starboard_6",
+        "ship_hot_air_burner_starboard_7"
+      ],
+      "gas_saved": {
+        "nudge": 0.10408038240683766,
+        "target": 2735.0,
+        "amount": 2731.9805190371694
+      }
+    },
+    "AFT": {
+      "bounds": {
+        "min": [
+          -15,
+          19,
+          -48
+        ],
+        "max": [
+          16,
+          37,
+          -9
+        ]
+      },
+      "air_cell_count": 5147,
+      "geometric_centroid": [
+        0.5,
+        27.07994948513697,
+        -30.019331649504565
+      ],
+      "burners_with_air_above": [
+        "ship_hot_air_burner_aft_0",
+        "ship_hot_air_burner_aft_1",
+        "ship_hot_air_burner_aft_2",
+        "ship_hot_air_burner_aft_3",
+        "ship_hot_air_burner_aft_port_0",
+        "ship_hot_air_burner_aft_port_1",
+        "ship_hot_air_burner_aft_port_2",
+        "ship_hot_air_burner_aft_port_3",
+        "ship_hot_air_burner_aft_starboard_0",
+        "ship_hot_air_burner_aft_starboard_1",
+        "ship_hot_air_burner_aft_starboard_2",
+        "ship_hot_air_burner_aft_starboard_3"
+      ],
+      "gas_saved": {
+        "nudge": 0.1340036120077521,
+        "target": 2656.0,
+        "amount": 2652.111440078221
+      }
+    },
+    "MID_B": {
+      "bounds": {
+        "min": [
+          -7,
+          19,
+          -16
+        ],
+        "max": [
+          8,
+          38,
+          -1
+        ]
+      },
+      "air_cell_count": 1603,
+      "geometric_centroid": [
+        0.5,
+        30.916718652526512,
+        -6.116968184653774
+      ],
+      "burners_with_air_above": [
+        "ship_hot_air_burner_0",
+        "ship_hot_air_burner_1",
+        "ship_hot_air_burner_2",
+        "ship_hot_air_burner_port_0",
+        "ship_hot_air_burner_port_1",
+        "ship_hot_air_burner_port_2",
+        "ship_hot_air_burner_starboard_0",
+        "ship_hot_air_burner_starboard_1",
+        "ship_hot_air_burner_starboard_2"
+      ],
+      "gas_saved": {
+        "nudge": 0.03249065247506899,
+        "target": 826.0,
+        "amount": 825.0574104487774
+      }
+    },
+    "MID_A": {
+      "bounds": {
+        "min": [
+          -7,
+          19,
+          0
+        ],
+        "max": [
+          8,
+          38,
+          15
+        ]
+      },
+      "air_cell_count": 1603,
+      "geometric_centroid": [
+        0.5,
+        30.916718652526512,
+        7.116968184653774
+      ],
+      "burners_with_air_above": [
+        "ship_hot_air_burner_3",
+        "ship_hot_air_burner_4",
+        "ship_hot_air_burner_5",
+        "ship_hot_air_burner_port_3",
+        "ship_hot_air_burner_port_4",
+        "ship_hot_air_burner_port_5",
+        "ship_hot_air_burner_starboard_3",
+        "ship_hot_air_burner_starboard_4",
+        "ship_hot_air_burner_starboard_5"
+      ],
+      "gas_saved": {
+        "nudge": 0.04014866627278994,
+        "target": 853.0,
+        "amount": 851.8350079843807
+      }
+    }
+  },
+  "balloon_mid_lever_geometric": 0.2168123555471501,
+  "networks": {
+    "4e21019389419076": {
+      "Size": 308,
+      "Stress": 59872.0,
+      "Capacity": 196608.0,
+      "meter": {
+        "name": "ship_Create_Stressometer_1",
+        "mount": [
+          0,
+          14,
+          15
+        ],
+        "value": 0.3045247495174408
+      }
+    },
+    "4e21019389400076": {
+      "Size": 48,
+      "Stress": 1408.0,
+      "Capacity": 147456.0
+    },
+    "4e21061389401076": {
+      "Size": 48,
+      "Stress": 1408.0,
+      "Capacity": 147456.0
+    }
+  },
+  "stress_estimate": {
+    "baseline_in_saved_snapshot": 1408,
+    "lift_per_controller_SU_per_RPM": 336,
+    "side_controller_SU_per_RPM": 32,
+    "main_per_controller_SU_per_RPM_estimated": 112,
+    "predicted_max_total_SU": 152960,
+    "assumptions": [
+      "Main propeller coefficient extrapolated from 2 SU per sail per RPM verified for lift and side, not a loaded main measurement.",
+      "All relevant propeller gear ratios assumed 1:1; lift ratios observed in save, side observed in prior retained sector, main still needs active measurement.",
+      "Main network capacity and nonflight baseline may change with engine and auxiliary loads."
+    ]
+  },
+  "saved_kinetic_calibration": {
+    "caps": {
+      "side": 192,
+      "main": 192,
+      "lift": 48
+    },
+    "version": 1,
+    "identity": "36:ship_Create_RotationSpeedController_2:M11:617:s4e2101938941907617:s4e2103d3894180732:M21:317:s4e2101938941907617:s4e2103d3894180732:S12:1017:s4e2101938941907617:s4e2103d38941a0732:S21:217:s4e2101938941907617:s4e2103d38941a0732:S31:717:s4e2101938941907617:s4e2103d3894180732:S41:417:s4e2101938941907617:s4e2103d3894180732:T11:517:s4e2101938941907617:s4e2103d3894180734:lift2:644:main3:2564:side3:256"
+  }
+}
