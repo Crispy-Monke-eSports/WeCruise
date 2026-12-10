@@ -63,7 +63,7 @@ function S:evaluate(pose,intent,ctx,now)
  elseif ctx.faultLatched then
   reason('FAULT_LATCHED');g=faultRecoveryGoal(pose,ctx);usingIntent=false
  elseif ctx.movementAuthorized and ctx.liftRecovery and ctx.liftRecovery.generation==ctx.generation then
-  reason('VERTICAL_RECOVERY');g=V.recoveryGoal(pose,ctx.liftRecovery.y,true);usingIntent=false
+  reason('VERTICAL_RECOVERY');g=V.liftRecoveryGoal(pose,ctx.liftRecovery);usingIntent=false
  elseif ctx.recovery then
   reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx);usingIntent=false
  elseif ctx.bootResume then
@@ -151,7 +151,7 @@ function S.gasGoal(pose,intent,ctx,now)
   -- Gas authority is isolated from propulsion and is fill-only. A failed
   -- attitude sensor or large tilt makes the upward path unverifiable.
   if not pose.hasPoseInterval or pose.tilt>=4 then return nil end
-  local g=ctx.faultLatched and faultRecoveryGoal(pose,ctx) or V.recoveryGoal(pose,ctx.liftRecovery.y,true)
+  local g=ctx.faultLatched and faultRecoveryGoal(pose,ctx) or V.liftRecoveryGoal(pose,ctx.liftRecovery)
   local safe=V.protect(pose,g)
   if not safe or safe.radarClimbBlocked then return nil end
   local radar=pose.radar;local gaps=R.clearances(pose)

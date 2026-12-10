@@ -116,6 +116,13 @@ function V.recoveryGoal(s,y,verticalOnly)
   rotationBlocked=true,recoveryHold=true,alignmentHold=true,climbLimit=up,descentLimit=0,
   noTranslate=verticalOnly or nil,recoveryFillOnly=verticalOnly or nil}
 end
+-- A mild overspeed well clear of the landing surface needs braking, not
+-- a commanded climb. Both the gas and fast loops use this exact goal.
+function V.liftRecoveryGoal(s,recovery)
+ local g=V.recoveryGoal(s,recovery.y,true)
+ if recovery.arrestOnly then g.climbLimit=0;g.recoveryArrestOnly=true end
+ return g
+end
 -- A recovery overlay cannot survive route revocation or generation change.
 -- Use a wider entry band than exit to avoid speed/attitude oscillation.
 function V.liftRecovery(previous,s,intent,ctx,now)
@@ -124,16 +131,30 @@ function V.liftRecovery(previous,s,intent,ctx,now)
   or not intent.goal or ctx.testStage or not s.hasPoseInterval then return nil end
  local g=intent.goal
  local permitted=math.max(0,-V.goal(s,g))
- if s.vyWorld<-math.max(.55,permitted+.25) then
-  local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
-  local y=math.min(C.guardY,s.y+math.min(1,stopping))
-  return {generation=ctx.generation,y=previous and previous.generation==ctx.generation and previous.y or y}
+ if previous and previous.generation~=ctx.generation then previous=nil end
+ local overspeed=s.vyWorld<-math.max(.55,permitted+.25)
+ if not previous and not overspeed then return nil end
+ -- Only use the gentler response during a still-authorized descent with
+ -- room to stop above the normal approach cushion. Escalation is one-way
+ -- until the existing stability dwell releases the recovery.
+ local protectedY=g.arrivalApprovedY
+ local arrestOnly=g.arrivalAligned and not g.arrivalBraking and permitted>0
+  and s.vyWorld>-C.liftRecoverySink and s.tilt<2 and A.finite(protectedY)
+  and (not previous or previous.arrestOnly==true)
+ if arrestOnly then
+  local gap=s.y-math.max(V.floorY(s),protectedY)-C.descentCushion
+  local _,braking=V.stopping(s,gap,false,C.seaBrakeDelay+C.gasInterval)
+  arrestOnly=gap>0 and not braking
  end
- if not previous or previous.generation~=ctx.generation then return nil end
- local stable=s.vyWorld>=-.10 and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
- local since=stable and (previous.since or now) or nil
+ local y=previous and previous.y or s.y
+ if not arrestOnly and (not previous or previous.arrestOnly) then
+  local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
+  y=math.min(C.guardY,s.y+math.min(1,stopping))
+ end
+ local stable=not overspeed and s.vyWorld>=-.10 and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
+ local since=stable and (previous and previous.since or now) or nil
  if since and now-since>=2 then return nil end
- return {generation=ctx.generation,y=previous.y,since=since}
+ return {generation=ctx.generation,y=y,since=since,arrestOnly=arrestOnly or nil}
 end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end

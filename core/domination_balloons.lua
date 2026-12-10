@@ -176,6 +176,29 @@ function Z.plan(state,s,g,diag,previous,dt)
   end
  end
  local rise=verticalBrake and C.gasBrakeRise or C.gasRise
+ -- The observed volume follows the target slowly. During final descent
+ -- don't keep venting several gas cycles ahead of the actual fill.
+ local volume
+ local landing=g.arrivalAligned and g.arrivalRequestedY and desired<0
+ if (landing or g.recoveryArrestOnly) and not state.degraded then
+  volume=0
+  for _,key in ipairs(Z.order) do
+   local v=state.zones[key] and state.zones[key].volume
+   if not A.finite(v) or v<0 or v>Z.zones[key].capacity+.1 then volume=nil;break end
+   volume=volume+v
+  end
+ end
+ local descentLagLimited,arrestFillLimited
+ if landing and step<0 and volume then
+  local headroom=math.max(0,total-volume+C.gasFall*C.gasInterval)
+  if -step*dt>headroom then step=-headroom/dt;descentLagLimited=true end
+ elseif g.recoveryArrestOnly and step>0 and volume and recentArrival
+  and A.finite(diag.collective) and diag.collective<C.gasBrakeCollective and not diag.saturated and not diag.severe then
+  -- With measured fast lift in reserve, arresting a mild sink can cancel
+  -- pending venting without adding net gas above the observed fill.
+  local headroom=math.max(0,volume-total)
+  if step*dt>headroom then step=headroom/dt;arrestFillLimited=true end
+ end
  total=A.clamp(total+A.clamp(step,-C.gasFall,rise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
@@ -248,6 +271,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z
