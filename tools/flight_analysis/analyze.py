@@ -52,13 +52,25 @@ def analyze(rec: Recording) -> dict:
 
 
 if __name__ == "__main__":
+    from pathlib import Path
+    from compare_recordings import compare, markdown
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recording")
-    parser.add_argument("--output")
+    parser.add_argument("--compare", action="append", default=[], metavar="RECORDING",
+                        help="additional Recorder ZIP/directory (repeatable)")
+    parser.add_argument("--format", choices=("json", "markdown"), default="json")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    report = json.dumps(analyze(Recording(args.recording)), indent=2, allow_nan=False)
-    if args.output:
-        from pathlib import Path
-        Path(args.output).write_text(report + "\n", encoding="utf-8")
+    if args.format == "markdown" and not args.compare:
+        parser.error("--format markdown requires at least one --compare recording")
+    if args.compare:
+        data = compare(Recording(path) for path in [args.recording, *args.compare])
     else:
-        print(report)
+        data = analyze(Recording(args.recording))
+    report = markdown(data) if args.format == "markdown" else json.dumps(
+        data, indent=2, allow_nan=False) + "\n"
+    if args.output:
+        args.output.write_text(report, encoding="utf-8")
+    else:
+        print(report, end="")

@@ -17,15 +17,21 @@ class Stats:
     def __init__(self):
         self.n = 0
         self.mean = 0.0
+        self.norm = 0.0
         self.low = self.high = None
 
     def add(self, v):
         if not number(v):
             return
         self.n += 1
+        self.norm = math.hypot(self.norm * math.sqrt((self.n - 1) / self.n), v / math.sqrt(self.n))
         self.mean += (v - self.mean) / self.n
         self.low = v if self.low is None else min(self.low, v)
         self.high = v if self.high is None else max(self.high, v)
+
+    @property
+    def rms(self):
+        return self.norm if self.n else None
 
     def report(self):
         return {"samples": self.n, "mean": self.mean if self.n else None,
