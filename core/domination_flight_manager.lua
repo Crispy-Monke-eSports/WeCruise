@@ -252,10 +252,10 @@ local function watchProgress(self,m,s,g)
  if q.elapsed<(arrival and 120 or 180) then return end
  if settling then
   m.arrivalNotSettled=true;m.message='Arrival position reached - waiting for stable hover'
-  if q.elapsed<300 then return end
+  if q.elapsed<C.arrivalSettleTimeout then return end
  end
  return {flightId=m.flightId,phase=phase,seconds=q.elapsed,distance=distance,
-  reason=m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
+  reason=settling and 'ARRIVAL_NOT_SETTLED' or m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
 end
 function F:step(pose,gas,diag,now,searchClock)
  if self.bootResume or self.holdPending then pauseProgress(self);return nil end

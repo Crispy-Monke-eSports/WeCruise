@@ -68,6 +68,7 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
   for n in pairs(R.layout) do
    if n:match('^down_') then r.readings[n]=State.copy(prior.readings[n]);r.hits[n]=State.copy(prior.hits[n]) end
   end
+  if reference.time-prior.time>1 then r.ready=false;r.kind='DOWN RADAR STALE';r.clearance=nil;r.surfaceRefY=nil;r.localClearance=nil end
  end
  self.radarRevision=self.radarRevision+1;self.revision=self.revision+1
  r.time=reference.time;r.poseRevision=reference.poseRevision

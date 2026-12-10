@@ -107,6 +107,6 @@ assert(sinkStall and not excessiveSink:contract().movementAuthorized,'vertical i
 s.vyWorld=0
 local finalStall
 for t=151.5,301,.5 do s.time=t;local _,stalled=settling:step(s,nil,nil,s.time);finalStall=stalled or finalStall end
-assert(finalStall and not settling:contract().movementAuthorized,'safe but unresolved settling is bounded')
+assert(finalStall and finalStall.reason=='ARRIVAL_NOT_SETTLED' and not settling:contract().movementAuthorized,'safe but unresolved settling is bounded')
 M.step=original
 print('PASS: low-clearance positioning climbs before translating, stalled arrival pauses, real progress stays authorized')

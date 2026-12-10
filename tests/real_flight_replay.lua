@@ -6,7 +6,7 @@
 package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local A=require('domination_math')
 local R=require('domination_radar');local M=require('domination_mission');local E=require('domination_estimator')
-local L=require('domination_arrival');local F=require('domination_control');local Z=require('domination_balloons')
+local L=require('domination_arrival');local F=require('domination_control');local Z=require('domination_balloons');local V=require('domination_vertical')
 local names={'aft_0','down_0','down_1','down_2','down_3','down_4','down_5','fore_0','fore_1','fore_2','fore_3','port_0','port_1','port_2','starboard_0','starboard_1','starboard_2','up_0','up_1'}
 local fields={'time','x','y','z','heading','tilt','pitch','roll','yawRate','pitchRate','rollRate','rate','speed','vxWorld','vyWorld','vzWorld','pressure','dt'}
 local cases={
