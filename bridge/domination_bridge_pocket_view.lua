@@ -16,6 +16,9 @@ local function duration(n)
  if n>=3600 then return string.format('%dh %02dm',math.floor(n/3600),math.floor(n/60)%60) end
  return string.format('%d:%02d',math.floor(n/60),math.floor(n)%60)
 end
+local limits={HOLD='Hållorder',FAULT='Systemfel',STALE='Inaktuella data',STRESS='Kinetisk belastning',RADAR='Radarfrigång',
+ LIFT='Otillräcklig lyftreserv',ATTITUDE='Stabilisering',SATURATION='Motorgräns',UNKNOWN='Okänt',NONE='Ingen aktiv'}
+local quality={ESTIMATED='Uppskattad',OBSERVED='Med mätstöd'}
 local function noticeText(msg,busy)
  if not msg or msg=='' then return busy and 'Inväntar Core' or '' end
  if msg:find('okänt',1,true) then return 'Okänt ordersvar',C.amber end
@@ -204,6 +207,20 @@ function V.draw(t,m)
    elseif m.detail=='diagnostic' then
     if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true);if s.faultAckBlocker then wrap(s.faultAckBlocker,C.muted) end end
     wrap(diagnostic or 'Inget aktivt fel',warning and C.amber or C.white);line('Fas',s.phase);line('Säkerhetsläge',s.safetyMode);line('Systemläge',s.systemMode)
+    local p=type(s.performance)=='table' and s.performance or {};local caps=m.fresh and p.caps
+    line('Begränsning',m.fresh and limits[p.reason] or 'Okänt')
+    line('Lyftkommando (RPM)',m.fresh and num(p.collectiveRPM,0) or '--')
+    if m.fresh and quality[p.liftQuality] and num(p.liftHeadroom,1)~='--' then
+     line('Lyftreserv (proxy)',num(p.liftHeadroom,1));line('Underlag',quality[p.liftQuality])
+    else line('Lyftreserv','Okänt') end
+    if type(caps)=='table' then
+     line('RPM-tak lyft',num(caps.lift,0));line('RPM-tak fram',num(caps.main,0));line('RPM-tak sida',num(caps.side,0))
+    end
+    if m.fresh and p.kineticRoom~=nil then
+     line('Kinetisk reserv',num(p.kineticRoom,0));if p.kineticPartial then wrap('Endast mätta nät',C.muted) end
+    end
+    if m.fresh and p.overloadRecoverable then wrap('Överbelastning kan återhämta sig',C.amber) end
+    if m.fresh and p.controlAge~=nil then line('Mätålder (s)',num(p.controlAge,1)) end
     line('Önskad kryss Y',num(s.requestedCruiseY));line('Lokal skrovfrigång',num(s.localHullClearance));line('Boxfrigång',num(s.groundClearance))
     if s.arrivalAssessment then line('Ankomstorsak',s.arrivalAssessment.reason);wrap(table.concat(s.arrivalAssessment.limitingSensors or {},', '),C.muted) end
     if s.siteSearch then line('Sökstatus',s.siteSearch.stage) end

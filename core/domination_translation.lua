@@ -7,14 +7,15 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
  local appliedSideCap=0;local strongSide=false
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
-  local aBrake=P.brake(s)
+  local model=health.flightModel
+  local aBrake=P.brake(s,false,model)
   detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
-  detail.stoppingDistance=s.speed*C.brakeDelay+s.speed*s.speed/(2*aBrake)
+  detail.stoppingDistance=P.stopDistance(s.speed,aBrake,C.brakeDelay)
   local brake=math.sqrt(2*aBrake*math.max(0,distance-C.brakeDelay*s.speed))
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
   -- No arbitrary referenceSpeed or currentSpeed+2 ceiling on this route.
-  destinationSpeedLimit=fullPowerCruise and math.max(0,math.sqrt((aBrake*C.brakeDelay)^2+2*aBrake*distance)-aBrake*C.brakeDelay) or brake
+  destinationSpeedLimit=fullPowerCruise and P.stopSpeed(distance,aBrake,C.brakeDelay) or brake
   local nominal=fullPowerCruise and math.huge or (g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or .35)
   speedGoal=math.min(nominal,0.32*distance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
@@ -36,11 +37,23 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   f.lastCruiseGoal=safeLongCruise and trackingGoal or nil
   cruiseBiasActive=not not safeLongCruise
   local factor=trackingGoal/math.max(distance,0.001)
-  local a=math.rad(s.heading);local dx,dz=ex*factor-s.vxWorld,ez*factor-s.vzWorld
-  local sideVelocity=math.cos(a)*s.vxWorld-math.sin(a)*s.vzWorld
-  local sideTarget=(math.cos(a)*ex-math.sin(a)*ez)*factor
+  local forwardPosition,sidePosition=P.body(s,ex,ez)
+  local along,sideVelocity=P.body(s,s.vxWorld,s.vzWorld)
+  local forwardTarget,sideTarget=forwardPosition*factor,sidePosition*factor
+  if g.localTranslation then
+   local forwardLimit=g.forwardManeuverSpeed or math.huge
+   local sideLimit=g.sideManeuverSpeed or math.huge
+   forwardTarget=clamp(forwardTarget,-forwardLimit,forwardLimit)
+   sideTarget=clamp(sideTarget,-sideLimit,sideLimit)
+  end
+  if g.overlapTurn then
+   -- Translation during alignment uses the strict warning thresholds and
+   -- can only advance forward, never add lateral or reverse intent.
+   if warning or health.degraded or hardFault then forwardTarget=0 else forwardTarget=math.max(0,forwardTarget) end
+   sideTarget=0
+  end
   local sideError=sideTarget-sideVelocity
-  local forwardError=math.sin(a)*dx+math.cos(a)*dz
+  local forwardError=forwardTarget-along
   local turnScale=clamp(1-math.abs(err)/65,0.15,1)
   local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
   local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly and not g.arrivalAligned and not g.arrivalPrecision and not g.searchMovement and not g.radarHold
@@ -58,7 +71,20 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    -- PI drag compensation: preserve the steady-state RPM across the target
    -- speed, with anti-windup at the allocation cap. Do not reset on each
    -- overshoot; that was the recurring acceleration/coast cycle.
-   if forwardError<0 or demand+bias<cap then
+   local dragGain=model and model.mainForward
+   if A.finite(dragGain) and not g.testStage and not g.reverseAuthorized and not g.brakeOnly and not emergencyBrake then
+    -- Replace, do not add to, the fallback PI bias when the calibrated
+    -- drag fit is available. Fade before the protected speed ceiling.
+    local factor=math.sqrt(clamp(C.localSideReferenceFactor/P.factor(s),.5,2))
+    local headroom=clamp((speedGoal-s.speed)/C.cruiseSpeedMargin,0,1)
+    local actual=math.max(0,(f.appliedMain or 0)*C.forwardSign)
+    local saturated=(f.previousForwardDemand and f.previousForwardDemand>actual+4)
+      or (health.stressCaps and health.stressCaps.main and health.stressCaps.main<cap)
+    local target=clamp(dragGain*trackingGoal*factor,0,math.min(cap,C.cruiseSpeedBiasMax))*headroom
+    if saturated then target=math.min(target,actual) end
+    bias=slew(bias,target,C.cruiseBiasRelease,dt)
+    detail.learnedMainFeedforward=bias
+   elseif forwardError<0 or demand+bias<cap then
     bias=clamp(bias+C.cruiseSpeedIntegral*forwardError*dt,0,C.cruiseSpeedBiasMax)
    end
    f.cruiseBias=bias
@@ -77,7 +103,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if safeLongCruise and g.testStage=='ACCEL' and g.testAccelMethod=='STEP' and s.speed<speedGoal-.15 and forwardError>0 then
    demand=cap;detail.testFullPower=true
   end
-  detail.forwardDemandBeforeLimit=demand
+  detail.forwardDemandBeforeLimit=demand;f.previousForwardDemand=demand
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
   -- demand immediately if already at/above the available envelope.
@@ -85,7 +111,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   -- Controlled service counter-thrust for a shrinking destination envelope;
   -- actual force is still limited by stability and the live motor allocation.
   -- No reverse acceleration is introduced at rest.
-  local along=s.vxWorld*math.sin(a)+s.vzWorld*math.cos(a)
   if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
    m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/1.2,0,1)))
   end
@@ -95,6 +120,10 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    -- the estimated steady RPM, pressure/load corrected, so the feedback
    -- does not have to create a large steady velocity error.
    local gain=sideTarget>0 and C.localSideFFPositive or C.localSideFFNegative
+   local dragGain=model and (sideTarget>0 and model.sidePositive or sideTarget<0 and model.sideNegative)
+   if A.finite(dragGain) and not g.testStage and not emergencyBrake then
+    gain=math.min(gain,dragGain);detail.learnedSideFeedforward=true
+   end
    local correction=math.sqrt(clamp(C.localSideReferenceFactor/P.factor(s),.5,2))
    local alongSide=sideVelocity*(sideTarget>0 and 1 or -1)
    local fade=clamp((math.abs(sideTarget)-alongSide)/C.localSideFFBand,0,1)
@@ -107,17 +136,33 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
    m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
   end
+  -- Use the same signed stopping demand for local/approach motion on each
+  -- axis. Near zero, avoid chasing noise or converting braking to thrust.
+  if (g.localTranslation or g.reverseCorrection or g.overlapBrake) and not emergencyBrake then
+   local function counter(velocity,target,output,maxRPM)
+    local magnitude=math.abs(velocity)
+    local sign=velocity<0 and -1 or 1
+    local overspeed=magnitude-math.max(0,target*sign)
+    if magnitude>.02 and overspeed>.03 then
+     local required=maxRPM*clamp(overspeed/C.emergencyBrakeFullSpeed,0,1)
+     return -sign*math.max(required,-sign*output)
+    end
+    return output
+   end
+   m=C.forwardSign*counter(along,forwardTarget,m*C.forwardSign,cap)
+   t=C.sideSign*counter(sideVelocity,sideTarget,t*C.sideSign,sideCap)
+  end
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the
    -- measured body-axis velocity, taper near zero, never initiate reverse
    -- travel. The degraded/hard-fault caps and final yaw mixer still apply.
-   local along=s.vxWorld*math.sin(a)+s.vzWorld*math.cos(a)
    emergencyBrakeFraction=clamp((math.abs(along)-C.emergencyBrakeReleaseSpeed)/(C.emergencyBrakeFullSpeed-C.emergencyBrakeReleaseSpeed),0,1)
    m=-C.forwardSign*(along<0 and -1 or 1)*driveCap*emergencyBrakeFraction
   end
  end
- if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil end
+ if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil;f.previousForwardDemand=nil end
  if g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
+ if g and g.overlapTurn and (warning or health.degraded or hardFault) and f.main*C.forwardSign>0 then f.main=0 end
  if g and g.brakeOnly then
   if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end
  end

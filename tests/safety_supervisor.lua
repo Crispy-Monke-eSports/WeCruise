@@ -32,7 +32,10 @@ g,d=s:evaluate(pose,intent,ctx,1.1)
 assert(not g.recoveryHold and not d.permissions.translate and not S.gasGoal(pose,nil,ctx,1.1))
 ctx.holdPending=false;ctx.faultLatched=true
 g,d=s:evaluate(pose,intent,ctx,1.1)
-assert(g.noTranslate and not g.recoveryHold and not S.gasGoal(pose,nil,ctx,1.1))
+assert(g.noTranslate and g.recoveryHold and g.recoveryFillOnly and not d.permissions.translate and not d.permissions.rotate)
+local faultGas=S.gasGoal(pose,nil,ctx,1.1)
+assert(faultGas and S.gasValid(pose,nil,nil,faultGas,ctx,1.1,true) and not S.gasValid(pose,nil,nil,faultGas,ctx,1.1,false))
+assert(not S.valid(d,pose,ctx.generation+1,1.1,{}),'a fault stabilization lease never survives a generation change')
 ctx.faultLatched=false;pose.hasPoseInterval=false
 g,d=s:evaluate(pose,intent,ctx,1.1)
 assert(g.noTranslate and not g.recoveryHold and not S.gasGoal(pose,nil,ctx,1.1),'first sample cannot brake on unknown velocity')

@@ -17,7 +17,7 @@ COMMIT_B = "b" * 40
 
 
 def fixture(path, flight, sessions, heading=359, seconds=3, aborted=False,
-            dropped=False, different_variant=False, clock_regresses=False):
+            dropped=False, different_variant=False, clock_regresses=False, with_eta=False):
     path.mkdir()
     rows = {name: [] for name in ("pose", "physics", "navigation", "control", "arrival", "events")}
     for sid, _ in sessions:
@@ -38,7 +38,8 @@ def fixture(path, flight, sessions, heading=359, seconds=3, aborted=False,
         emit("events", 1.1, {"event": "test.stage", "details": {
             "test": {"stage": "BRAKE", "index": 1}}})
         emit("pose", 1.2, {**pose, "x": 2, "y": 132, "tilt": 4, "hasPoseInterval": True})
-        emit("navigation", 1.25, {"mission": {"phase": "CRUISE"}})
+        eta = {"etaSeconds": 2, "etaTime": 1.2} if with_eta else {}
+        emit("navigation", 1.25, {"mission": {"phase": "CRUISE", **eta}})
         emit("arrival", 1.29, {"hoverClearance": 5, "arrivalY": 131})
         emit("events", 1.3, {"event": "test.stage", "details": {"test": {
             "stage": "SETTLE", "index": 1, "results": [{
@@ -123,3 +124,13 @@ class TestPerformanceComparison(unittest.TestCase):
         self.assertEqual(run_metrics(Recording(variants[2]))["declaredDrops"], {"pose": 2})
         self.assertEqual(run_metrics(Recording(variants[3]))["segments"][0]["clockRegressions"], 1)
         self.assertEqual(compare([Recording(a), Recording(a)])["matchedCount"], 0)
+
+    def test_eta_scores_terminal_monotonic_arrival_not_previous_clock(self):
+        a = fixture(self.root / "a", "a", [("before", COMMIT_A), ("after", COMMIT_B)], with_eta=True)
+        cruise = run_metrics(Recording(a))["etaAccuracyByPhase"]["CRUISE"]
+        self.assertEqual(cruise["samples"], 1)
+        self.assertAlmostEqual(cruise["biasSeconds"], 1.8)
+        self.assertEqual(cruise["medianAbsoluteErrorSecondsLower"], 1)
+        self.assertEqual(cruise["p90AbsoluteErrorSecondsLower"], 1)
+        b = fixture(self.root / "b", "b", [("b", COMMIT_B)], dropped=True, with_eta=True)
+        self.assertEqual(run_metrics(Recording(b))["etaAccuracyByPhase"], {})

@@ -24,7 +24,7 @@ function K.reverseAllowed(s,g,gaps)
   or not A.finite(g.heading) or not A.finite(s.pressure) or s.pressure<C.pressureMin
   or not P.physics(s) or s.brakeUnavailable then return false end
  local distance=A.norm(g.x-s.x,g.z-s.z)
- local h=math.rad(s.heading);local along=(g.x-s.x)*math.sin(h)+(g.z-s.z)*math.cos(h)
+ local along=P.body(s,g.x-s.x,g.z-s.z)
  if distance<=.35 or distance>C.reverseCorrectionDistance or along>=-distance*math.cos(math.rad(C.reverseCorrectionCone))
   or math.abs(s.y-g.reverseCruiseY)>C.reverseCorrectionAltitude
   or math.abs(A.angle(g.heading,s.heading))>3 or math.abs(s.vyWorld)>.25 or s.tilt>=2
@@ -33,8 +33,9 @@ function K.reverseAllowed(s,g,gaps)
  for _,n in ipairs({'fore','aft','port','starboard'}) do
   if not A.finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false end
  end
- local rear=math.max(0,-((s.vxWorld or 0)*math.sin(h)+(s.vzWorld or 0)*math.cos(h)))
- local stop=rear*C.brakeDelay+rear*rear/(2*P.brake(s))
+ local forward=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
+ local rear=math.max(0,-forward)
+ local stop=P.stopDistance(rear,P.brake(s),C.brakeDelay)
  return gaps.aft>=gaps.radius+10+distance+stop
 end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
@@ -43,7 +44,8 @@ function K.protect(s,g)
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
- local function brake(v,a,delay)return v*delay+v*v/(2*a) end
+ safe.turnSideAuthorized=nil
+ local brake=P.stopDistance
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading
  if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
@@ -67,7 +69,7 @@ function K.protect(s,g)
   end end end
   local margin=C.avoidEnabled and g.travel and not allForeClear and radius+25 or 10
   safe.forwardStoppingMargin=margin
-  local radarLimit=math.max(0,math.sqrt((a*C.brakeDelay)^2+2*a*math.max(0,f-margin))-a*C.brakeDelay)
+  local radarLimit=P.stopSpeed(f-margin,a,C.brakeDelay)
   -- Full cruise seeks the available motor RPM, not a nominal reference
   -- airspeed. The observed corridor and measured braking model still bound
   -- speed even on a NO RETURN scan. Keep explicit maneuver caps intact.
@@ -84,9 +86,9 @@ function K.protect(s,g)
   turnMargin=math.min(turnMargin,5+radius*math.rad(swept))
  end
  local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<turnMargin)
- local h=math.rad(s.heading);local vx,vz=s.vxWorld or 0,s.vzWorld or 0
- local lateral=math.cos(h)*vx-math.sin(h)*vz
- local rearward=math.max(0,-(math.sin(h)*vx+math.cos(h)*vz))
+ local vx,vz=s.vxWorld or 0,s.vzWorld or 0
+ local longitudinal,lateral=P.body(s,vx,vz)
+ local rearward=math.max(0,-longitudinal)
  local precision=K.arrivalPrecision(s,g,gaps)
  safe.reverseAuthorized=false
  local reverse=K.reverseAllowed(s,g,gaps)
@@ -100,7 +102,7 @@ function K.protect(s,g)
   safe.precisionDriveLimit=C.arrivalPrecisionRPM
   -- Permit a sub-block reverse correction only toward the actual arrival
   -- target, with full directional readiness and additional rear clearance.
-  local along=(g.arrivalX-s.x)*math.sin(h)+(g.arrivalZ-s.z)*math.cos(h)
+  local along=P.body(s,g.arrivalX-s.x,g.arrivalZ-s.z)
   local dist=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
   if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
@@ -117,6 +119,11 @@ function K.protect(s,g)
    if not A.finite(gaps[n]) or gaps[n]<10+dist+brake(speed,P.brake(s),C.brakeDelay) then localBlocked=true end
   end
   if not localBlocked then
+   local forward,side=P.body(s,g.x-s.x,g.z-s.z)
+   local forwardGap=forward>=0 and f or b
+   local sideGap=side>=0 and p or t
+   safe.forwardManeuverSpeed=P.stopSpeed(math.min(math.abs(forward),forwardGap-10),P.brake(s),C.brakeDelay)
+   safe.sideManeuverSpeed=P.stopSpeed(math.min(math.abs(side),sideGap-10),P.brake(s)*.2,C.brakeDelay)
    safe.reverseAuthorized=true
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.localManeuverSpeed)
    safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.localManeuverRPM,C.localManeuverRPM)
@@ -160,7 +167,23 @@ function K.protect(s,g)
    concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   end
  end
- local moving=concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local overlapBlocked=false
+ if g.overlapTurn or g.overlapBrake then
+  local turnLimit=radius+10+brake(speed,P.brake(s),C.brakeDelay)
+  overlapBlocked=not g.alignTurn or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not low or low<C.maneuverMinClearance
+   or not u or u<math.max(10,upLimit) or s.tilt>=2 or math.abs(vy)>.25 or yaw>.5 or turnAngle>30
+   or speed>(g.overlapTurn and .35 or .6) or g.avoidance or g.searchMovement or g.recovery or g.arrivalAligned or g.noTranslate
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if not A.finite(gaps[n]) or gaps[n]<turnLimit then overlapBlocked=true end
+  end
+  if g.overlapTurn then
+   local along=P.body(s,g.x-s.x,g.z-s.z)
+   if along<=0 or longitudinal<-.05 or math.abs(lateral)>.1 or g.brakeOnly then overlapBlocked=true end
+  elseif not g.brakeOnly or speed<=.02 or A.norm(g.x-(s.x+vx*brake(speed,P.brake(s),C.brakeDelay)/speed),g.z-(s.z+vz*brake(speed,P.brake(s),C.brakeDelay)/speed))>1 then
+   overlapBlocked=true
+  end
+ end
+ local moving=overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -168,12 +191,18 @@ function K.protect(s,g)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   -- A failed precision gate must not cap emergency braking authority.
-  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false
+  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
    if not g.arrivalRecovery and not g.departureTurn then safe.y=s.y end;safe.descentLimit=0
   end
+ end
+ if not moving and g.departureTurn and g.alignTurn and not g.travel and not g.avoidance and not g.rotationBlocked
+  and not g.noTranslate and s.tilt<C.maneuverSoftTilt and speed<C.alignAssistSpeed and low>=C.maneuverMinClearance
+  and u>=6 and r and A.finite(r.time) and s.time>=r.time and s.time-r.time<=1
+  and math.min(f,p,t,b)>=radius+12 then
+  safe.turnSideAuthorized=true
  end
  if not searchBlocked and g.arrivalAligned and g.arrivalRequestedY then
   local a=L.assess(s,{x=g.arrivalX,z=g.arrivalZ,clearance=g.arrivalClearance},g.arrivalHeading,s.time)

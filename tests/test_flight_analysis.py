@@ -68,6 +68,24 @@ class TestRecording(unittest.TestCase):
         expand_exact_aliases("radar", empty)
         self.assertEqual(empty, {"snapshot": {"readings": []}})
 
+    def test_control_allocation_aliases_preserve_partial_and_old_rows(self):
+        row = {"requested": {"M1": -25, "M2": -24, "T1": 0},
+               "diagnostics": {"allocation": {
+                   "motorsFromRequested": ["M1", "M2"], "motors": {"T1": 8},
+                   "requested": {"forward": 30}, "achieved": {"forward": 22}}}}
+        expand_exact_aliases("control", row)
+        self.assertEqual(row["diagnostics"]["allocation"]["motors"],
+                         {"M1": -25, "M2": -24, "T1": 8})
+        self.assertEqual(row["requested"]["T1"], 0)
+        full = {"requested": {"M1": -25, "M2": -24, "T1": 0, "S1": -40},
+                "diagnostics": {"allocation": {"driveFromRequested": True}}}
+        expand_exact_aliases("control", full)
+        self.assertEqual(full["diagnostics"]["allocation"]["motors"],
+                         {"M1": -25, "M2": -24, "T1": 0})
+        old = {"requested": {"M1": 5}, "diagnostics": {}}
+        expand_exact_aliases("control", old)
+        self.assertNotIn("allocation", old["diagnostics"])
+
     def test_valid(self):
         report = analyze(Recording(self.path))
         self.assertTrue(report["validation"]["valid"])

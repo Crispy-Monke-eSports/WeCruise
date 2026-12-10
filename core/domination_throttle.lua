@@ -2,7 +2,15 @@
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local M={}
+local function stability(f,g)
+ if not g or g.recovery or g.seaRecovery or g.recoveryHold then return 'recovery' end
+ if g.arrivalAligned or g.arrivalPrecision or g.searchMovement or f.precision then return 'precision' end
+ if g.travel and g.fullCruise and not g.brakeOnly then return 'cruise' end
+ if g.alignTurn and not g.travel and not g.rotationBlocked and not g.avoidance and not g.overlapTurn then return 'alignment' end
+ return 'ordinary'
+end
 function M.step(f,s,g,health,dt,use,scale)
+ local policy=stability(f,g)
  -- Cruise envelope: one learning update per incident, not per recovery tick.
  local tiltRate=A.norm(s.pitchRate,s.rollRate)
  local pitchSoft=C.softTilt
@@ -11,13 +19,13 @@ function M.step(f,s,g,health,dt,use,scale)
  end
  -- Only a protected alignment maneuver receives relaxed transient attitude
  -- thresholds. Cruise and precision/arrival hold retain their existing limits.
- local maneuver=g and g.alignTurn and not g.travel and not g.arrivalAligned and not g.arrivalPrecision and not g.rotationBlocked and not g.avoidance and not g.searchMovement
+ local maneuver=policy=='alignment'
  local rollSoft=maneuver and C.maneuverSoftTilt or C.softTilt
  local rateSoft=maneuver and C.maneuverSoftRate or C.softRate
  if maneuver then pitchSoft=C.maneuverSoftTilt end
  local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>rollSoft or s.tilt>math.max(pitchSoft,rollSoft)+0.3 or tiltRate>rateSoft or math.abs(s.yawRate)>(maneuver and C.alignRate+1 or g and g.alignTurn and 4 or C.softRate) or use>0.73
  local warning=attitudeWarning or math.abs(s.vyWorld)>2
- local cruise=g and g.travel and g.fullCruise and not f.precision and not g.brakeOnly
+ local cruise=policy=='cruise'
  local actualMain=math.abs(f.appliedMain or f.main)
  local severe=s.tilt>C.hardTilt or s.rate>C.hardRate or scale<0.8 or (s.pressure and s.pressure<C.pressureMin)
  local hardFault=health.blockDrive or health.gyroFault or (g and (g.recovery or g.seaRecovery))

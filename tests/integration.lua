@@ -292,8 +292,17 @@ check(status.destination.z==50000 and status.flightId==priorId and table.concat(
 check(status.sensorReason:find('Pose timing discontinuity',1,true)~=nil,'timing reason exported to Bridge')
 check(not command('during-recovery','plan',d),'plan blocked while sensor data recovering')
 run(1);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'three second dwell not shortened')
-run(3);check((status.phase=='REALIGN' or status.phase=='ALT_HOLD' or status.phase=='CRUISE') and not status.faultLatched and status.sensorStats.recoveries==1,'timing gap automatically resumes route')
-run(45);check(targets.M1==-256 and targets.M2==-256,'automatic recovery ramps back to cruise')
+run(3);check((status.phase=='DEPART' or status.phase=='REALIGN' or status.phase=='ALT_HOLD' or status.phase=='CRUISE')
+ and status.movementAuthorized and status.flightId==priorId and not status.faultLatched and status.sensorStats.recoveries==1,
+ 'timing gap automatically resumes the same authorized route')
+-- The preceding overload intentionally leaves a learned lift cap. A healthy
+-- network is reprobed after 60 seconds, one RPM at a time; don't bypass reserve.
+for _=1,135 do
+ if targets.M1==-256 and targets.M2==-256 then break end
+ run(1)
+end
+check(targets.M1==-256 and targets.M2==-256 and status.flightId==priorId and not status.faultLatched,
+ 'automatic recovery ramps back to cruise after measured lift reserve recovers')
 local function snapshotGas()return table.concat(gas,',')end
 badPose=true;run(1);check(status.phase=='SENSOR_RECOVERY' and not status.leveling and noDrive(),'short sensor failure pauses route');local gasBefore=snapshotGas()
 run(.8);check(snapshotGas()==gasBefore,'gas commands frozen with missing pose')
@@ -315,6 +324,14 @@ check(command('pending-recovery-hold','hold'),'cancel pending route');run(.6)
 check(flight('cancel-recovery',d),'armed route before recovery cancellation');run(2);badPose=true;run(.8);check(command('cancel-during-recovery','hold'),'hold cancels in recovery');badPose=false;run(4);check(status.phase=='HOLD' and not status.destination and not status.recovering and noDrive(),'no automatic resume after HOLD')
 check(flight('hardware-recovery',d),'armed route before concurrent failure');run(2);badPose=true;run(.7);stress=true;run(6.5);check(status.phase=='FAULT' and noDrive() and not status.destination,'persistent hardware fault during sensor recovery stays fatal');stress=false;badPose=false;run(4);check(status.phase=='FAULT' and not status.recovering,'hardware fault requires new clearance')
 -- Arrival on a separate short mission, with radar loss during descent.
+-- The preceding deliberately sustained overload also taught a lower ceiling;
+-- allow the real quiet-network probe to restore it before the arrival test.
+for _=1,135 do
+ if require('domination_engine').health.stressCaps.lift==nil then break end
+ run(1)
+end
+check(require('domination_engine').health.stressCaps.lift==nil and status.faultLatched,
+ 'healthy lift capacity returns without automatically clearing the real fault')
 check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(15);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');terrainRefY=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
 pose.position.y=82;terrainRefY=80;run(14);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
 -- A multi-second scheduler stall also makes health timestamps stale. Do not confuse stale with a confirmed hardware fault.

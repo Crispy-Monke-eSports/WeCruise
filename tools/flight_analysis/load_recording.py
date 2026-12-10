@@ -51,6 +51,15 @@ def expand_exact_aliases(stream, data):
                 before = replay["before"] = {}
             for key in aliases:
                 before[key] = deepcopy(data["mission"][key])
+    if stream == "control" and isinstance(data.get("diagnostics"), dict):
+        allocation = data["diagnostics"].get("allocation")
+        if isinstance(allocation, dict):
+            motor_aliases = (("M1", "M2", "T1") if allocation.pop("driveFromRequested", False)
+                             else allocation.pop("motorsFromRequested", None))
+            if motor_aliases is not None:
+                motors = allocation.setdefault("motors", {})
+                for motor in motor_aliases:
+                    motors[motor] = deepcopy(data["requested"][motor])
     if stream == "safety" and isinstance(data.get("decision"), dict):
         decision = data["decision"]
         if data.pop("goalFromDecision", False):

@@ -9,7 +9,13 @@ end
 function G.localAltitude(s,d,heading)
  if not s.radar or s.radar.kind~='terrain' or not finite(s.radar.surfaceRefY) then return nil end
  local dx,dz=d.x-s.x,d.z-s.z;local distance=A.norm(dx,dz)
- if distance<=1 or distance>C.localManeuverDistance or math.abs(A.angle(heading,s.heading))>C.localManeuverHeading then return nil end
+ if distance<=1 or distance>C.localManeuverDistance then return nil end
+ local headingChange=math.abs(A.angle(heading,s.heading))
+ if headingChange>C.localManeuverHeading then
+  -- Selecting an unaligned local leg needs a meaningful modeled time
+  -- advantage; no oscillating re-selection inside an already active leg.
+  if not P.physics(s) or s.brakeUnavailable or P.routeSeconds(s,d,heading,'local')+C.alignSettle>=P.routeSeconds(s,d,heading,'forward') then return nil end
+ end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.down) or not finite(gaps.up) then return nil end
  for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -38,7 +44,11 @@ function G.dynamicAltitude(s,d)
  end
  local target=math.max(C.dynamicCruiseMinY,s.y,s.radar.surfaceRefY+C.dynamicCruiseBuffer,V.floorY(s)+C.dynamicCruiseBuffer)
  if target>=C.cruiseY or gaps.up<target-s.y+10 then return nil end
- return target
+ local landingY=L.requestedHeight(s,d.clearance,s.time)
+ if not landingY then return nil end
+ local standard=math.min(C.cruiseY,s.y+gaps.up-10)
+ local selected=P.cruiseChoice(s,d,d.heading or s.heading,target,math.max(target,standard),math.max(landingY,V.floorY(s)))
+ if selected<C.cruiseY then return selected end
 end
 function G.turnDuringClimb(s,speedLimit)
  local gaps=R.clearances(s)
@@ -60,7 +70,7 @@ function G.navigate(M,m,s,gas)
   return nil -- initial standby: attitude and heading only, leave gas settings intact
  end
  local d=m.dest;local dist=A.norm(d.x-s.x,d.z-s.z)
- if m.arrivalReposition then m.localManeuver=nil end
+ if m.arrivalReposition then m.localManeuver=nil;m.routeMode=nil end
  local g={x=d.x,z=d.z,heading=m.arrivalHeading,vlimit=C.climbSpeed,localManeuver=m.localManeuver or nil}
  local radar=s.radar;local ground=G.terrain(s)
  local floor=V.floorY(s)
@@ -150,12 +160,12 @@ function G.navigate(M,m,s,gas)
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil
   elseif dist>C.localManeuverDistance then
    -- Drift outside the certified local maneuver: reacquire normally.
-   m.localManeuver=nil;g.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
+   m.localManeuver=nil;g.localManeuver=nil;m.routeMode=nil;m.effectiveCruiseY=C.cruiseY
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil
    m.phase='DEPART';m.message='Local maneuver exceeded bounds - reacquiring route'
    g.x,g.z,g.heading=s.x,s.z,s.heading;g.y=m.departY;g.brakeOnly=true;return profile(s,g,false)
   else
-   m.phase='ALT_HOLD';m.message='Local precision maneuver';g.localTranslation=true
+   m.phase='ALT_HOLD';m.message='Local precision maneuver';m.routeMode='local';g.localTranslation=true
    g.heading=m.depart.heading;g.y=P.cruise(m);g.travel=false;g.fullCruise=false
    g.speedLimit=C.localManeuverSpeed;g.precisionDriveLimit=C.localManeuverRPM
    return profile(s,g,false)
@@ -167,13 +177,23 @@ function G.navigate(M,m,s,gas)
  if not parked and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN')
   and dist>.35 and dist<=C.reverseCorrectionDistance then
-  local reverseGoal={x=d.x,z=d.z,y=P.cruise(m),heading=m.arrivalHeading,
+  local reverseHeading=m.routeMode=='reverse' and m.reverseHeading or s.heading
+  local reverseGoal={x=d.x,z=d.z,y=P.cruise(m),heading=reverseHeading,
    reverseCorrection=true,reverseCruiseY=P.cruise(m),speedLimit=C.reverseCorrectionSpeed,
    precisionDriveLimit=C.reverseCorrectionRPM}
-  if R.reverseAllowed(s,reverseGoal,R.clearances(s)) then
+  if R.reverseAllowed(s,reverseGoal,R.clearances(s))
+   and (m.routeMode=='reverse' or P.routeSeconds(s,d,m.arrivalHeading,'reverse')+C.alignSettle<P.routeSeconds(s,d,m.arrivalHeading,'forward')) then
+   m.routeMode,m.reverseHeading='reverse',reverseHeading
    m.phase='ALT_HOLD';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
    m.message='Short reverse correction at cruise altitude'
    return profile(s,reverseGoal,false)
+  end
+  if m.routeMode=='reverse' then
+   m.routeMode,m.reverseHeading=nil,nil
+   if s.speed>.1 then
+    m.phase='REALIGN';m.alignSince=nil;m.aligned=false
+    return profile(s,{x=s.x,z=s.z,y=P.cruise(m),heading=s.heading,brakeOnly=true,emergencyBrake=true,rotationBlocked=true},false)
+   end
   end
   -- If reverse is unsuitable at cruise altitude and the destination is
   -- behind us, use the normal guarded turn/reapproach rather than stalling
@@ -182,6 +202,7 @@ function G.navigate(M,m,s,gas)
    m.phase='REALIGN';m.arrivalReposition=true;m.arrivalRepositionY=P.cruise(m);m.alignSince=nil;m.aligned=false
   end
  end
+ if dist<=.35 then m.routeMode,m.reverseHeading=nil,nil end
  if (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and dist>18 and courseError>C.alignEnter then
   m.phase='REALIGN';m.alignSince=nil;m.aligned=false;m.approachHeading=nil
  end
@@ -198,8 +219,13 @@ function G.navigate(M,m,s,gas)
    else
     g.heading=course;g.y=approachY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
     m.message='Aligning for cruise - braking translation'
+    if not m.testFlight and not m.avoid and not m.avoidBlocked and not m.arrivalReposition and not m.liftHold
+     and m.reserveReady and courseError>C.alignExit and courseError<=30 and s.speed<=.3 and G.turnDuringClimb(s) then
+     g.overlapTurn=true;g.brakeOnly=false;g.speedLimit=math.min(.22,C.localManeuverSpeed);g.precisionDriveLimit=C.precisionMax
+     m.message='Aligning with bounded forward translation'
+    end
     if ground and radar.clearance<C.minTravelClearance then
-     g.heading=s.heading;g.alignTurn=false;g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
+     g.heading=s.heading;g.alignTurn=false;g.overlapTurn=nil;g.brakeOnly=true;g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
      m.message='Low clearance - climb before turning'
     end
     return profile(s,g,false)
@@ -235,8 +261,19 @@ function G.navigate(M,m,s,gas)
      m.approachHeading=m.approachHeading or s.heading;g.heading=m.approachHeading
     else m.approachHeading=nil;g.heading=course end
    end
+   if not m.arrivalReposition and not m.testFlight and not m.liftHold and not m.avoid and not m.avoidBlocked
+    and m.reserveReady and ground and .3<s.speed and s.speed<=.6 and dist<=1 and math.abs(A.angle(m.arrivalHeading,s.heading))<=30
+    and G.turnDuringClimb(s,.6) then
+    local h=A.norm(s.vxWorld,s.vzWorld)
+    local stop=P.stopDistance(h,P.brake(s),C.brakeDelay)
+    if h>0 and A.norm(d.x-(s.x+stop*s.vxWorld/h),d.z-(s.z+stop*s.vzWorld/h))<=1 then
+     g.heading=m.arrivalHeading;g.alignTurn=true;g.brakeOnly=true;g.travel=false;g.fullCruise=false;g.cruiseAltitudeHold=false;g.overlapBrake=true
+     g.transitDescent=nil;g.y=math.max(s.y,g.y)
+     m.message='Settling approach while aligning final heading'
+    end
+   end
    if ground and radar.clearance<C.minTravelClearance then
-    g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true
+    g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.brakeOnly=true;g.overlapBrake=nil
     g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.message='Low clearance - climb before travel'
    end
    local profiled=profile(s,g,false)

@@ -117,7 +117,10 @@ assert(not button('depart'));click('hold');assert(#sent==3);order('hold');ack()
 current.phase='HOLD';current.armed=false;current.flightId=nil;current.destination=nil;current.planRevision=0;current.orderRevision=3
 tele();click('tab:home');form();click('mode_direct');click('confirm')
 p=order('plan_and_depart');assert(#sent==4 and p.data.x==100);ack()
-click('tab:more');click('detail:diagnostic');assert(visible('Diagnostik'));click('back')
+current.performance={reason='STRESS',collectiveRPM=41,liftQuality='ESTIMATED',liftHeadroom=27}
+tele()
+click('tab:more');click('detail:diagnostic');assert(visible('Diagnostik') and visible('belastning'));click('back')
+assert(#sent==4,'performance projection never issues a command')
 click('detail:link');assert(visible('Protokoll'));click('ping')
 local abandoned=order('ping');assert(#sent==5)
 click('tab:more');click('hold')

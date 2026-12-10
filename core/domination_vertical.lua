@@ -5,26 +5,27 @@ function V.floorY(s)
  local low=s and R.lowest(s)
  return C.seaLevelY+C.seaClearance+(low and math.max(0,-low) or C.seaHullOffset)
 end
--- Braking envelope with reaction time; if measured sink already exceeds the
--- stopping envelope, demand immediate braking rather than another descent step.
-function V.seaSinkLimit(s)
- local gap=math.max(0,s.y-V.floorY(s))
- local a,delay=C.descentBrake*P.factor(s),C.seaBrakeDelay
- local v=math.max(0,-(s.vyWorld or 0))
- if gap<=v*delay+v*v/(2*a) then return 0 end
- return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay)
+-- One stopping model for sea floor, arrival and gas planning. Actual
+-- acceleration is diagnostic, not permission to assume faster braking.
+function V.stopping(s,gap,climbing,delay)
+ local reserve=P.lift(s)
+ local a=(climbing and C.climbBrake or C.descentBrake)*P.factor(s)
+ if not climbing and reserve then
+  -- Command headroom can constrain the old model but can never strengthen it.
+  a=a*A.clamp(reserve.headroom/2,.5,1)
+ end
+ local speed=math.max(0,(s.vyWorld or 0)*(climbing and 1 or -1))
+ local distance=speed*delay+speed*speed/(2*a)
+ local limiting=speed>0 and gap<=distance
+ local cap=math.max(0,math.sqrt((a*delay)^2+2*a*math.max(0,gap))-a*delay)
+ return limiting and 0 or cap,limiting,distance,cap
 end
--- The landing target can be much higher than the sea floor. Use measured
--- sink rate, not just desired rate, to stop before the approved hull margin.
+function V.seaSinkLimit(s)
+ return (V.stopping(s,s.y-V.floorY(s),false,C.seaBrakeDelay))
+end
 function V.arrivalSinkLimit(s,y)
- local gap=math.max(0,s.y-y)
- local a,delay=C.descentBrake*P.factor(s),C.seaBrakeDelay
- local v=math.max(0,-(s.vyWorld or 0))
- -- Keep the conservative vertical stopping model: the test showed sink
- -- overshoot, not evidence for faster permitted descent.
- local braking=v>0 and gap<=v*delay+v*v/(2*a)
- if braking then return 0,true end
- return math.max(0,math.sqrt((a*delay)^2+2*a*gap)-a*delay),false
+ local cap,braking=V.stopping(s,s.y-y,false,C.seaBrakeDelay)
+ return cap,braking
 end
 local function protected(s,g)
  local safe=R.protect(s,g)
@@ -71,13 +72,31 @@ function V.limits(s,y,arrival)
  local climb=C.climbSpeed+(C.climbMax-C.climbSpeed)*factor
  local sink=C.descentNear+(C.descentMax-C.descentNear)*factor
  local gap=s.y-y
- climb=math.min(climb,math.sqrt(2*C.climbBrake*P.factor(s)*math.max(0,-gap)))
+ local reserve=P.lift(s)
+ if gap<0 and reserve and reserve.quality=='OBSERVED' then
+  local radar=s.radar
+  local gaps=R.clearances(s)
+  if radar and A.finite(radar.time) and s.time>=radar.time and s.time-radar.time<=1
+   and gaps.ready and A.finite(gaps.up) and gaps.up>15 and s.tilt<2 then
+   -- Keep the documented cruise-independent hard cap. Use measured ascent
+   -- and good spare command authority only to recover a small amount of
+   -- the conservative clearance-based reduction; shrink near plateau.
+   local lift=A.clamp(reserve.headroom/4,0,1)
+   if A.finite(reserve.observedAcceleration) and reserve.observedAcceleration>0 and s.vyWorld>.25
+    and A.finite(reserve.gasVolume) and reserve.gasVolume>=10000 then
+    climb=math.min(C.climbMax,climb+.15*lift)
+   elseif s.vyWorld<.1 then
+    climb=C.climbSpeed+(climb-C.climbSpeed)*lift
+   end
+  end
+ end
+ local _,_,_,climbBrake=V.stopping(s,-gap,true,0)
+ climb=math.min(climb,climbBrake)
  if arrival then
   -- Include the same reaction delay used by the sea-floor guard.
-  local a=C.descentBrake*P.factor(s);local delay=C.seaBrakeDelay
-  local braking=math.sqrt((a*delay)^2+2*a*math.max(0,gap-C.descentCushion))-a*delay
+  local _,_,_,braking=V.stopping(s,gap-C.descentCushion,false,C.seaBrakeDelay)
   sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,braking))
- else sink=math.min(sink,math.sqrt(2*C.descentBrake*P.factor(s)*math.max(0,gap))) end
+ else local _,_,_,braking=V.stopping(s,gap,false,0);sink=math.min(sink,braking) end
  if not agl then sink=math.min(sink,C.descentNear) end
  if s.tilt>2 or math.abs(s.pitchRate or 0)>1 or math.abs(s.rollRate or 0)>1 then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
@@ -86,11 +105,35 @@ end
 -- No destination movement or descent is granted by this goal. Current
 -- velocity is actively arrested and altitude is held at the first valid
 -- post-gap observation, with the usual radar/sea-floor checks.
-function V.recoveryGoal(s,y)
+function V.recoveryGoal(s,y,verticalOnly)
  local target=math.max(A.finite(y) and y or s.y,V.floorY(s))
  local up=V.limits(s,target,false)
- return {x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,emergencyBrake=true,
-  rotationBlocked=true,recoveryHold=true,alignmentHold=true,climbLimit=up,descentLimit=0}
+ if verticalOnly then
+  target=math.min(C.guardY,math.max(target,s.y))
+  up=math.min(C.climbSpeed,up)
+ end
+ return {x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,emergencyBrake=not verticalOnly,
+  rotationBlocked=true,recoveryHold=true,alignmentHold=true,climbLimit=up,descentLimit=0,
+  noTranslate=verticalOnly or nil,recoveryFillOnly=verticalOnly or nil}
+end
+-- A recovery overlay cannot survive route revocation or generation change.
+-- Use a wider entry band than exit to avoid speed/attitude oscillation.
+function V.liftRecovery(previous,s,intent,ctx,now)
+ if not ctx.movementAuthorized or ctx.holdPending or ctx.faultLatched or ctx.recovery or ctx.bootResume
+  or not intent or intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil
+  or not intent.goal or ctx.testStage or not s.hasPoseInterval then return nil end
+ local g=intent.goal
+ local permitted=math.max(0,-V.goal(s,g))
+ if s.vyWorld<-math.max(.55,permitted+.25) then
+  local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
+  local y=math.min(C.guardY,s.y+math.min(1,stopping))
+  return {generation=ctx.generation,y=previous and previous.generation==ctx.generation and previous.y or y}
+ end
+ if not previous or previous.generation~=ctx.generation then return nil end
+ local stable=s.vyWorld>=-.10 and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
+ local since=stable and (previous.since or now) or nil
+ if since and now-since>=2 then return nil end
+ return {generation=ctx.generation,y=previous.y,since=since}
 end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end

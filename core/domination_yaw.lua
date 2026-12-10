@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
-function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
+function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  local ff=C.feedforward
  -- Heading hold is active even in standby, independent of translation.
  local turn=g and g.alignTurn
@@ -19,6 +19,30 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
  if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
  -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
+ local brakeAccel,stoppingAngle
+ if turn and not testProfile and not normalTurn and not (g and g.travel) then
+  local fitted=P.turn(s)
+  local cap=health and health.stressCaps and health.stressCaps.main
+  local reserve=math.min(1,yawMax/math.max(1,yawBudget),cap and cap/math.max(1,yawBudget) or 1)
+  brakeAccel=math.max(.05,C.alignAccel*fitted*fitted*reserve*(f.yawBrakeFactor or 1))
+  local reaction=C.alignReaction
+  local goalDistance=math.abs(err)
+  local directed=s.yawRate*(err<0 and -1 or 1)
+  stoppingAngle=math.max(0,directed)*reaction+math.max(0,directed)^2/(2*brakeAccel)
+  stopRate=math.max(0,math.sqrt((brakeAccel*reaction)^2+2*brakeAccel*goalDistance)-brakeAccel*reaction)
+  -- Only accept repeated measured counter-yaw and only lower the model.
+  -- Group caps/pose failures may lower our confidence, never raise it.
+  local last=f.yawBrakeObservation
+  if last and s.time>last.time and s.time-last.time<=.5 and A.finite(last.command) and last.command*s.yawRate*C.yawSign<0
+    and math.abs(last.command)>=32 and directed>.5 and last.rate*s.yawRate>0 then
+   local observed=(math.abs(last.rate)-math.abs(s.yawRate))/(s.time-last.time)
+   if observed>=0 and observed<brakeAccel then
+    f.yawBrakeTime=(f.yawBrakeTime or 0)+s.time-last.time
+    if f.yawBrakeTime>=.6 then f.yawBrakeFactor=math.min(f.yawBrakeFactor or 1,clamp(.8*observed/math.max(.05,C.alignAccel*fitted*fitted*reserve),.30,1)) end
+   else f.yawBrakeTime=0 end
+  else f.yawBrakeTime=0 end
+  f.yawBrakeObservation={time=s.time,rate=s.yawRate}
+ else f.yawBrakeTime=0;f.yawBrakeObservation=nil end
  local rateBound=math.min(rateCap,stopRate)
  local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
  local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
@@ -44,6 +68,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide)
   and (math.abs(yawRaw)<yawMax or yawRaw*err<0) then f.yTrim=clamp(f.yTrim+C.yawKi*err*dt,-trimCap,trimCap) end
  local d=hard and 0 or C.yawSign*clamp(yawRaw,-yawMax,yawMax)
  f.yaw=hard and 0 or clamp(slew(f.yaw,d,(turn or g and g.recoveryHold) and C.alignYawSlew or strongSide and C.localSideYawSlew or C.yawSlew,dt),-yawMax,yawMax)
- return turn,yawMax,rateGoal,yawRateLimited,yawError,d,{headingP=C.yawKp*err,rateCap=rateCap,stopRate=stopRate,rateBound=rateBound,rateFeedback=C.yawKd*yawError,i=trimUsed,sideFF=sideFF,rawRPM=yawRaw,trimDelta=f.yTrim-trimUsed,allocatedYawRPM=f.yaw}
+ return turn,yawMax,rateGoal,yawRateLimited,yawError,d,{headingP=C.yawKp*err,rateCap=rateCap,stopRate=stopRate,rateBound=rateBound,brakeAccel=brakeAccel,stoppingAngle=stoppingAngle,brakeFactor=f.yawBrakeFactor,rateFeedback=C.yawKd*yawError,i=trimUsed,sideFF=sideFF,rawRPM=yawRaw,trimDelta=f.yTrim-trimUsed,allocatedYawRPM=f.yaw}
 end
 return M

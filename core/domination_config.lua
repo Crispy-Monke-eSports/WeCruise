@@ -7,6 +7,13 @@ return {
  motors={M1=6,M2=3,T1=5,S1=10,S2=2,S3=7,S4=4},
  liftSign={S1=-1,S2=-1,S3=-1,S4=-1},
  forwardSign=-1, sideSign=-1, yawSign=1,
+ -- Signed motor effectiveness multipliers. Keep the unmeasured directions
+ -- at the symmetric baseline until repeatable +/- RPM trials identify them.
+ motorEffect={M1={positive=1,negative=1},M2={positive=1,negative=1},T1={positive=1,negative=1}},
+ -- Optional surveyed stressometers keyed by the exact read-back network ID.
+ -- A row needs name and measured impact (stress units/target RPM) per motor.
+ -- The RSC alone does not provide verified stress/capacity numbers.
+ kineticMeters={},kineticHeadroom=.10,
  burnerPrefix='^ship_hot_air_burner_',burnerCount=42,
  burnerZoneOrder={'FORE','MID_A','MID_B','AFT'},burnerCapacity=13500,
  burnerZones={
@@ -58,7 +65,7 @@ return {
  feedforward={pitchMain=1.5,rollMain=0,pitchSide=0,rollSide=0,yawSide=-0.30},
  yawKp=0.18,yawKd=60,yawKi=0.3,yawTrimMax=12,
  -- Turn in place before cruise, with a gentler rate near the target and at speed.
- alignRate=5,alignAccel=0.7,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
+ alignRate=5,alignAccel=0.7,alignReaction=.8,alignAssistRPM=80,alignAssistYaw=.18,alignAssistSpeed=.22,alignEnter=35,alignExit=5,alignSettle=1,alignYawSlew=40,
  mainSlew=36,mainFall=96,sideSlew=32,yawSlew=24,
  recoveryRamp=12,limitFall=110,stableDwell=3,
  reprobeDwell=20,reprobeRamp=2,

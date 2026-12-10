@@ -106,6 +106,9 @@ local group={distance=100,ready=true}
 R.record('radar',{snapshot={hits={down_0=hit},readings={down_0=row},groups={fore=group},obstacles={fore=group},downReadings={down_0={raw=1,kind='terrain'}}}})
 local goal={x=1,y=2,z=3};R.record('safety',{goal=goal,decision={goal=goal,requestedGoal=goal},replay={intent={goal=goal}}})
 R.record('navigation',{mission={testFlight={results={1}},phase='CRUISE'},replay={before={testFlight={results={1}},phase='REALIGN'}}})
+local allocation={version=1,motors={M1=-25,M2=-24,T1=8},requested={forward=30},achieved={forward=22},residual={forward=8}}
+R.record('control',{time=15,requested={M1=-25,M2=-24,T1=0},
+ diagnostics={allocation=allocation},actuation={generation=4,result='SUPERSEDED',limits={stress=true}}})
 R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording')
 local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
 assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
@@ -116,6 +119,11 @@ local safety=textutils.unserializeJSON(files[path..'safety.jsonl']:match('token%
 assert(safety.goalFromDecision and not safety.goal and safety.decision.requestedGoalFromIntent and not safety.decision.requestedGoal)
 local navrow=textutils.unserializeJSON(files[path..'navigation.jsonl']:match('token%d+')).data
 assert(navrow.replay.beforeFromMission[1]=='testFlight' and not navrow.replay.before.testFlight and navrow.replay.before.phase=='REALIGN' and navrow.mission.testFlight.results[1]==1)
+local control=textutils.unserializeJSON(files[path..'control.jsonl']:match('token%d+')).data
+local aliased=control.diagnostics.allocation
+assert(aliased.motorsFromRequested[1]=='M1' and aliased.motorsFromRequested[2]=='M2' and #aliased.motorsFromRequested==2)
+assert(not aliased.motors.M1 and aliased.motors.T1==8 and allocation.motors.M1==-25,'collapse exact aliases only and do not mutate live tables')
+assert(control.requested.T1==0 and aliased.residual.forward==8 and control.actuation.result=='SUPERSEDED' and control.actuation.limits.stress)
 R.finish('ARRIVED');now=30;R.tick();assert(manifest().completed,'normal arrival tail closes')
 local countBefore=manifest().written.events
 local savedPose=manifest().written.pose or 0

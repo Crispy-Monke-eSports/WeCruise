@@ -62,3 +62,10 @@ RSS, one phase, same JSONL row shape): 10,000 rows / 2.2 MB processed in 0.25 CP
 at 11.4 MiB RSS; 300,000 rows / 66.7 MB in 7.77 CPU s at the same 11.4 MiB RSS.
 This checks sample scaling for the streaming path, not runtime performance on
 Minecraft or the cost of decompressing the real historical archives.
+
+When the Recorder includes Core `etaSeconds` plus `etaTime`, JSON also shows
+per-phase sample count, bias, and median/P90 absolute-error **lower bounds**
+(1 s bins; add 1 s for the upper bound). Scoring uses only fresh, distinct
+predictions from the final arrival's session and plan revision. Older recordings,
+unfinished flights, missing rows, and predictions made in a previous boot are not
+scored against an assumed arrival time.

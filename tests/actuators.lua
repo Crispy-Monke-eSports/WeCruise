@@ -36,4 +36,26 @@ co=coroutine.create(function()local h;success,_,h,stale=E.update({time=0,dt=.05,
 ok,w=coroutine.resume(co);assert(ok and w=='in-flight');gen=4
 ok,w=coroutine.resume(co);assert(ok,w);assert(success and stale and not E.lastMotorOK,'stale cycle reported without inventing success')
 for _,name in ipairs({'M1','M2','T1'})do assert(actual[C.motorPrefix..C.motors[name]]==0,'stale propulsion corrected '..name)end
-print('PASS: actuator hard limits, stale leases and yielding-write correction')
+-- The engine never attempts commands against a controller whose fresh
+-- readback failed. A later successful poll must force a fresh write.
+local missing=C.motorPrefix..C.motors.S1
+local originalWrap=peripheral.wrap
+local absent=true
+peripheral.wrap=function(name)
+ if name==missing and absent then return nil end
+ return {getTargetSpeed=function()return actual[name] or 0 end,
+  getSpeed=function()return 20 end,isOverstressed=function()return false end,
+  hasSource=function()return true end,getNetworkId=function()return 8 end}
+end
+actual[missing]=-10
+local broken=E.pollHealth()
+assert(not broken.availability.S1 and broken.blockDrive and broken.gyroFault and broken.availability.S2)
+E.update({time=broken.time,dt=.05,pressure=1},{},function()return true end)
+assert(actual[missing]==-10 and E.cmd.S1==nil,'unavailable motor is not written or treated as commanded')
+absent=false
+local recovered=E.pollHealth()
+assert(recovered.availability.S1)
+E.update({time=recovered.time,dt=.05,pressure=1},{},function()return true end)
+assert(actual[missing]==-20,'next valid generation rewrites recovered motor')
+peripheral.wrap=originalWrap
+print('PASS: actuator hard limits, stale leases, yielding-write correction and motor reconnect')

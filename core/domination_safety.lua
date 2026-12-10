@@ -3,6 +3,7 @@
 local C=require('domination_config')
 local A=require('domination_math')
 local V=require('domination_vertical')
+local R=require('domination_radar')
 local State=require('domination_state')
 local Estimator=require('domination_estimator')
 local Test=require('domination_test_flight')
@@ -31,6 +32,13 @@ local function recoveryGoal(p,ctx)
  end
  return {x=p.x,y=math.max(y,p.y),z=p.z,heading=p.heading,climbLimit=0,descentLimit=0,noTranslate=true,recovery=true}
 end
+local function faultRecoveryGoal(p,ctx)
+ local y=A.finite(ctx.faultHoldY) and ctx.faultHoldY or p.y
+ if not p.hasPoseInterval then
+  local g=stopGoal(p);g.noTranslate=true;return g
+ end
+ return V.recoveryGoal(p,y,true)
+end
 function S:evaluate(pose,intent,ctx,now)
  self.revision=self.revision+1
  local reasons={}
@@ -51,6 +59,10 @@ function S:evaluate(pose,intent,ctx,now)
  local usingIntent=g~=nil
  if ctx.holdPending then
   reason('CAPTAIN_HOLD_PENDING');g=stopGoal(pose);usingIntent=false
+ elseif ctx.faultLatched then
+  reason('FAULT_LATCHED');g=faultRecoveryGoal(pose,ctx);usingIntent=false
+ elseif ctx.movementAuthorized and ctx.liftRecovery and ctx.liftRecovery.generation==ctx.generation then
+  reason('VERTICAL_RECOVERY');g=V.recoveryGoal(pose,ctx.liftRecovery.y,true);usingIntent=false
  elseif ctx.recovery then
   reason('SENSOR_RECOVERY');g=recoveryGoal(pose,ctx);usingIntent=false
  elseif ctx.bootResume then
@@ -59,10 +71,7 @@ function S:evaluate(pose,intent,ctx,now)
   reason('NAVIGATION_INTENT_UNAVAILABLE')
   g=stopGoal(pose)
  end
- if ctx.faultLatched then
-  reason('FAULT_LATCHED')
-  if g then g.noTranslate=true end
- end
+ if ctx.faultLatched and ctx.holdPending then reason('FAULT_LATCHED');g.noTranslate=true end
  if not ctx.movementAuthorized then reason('NO_ROUTE_AUTHORITY') end
  if h.gyroFault then reason('GYRO_UNAVAILABLE') end
  if h.blockDrive then reason('PROPULSION_UNAVAILABLE') end
@@ -101,7 +110,7 @@ function S:evaluate(pose,intent,ctx,now)
   p.climb=d.limits.maxClimbSpeed>0 and not safe.radarClimbBlocked
   p.descend=d.limits.maxDescentSpeed>0 and not safe.radarDescentBlocked and not safe.recovery and not safe.seaRecovery
  end
- d.mode=ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
+ d.mode=ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume or ctx.liftRecovery) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
  d.validUntil=math.min(pose.time+C.sensorTimeout,now+C.goalTimeout,usingIntent and intent.validUntil or math.huge)
  d.goal=State.copy(safe);d.healthDriveAllowed=not h.blockDrive;d.healthGyroAllowed=not h.gyroFault
  self.last=d
@@ -121,6 +130,7 @@ function S.valid(d,pose,generation,now,health)
   local safe=V.protect(pose,d.goal)
   if not safe or (not d.goal.radarHold and safe.radarHold)
    or (not d.goal.rotationBlocked and safe.rotationBlocked)
+   or (d.goal.turnSideAuthorized and not safe.turnSideAuthorized)
    or (not d.goal.radarClimbBlocked and safe.radarClimbBlocked)
    or (not d.goal.radarDescentBlocked and safe.radarDescentBlocked)
    or (d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)))
@@ -128,13 +138,26 @@ function S.valid(d,pose,generation,now,health)
    or (d.goal.reverseAuthorized and not safe.reverseAuthorized)
    or (d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y)
    or (d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking)
-   or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01) then return false end
+   or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01)
+   or (A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01)
+   or (A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01) then return false end
  end
  return true
 end
 function S.gasGoal(pose,intent,ctx,now)
- if not Estimator.fresh(pose,now) or ctx.holdPending
-  or ctx.health.gyroFault or ctx.health.blockDrive then return nil end
+ if not Estimator.fresh(pose,now) or ctx.holdPending then return nil end
+ if ctx.faultLatched or (ctx.movementAuthorized and ctx.liftRecovery and ctx.liftRecovery.generation==ctx.generation) then
+  -- Gas authority is isolated from propulsion and is fill-only. A failed
+  -- attitude sensor or large tilt makes the upward path unverifiable.
+  if not pose.hasPoseInterval or pose.tilt>=4 then return nil end
+  local g=ctx.faultLatched and faultRecoveryGoal(pose,ctx) or V.recoveryGoal(pose,ctx.liftRecovery.y,true)
+  local safe=V.protect(pose,g)
+  if not safe or safe.radarClimbBlocked then return nil end
+  local radar=pose.radar;local gaps=R.clearances(pose)
+  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 or not gaps.ready or not A.finite(gaps.up) or gaps.up<=C.ceilingBrake then return nil end
+  return safe
+ end
+ if ctx.health.gyroFault or ctx.health.blockDrive then return nil end
  if ctx.recovery or ctx.bootResume then
   if ctx.faultLatched then return nil end
   local g=recoveryGoal(pose,ctx)
@@ -150,6 +173,10 @@ function S.gasGoal(pose,intent,ctx,now)
  return safe
 end
 function S.gasValid(pose,original,latest,g,ctx,now,increasing)
+ if g and g.recoveryFillOnly then
+  local safe=S.gasGoal(pose,nil,ctx,now)
+  return not not (increasing~=false and safe and safe.recoveryFillOnly)
+ end
  -- Recovery gas has no navigation intent; Core's generation lease and
  -- the current recovery goal are its authority. Recheck before each
  -- yielding write, and revoke it immediately on HOLD/fault/resume.

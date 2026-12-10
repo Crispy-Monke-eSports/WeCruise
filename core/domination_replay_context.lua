@@ -6,7 +6,22 @@ function R.pose(s)
  if not s then return nil end
  return {poseRevision=s.poseRevision,poseTime=s.time,poseValid=s.poseValid,radarRevision=s.radarRevision,
   sensorRevision=s.sensorRevision,performanceRevision=s.performanceRevision,physics=s.physics,
-  brakeFactor=s.brakeFactor,brakeUnavailable=s.brakeUnavailable}
+  brakeFactor=s.brakeFactor,brakeUnavailable=s.brakeUnavailable,liftReserve=s.liftReserve}
+end
+-- This is the gateway result, not motor readback. The safety decision,
+-- command batch and measured motor health are joined by session and revisions.
+function R.actuation(s,decision,health,diag,ok,stale,healthTime)
+ local g=decision and decision.goal
+ local allocation=diag.allocation
+ return {poseTime=s.time,poseRevision=s.poseRevision,radarRevision=s.radarRevision,
+  decisionRevision=decision and decision.revision,generation=decision and decision.generation,
+  healthTime=healthTime,result=stale and 'SUPERSEDED' or ok and 'COMMANDED' or 'WRITE_FAILED',
+  priority=diag.testOverride and 'TEST_OVERRIDE' or allocation and allocation.priority,
+  limits={stress=diag.stressLimited or health.transientOverstress or nil,
+   attitude=diag.throttleStage=='PAUSE' or diag.throttleStage=='REDUCE' or diag.severe and not health.blockDrive or nil,
+   radar=g and (g.radarHold or g.radarClimbBlocked or g.radarDescentBlocked or g.rotationBlocked) or nil,
+   authority=decision and decision.permissions and not decision.permissions.translate or nil,
+   saturation=diag.saturated or allocation and allocation.infeasible or nil}}
 end
 function R.navigation(flight,s,gas,diag,now,utc)
  return {version=R.version,pose=R.pose(s),now=now,searchUtc=utc,

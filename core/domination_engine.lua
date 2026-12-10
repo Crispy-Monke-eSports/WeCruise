@@ -1,7 +1,10 @@
 -- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
 local A=require('domination_math');local C=require('domination_config')
+local P=require('domination_performance')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
+local KineticCalibration=require('domination_kinetic_calibration')
 local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware');local Replay=require('domination_replay_context')
+local K=require('domination_kinetic')
 local E={cmd={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function validConfig()
@@ -21,10 +24,12 @@ local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpa
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 local zeroSince,discrepancies,stallSince={},{},{}
 -- The cap is learned per actuator group, with symmetric lift/main allocation.
--- Keep it for this Core session; only slowly probe upward after a quiet minute.
+-- Persist validated stable caps; only slowly probe upward after a quiet minute.
 local stressSince,stressCaps,stressLast,stressProbe={},{},{},{}
 local function stressGroup(n) return C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main' end
 local groupMax={lift=C.liftMax,side=C.sideMax,main=C.mainMax}
+local calibration=KineticCalibration.new(groupMax,nil,C.recorderStorageReserve)
+function E.flushCalibration(now) return calibration:flush(now) end
 local function derate(snapshot,now)
  local affected={}
  for n,m in pairs(snapshot.motors) do
@@ -35,13 +40,15 @@ local function derate(snapshot,now)
    end
   end
  end
- local groups,peaks={},{}
+ local groups,peaks,unknown={},{},{}
  for n in pairs(affected) do groups[stressGroup(n)]=true end
  -- A stationary motor on a shared overloaded network must not teach a
  -- zero ceiling. Use the actual highest group readback, not a pending
  -- write or the smallest of four lift commands.
  for n,m in pairs(snapshot.motors) do
   local group=stressGroup(n)
+  if m.error or type(m.overstress)~='boolean' or not A.finite(m.target)
+    or not A.finite(m.speed) or type(m.hasSource)~='boolean' then unknown[group]=true end
   if groups[group] and A.finite(m.target) then
    peaks[group]=math.max(peaks[group] or 0,math.abs(m.target))
   end
@@ -59,7 +66,10 @@ local function derate(snapshot,now)
     stressProbe[group]=now
    end
    stressLast[group]=now
-  elseif stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
+  elseif unknown[group] then
+   -- An unreadable RSC is not an observed quiet kinetic network.
+   stressLast[group]=now
+  elseif calibration.hardwareId and not calibration.networkUnverified and stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
    stressCaps[group]=math.min(max,stressCaps[group]+1);stressProbe[group]=now
    if stressCaps[group]>=max then stressCaps[group]=nil end
   end
@@ -70,8 +80,12 @@ local function apply(out,refresh,lease,experiment)
  local jobs,errors={},{};local stale=false
  for _,n in ipairs(names) do
   local motor=n;local target=out[motor]
-  if target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
+  local health=E.health
+  local available=not health.availability or health.availability[motor]~=false
+  if not available then E.cmd[motor]=nil end
+  if available and target~=nil and (refresh or rewrite[motor] or E.cmd[motor]~=target) then
    jobs[#jobs+1]=function()
+    if E.health.availability and E.health.availability[motor]==false then return end
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
     local result=Gateway.motor(motor,target,lease,experiment)
@@ -104,7 +118,7 @@ function E.sample() return S.sample() end
 -- Poll target AND network state. RSC getSpeed is network RPM, not actual propeller RPM.
 -- Never equate it with the requested shaft target. Optional bearing mapping logs actual rotation/thrust.
 function E.pollHealth()
- local snapshot={time=os.clock(),motors={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
+ local snapshot={time=os.clock(),motors={},availability={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
  local jobs={}
  for _,n in ipairs(names) do
   local motor=n
@@ -148,6 +162,10 @@ function E.pollHealth()
     end
    end)
    m.finished=os.clock()
+   -- A readable overstressed device is still commandable; it must
+   -- remain eligible for a safe derate or zero. For confirmed loss of a
+   -- controller/readback, wait for a fresh health poll before writing.
+   snapshot.availability[motor]=ok or (m.overstress==true and A.finite(m.target))
    if not ok then
     m.error=tostring(err);snapshot.issues[#snapshot.issues+1]=motor..': '..m.error
     snapshot.blockDrive=true;if motor:sub(1,1)=='S' then snapshot.gyroFault=true end
@@ -156,7 +174,15 @@ function E.pollHealth()
  end
  parallelJobs(jobs)
  snapshot.time=os.clock()
+ if calibration:observe(C,snapshot.motors,stressCaps,snapshot.time) then
+  for group in pairs(groupMax) do stressLast[group]=snapshot.time;stressProbe[group]=snapshot.time end
+ end
  derate(snapshot,snapshot.time)
+ calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
+ snapshot.calibration={state=calibration.state,error=calibration.writeError}
+ snapshot.kinetic=K.budgets(snapshot.motors,H.kineticMeters())
+ snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
+ if not next(snapshot.kinetic) then snapshot.kinetic=nil end
  local transient=#snapshot.issues>0
  for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
  snapshot.transientOverstress=transient
@@ -171,16 +197,29 @@ function E.healthForFlight(now,g)
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and h.kinetic or nil,kineticReserve=not stale and h.kineticReserve or nil}
 end
-function E.update(s,g,lease)
+local flightModel={}
+function E.update(s,g,lease,decision,generation)
+ local healthTime=E.health.time
  local h=E.healthForFlight(s.time,g)
  if not s.pressure then h.degraded=true end
+ -- Observe before issuing a new command, against the independently read
+ -- previous verified targets. Do not retain or learn across stale leases.
+ local now=os.clock()
+ if not flightModel.checked or now-flightModel.checked>=.45 then
+  local ready=not lease or lease()
+  E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,E.health,E.gas,E.cmd,now,generation)
+ end
+ h.flightModel=flightModel.control
  local out,diag=F.step(E.controller,s,g,h)
- -- On a motor/health fault continue best effort roll/pitch; don't keep stale translation.
- Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h})
+ -- Same existing command path and order: diagnostics never touch hardware.
  local ok,err,stale=apply(out,false,lease,diag.testOverride and diag.testActuation or nil)
- Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale})
+ local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
+ E.controlObservation=observation
+ Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,actuation=observation})
+ Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale,
+  poseRevision=observation.poseRevision,decisionRevision=observation.decisionRevision,generation=observation.generation})
  if stale then
   -- A yielding write cannot be cancelled. Correct the propulsion motors at
   -- the first opportunity; leave lift motors for the next fresh control cycle.
@@ -192,6 +231,33 @@ function E.update(s,g,lease)
  E.diag=diag;E.collective=diag.collective;E.goal=g;E.lastMotorOK=ok and not h.gyroFault
  if not ok then E.stopDrive() end
  return ok,err,h,false
+end
+-- Project already-observed control/health into a small display contract.
+-- Readback is never treated as measured thrust; unknowns stay absent.
+function E.performanceStatus(now,generation,s,ctx)
+ local o=E.controlObservation;local h=E.health;local d=E.diag
+ local available=s and A.finite(s.time) and now>=s.time and now-s.time<=C.sensorTimeout and not ctx.recovering
+ local live=available and o and o.generation==generation and o.poseRevision==s.poseRevision
+  and now>=o.poseTime and now-o.poseTime<=C.sensorTimeout and o.result=='COMMANDED'
+ local freshHealth=A.finite(h.time) and now>=h.time and now-h.time<=C.healthTimeout
+ local lift=available and s.liftReserve
+ local freshLift=type(lift)=='table' and (lift.quality=='ESTIMATED' or lift.quality=='OBSERVED')
+  and A.finite(lift.estimatedAt) and now>=lift.estimatedAt and now-lift.estimatedAt<=C.sensorTimeout
+ local caps=freshHealth and h.stressCaps
+ if caps and not next(caps) then caps=nil end
+ local limits=live and o.limits or {}
+ local kinetic=freshHealth and h.kineticReserve
+ local knownKinetic=type(kinetic)=='table' and A.finite(kinetic.room) and kinetic.room>=0
+ local overload=freshHealth and h.transientOverstress==true
+ local reason=ctx.holdPending and 'HOLD' or ctx.faultLatched and 'FAULT' or ctx.phase=='HOLD' and 'HOLD'
+  or not available and 'STALE' or (overload or limits.stress) and 'STRESS' or limits.radar and 'RADAR'
+  or ctx.reserveReady==false and ctx.reserveReason and 'LIFT' or limits.attitude and 'ATTITUDE'
+  or limits.saturation and 'SATURATION' or not live and 'UNKNOWN' or 'NONE'
+ return {reason=reason,controlAge=live and math.floor((now-o.poseTime)*10+.5)/10 or nil,
+  collectiveRPM=live and d.collective or nil,
+  liftQuality=freshLift and lift.quality or nil,liftHeadroom=freshLift and A.finite(lift.headroom) and lift.headroom or nil,
+  caps=caps,overloadRecoverable=overload or nil,kineticRoom=knownKinetic and kinetic.room or nil,
+  kineticPartial=knownKinetic and kinetic.complete~=true or nil}
 end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}
@@ -283,7 +349,7 @@ function E.setGas(g,s,stillValid,refresh)
      -- Survey 163df9c: all 42 burners read back 5 after a successful
      -- write of 0. Request the observed hardware minimum, not an
      -- impossible setpoint. Exact readback validation remains active.
-     target=math.max(5,target)
+     target=math.max(g.recoveryFillOnly and r.target or 5,target)
      local lease=stillValid and function()return stillValid(target>r.target)end or nil
      if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then

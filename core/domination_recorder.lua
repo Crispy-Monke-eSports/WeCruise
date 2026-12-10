@@ -140,6 +140,22 @@ function R.record(name,data,critical)
    row.replay.beforeFromMission=aliases
   end
  end
+ if name=='control' and type(row.requested)=='table' and type(row.diagnostics)=='table' then
+  local a=row.diagnostics.allocation
+  if type(a)=='table' and type(a.motors)=='table' then
+   local aliases={}
+   for k,v in pairs(a.motors) do
+    if type(k)=='string' and row.requested[k]~=nil and equal(v,row.requested[k]) then aliases[#aliases+1]=k end
+   end
+   if #aliases>0 then
+    table.sort(aliases);for _,k in ipairs(aliases) do a.motors[k]=nil end
+    if not next(a.motors) then a.motors=nil end
+    if a.motors==nil and #aliases==3 and aliases[1]=='M1' and aliases[2]=='M2' and aliases[3]=='T1' then
+     a.driveFromRequested=true
+    else a.motorsFromRequested=aliases end
+   end
+  end
+ end
  if name=='safety' and type(row.decision)=='table' then
   local d=row.decision;local intent=row.replay and row.replay.intent
   if row.goal~=nil and equal(row.goal,d.goal) then row.goal=nil;row.goalFromDecision=true end
@@ -258,7 +274,7 @@ local function requireSpace(a,path,stage,required)
  return free
 end
 local function schema()
- return {version=1,replayContextVersion=1,exactAliasesVersion=2,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
+ return {version=1,replayContextVersion=1,exactAliasesVersion=3,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
 -- JSON object key order is not a property of the recorded values.
 local function sameMetadata(a,b)

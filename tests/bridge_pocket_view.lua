@@ -58,4 +58,16 @@ m.dialog={kind='depart',planId='plan-a',planRevision=1}
 assert(has(V.draw(screen(26,20),m),'confirm'),'current plan accepts a departure review')
 s.planRevision=2
 assert(not has(V.draw(screen(26,20),m),'confirm'),'a departure review cannot confirm a superseding plan')
+m.dialog=nil;m.page='more';m.detail='diagnostic';m.offset=0;s.phase='CRUISE'
+s.performance={reason='STRESS',collectiveRPM=41,liftQuality='ESTIMATED',liftHeadroom=27,
+ caps={lift=54,main=128,side=64},overloadRecoverable=true,controlAge=.2}
+for _,id in ipairs({5,6}) do
+ m.computer=id;m.fresh=true
+ local buttons=V.draw(display,m);verify(26,20,buttons)
+ local contents=table.concat(display.lines,' ')
+ assert(contents:find('belastning',1,true) and contents:find('128',1,true) and contents:find('27.0',1,true))
+ assert(has(buttons,'back') and not has(buttons,'hold'))
+ m.fresh=false;V.draw(display,m);contents=table.concat(display.lines,' ')
+ assert(not contents:find('128',1,true) and not contents:find('27.0',1,true),'stale diagnostics localized to unknown')
+end
 print('PASS: Pocket bounds, bottom tabs, equivalent Bridges, stale plan and direct approval')

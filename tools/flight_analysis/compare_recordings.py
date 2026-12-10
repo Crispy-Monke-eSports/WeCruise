@@ -160,6 +160,46 @@ def test_members(field, value):
         yield (TEST_GROUPS[field], variant, value, interrupted)
 
 
+def eta_errors(rec, terminal_session, terminal_time, plan_revision):
+    """Score only against the final observed ARRIVED within the same boot.
+
+    Keep per-phase 1 s histograms (overflow is separate), not raw ETA samples.
+    """
+    histograms = {}
+    previous_prediction = None
+    for row in rec.rows("navigation", track_issues=False):
+        if row["sessionId"] != terminal_session or row["time"] >= terminal_time:
+            continue
+        mission = mapping(mapping(row["data"]).get("mission"))
+        eta, source = finite(mission, "etaSeconds"), finite(mission, "etaTime")
+        phase = mission.get("phase")
+        if (eta is None or eta < 0 or source is None or not 0 <= row["time"] - source <= CLOCK_GRACE or
+                previous_prediction == source or not isinstance(phase, str) or
+                phase in ("ARRIVED", "HOLD", "FAULT") or mission.get("testFlight") or
+                mission.get("planRevision") != plan_revision):
+            continue
+        previous_prediction = source
+        error = eta - (terminal_time - source)
+        stat, bins = histograms.setdefault(phase, (Stats(), Counter()))
+        stat.add(error)
+        bins[min(43201, int(abs(error)))] += 1
+
+    def percentile(bins, n, p):
+        threshold = math.ceil(n * p)
+        cumulative = 0
+        for seconds, count in sorted(bins.items()):
+            cumulative += count
+            if cumulative >= threshold:
+                return seconds if seconds <= 43200 else None
+        return None
+
+    return {phase: {"samples": stat.n, "biasSeconds": stat.mean,
+                    "medianAbsoluteErrorSecondsLower": percentile(bins, stat.n, .50),
+                    "p90AbsoluteErrorSecondsLower": percentile(bins, stat.n, .90),
+                    "aboveHistogramRange": bins[43201]}
+            for phase, (stat, bins) in histograms.items()}
+
+
 def run_metrics(rec):
     v = validate(rec)
     commits = {d["sessionId"]: full_commit(d.get("gitCommit")) for d in v["segmentMetadata"]}
@@ -176,6 +216,8 @@ def run_metrics(rec):
     phase = "UNKNOWN"
     end_times = {}
     first_pose = None
+    saw_eta = False
+    arrival = None
     for row in rec.timeline([s for s in STREAMS if s in rec.streams]):
         sid, t, stream = row["sessionId"], row["time"], row["stream"]
         if sid != session:
@@ -202,6 +244,12 @@ def run_metrics(rec):
                     previous_phase.seconds += dt
                 elif dt > CLOCK_GRACE or dt < 0:
                     previous_phase.gaps += 1
+            if finite(mission, "etaSeconds") is not None:
+                saw_eta = True
+            if incoming != phase and incoming == "ARRIVED":
+                arrival = (sid, t, mission.get("planRevision"))
+            elif incoming != "ARRIVED":
+                arrival = None
             if incoming != phase and incoming in phases.get(sid, {}):
                 phases[sid][incoming].last_pose = None
             phase, last_nav = incoming, t
@@ -282,7 +330,8 @@ def run_metrics(rec):
         plan = {}
         reasons.append("invalid_flight_plan")
     target = {k: plan[k] for k in ("x", "z") if finite(plan, k) is not None}
-    return {"flightId": rec.flight_id, "route": {"origin": first_pose, "target": target}, "status": "incomplete" if reasons else "measured",
+    eta = eta_errors(rec, *arrival) if saw_eta and arrival and not reasons and not end_times[arrival[0]][2] else {}
+    return {"flightId": rec.flight_id, "etaAccuracyByPhase": eta, "route": {"origin": first_pose, "target": target}, "status": "incomplete" if reasons else "measured",
             "reasons": reasons, "declaredDrops": v["declaredDrops"],
             "observableSequenceGaps": v["observableSequenceGaps"], "segments": list(flights.values()),
             "tests": list(latest_test.values())}

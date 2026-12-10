@@ -19,6 +19,22 @@ function H.motor(motor,row)
   function() row.network=optional(dev,'getNetworkId') end,
   function() row.anchor=optional(dev,'getSubnetworkAnchorId') end})
 end
+function H.kineticMeters()
+ local rows,jobs={},{}
+ for id,spec in pairs(C.kineticMeters) do
+  local net,meter=id,spec
+  jobs[#jobs+1]=function()
+   local ok,dev=pcall(peripheral.wrap,meter.name)
+   if ok and dev and optional(dev,'getNetworkId')==net then
+    local used=optional(dev,'getStress')
+    local capacity=optional(dev,'getStressCapacity')
+    rows[net]={used=used,capacity=capacity,impact=meter.impact}
+   end
+  end
+ end
+ parallelJobs(jobs)
+ return rows
+end
 function H.motorBearing(name,row)
  local b=assert(peripheral.wrap(name),'configured bearing missing')
  row.rotation=optional(b,'getRotationSpeed');row.thrust=optional(b,'getThrust')

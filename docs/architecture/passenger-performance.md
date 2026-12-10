@@ -20,4 +20,49 @@ Power cut 17 reached 5.276 b/s sink. FULL_LIFT demonstrated some extra lift abov
 
 ## Kinetic overload recovery
 
-A positively observed overstressed network is initially recoverable for five seconds. Stop horizontal drive while overloaded, retain the accepted flight and reduce the normal actuator group ceiling to 75% of the highest observed group command, bounded by the previous ceiling. Subsequent reductions wait at least one second and require observing the lower applied target; zero target observations do not teach a zero ceiling. The normal controller and replay share this allocation. Also derate groups sharing the reported network ID. Apply symmetric lift/main scaling to preserve relative control allocation. After 60 seconds without overload, probe upward at at most 1 RPM/s. Limits are learned for the current Core session, not persisted; actual kinetic capacity is not inferred from RPM alone. Persistent overload, missing peripheral, invalid target or other real fault still latches FAULT. Raw destructive commands deliberately remain exact; a transient overload interrupts that pulse, records the partial result and continues the campaign after recovery. No automatic revival of already latched faults.
+A positively observed overstressed network is initially recoverable for five seconds. Stop horizontal drive while overloaded, retain the accepted flight and reduce the normal actuator group ceiling to 75% of the highest observed group command, bounded by the previous ceiling. Subsequent reductions wait at least one second and require observing the lower applied target; zero target observations do not teach a zero ceiling. The normal controller and replay share this allocation. Also derate groups sharing the reported network ID. Apply symmetric lift/main scaling to preserve relative control allocation. After 60 seconds without overload, probe upward at at most 1 RPM/s. Learned ceilings survive restart only after the current actuator mapping and observed network identifiers match the saved record. Actual kinetic capacity is not inferred from RPM alone. Persistent overload, missing peripheral, invalid target or other real fault still latches FAULT. Raw destructive commands deliberately remain exact; a transient overload interrupts that pulse, records the partial result and continues the campaign after recovery. No automatic revival of already latched faults.
+
+### Guarded short legs and time estimates
+
+Core ranks only Domination's existing supported motion (forward, bounded
+reverse, or a short fixed-heading body-axis move), using stopping, turning
+and settle costs. Reverse remains limited to the existing distance, speed,
+height, and rear stopping corridor. Fixed-heading translation keeps a
+speed envelope on each axis as well as a shared horizontal cap. All
+directional observations must still cover the displacement and stop;
+a lost corridor or authority produces braking rather than another leg.
+
+A healthy, observed realignment may start strictly capped forward
+translation near the intended course. A slow near-target approach may
+combine counter-thrust with a small final turn when its projected stop is
+within the one-block arrival footprint. Neither combination can relax the
+normal altitude, final alignment/landing, warning, or HOLD gates. Faster
+cruise is not inferred from isolated maneuver samples.
+
+Core's existing ETA field estimates remaining climb, turn, translation,
+descent and settle. It is cleared on authority loss, stale/incomplete
+evidence, uncertainty such as obstacle avoidance, or automatic revalidation.
+It is an estimate based on observed local terrain, not a map or an approval
+to descend; Bridge and Passenger still read the same value. Lower cruise
+candidates are evaluated only within the observed corridor and no speed
+bonus is extrapolated to untested heights.
+
+The model and permission changes are covered by synthetic fixed-radar
+fixtures and existing replay/flight regression tests. Those fixtures do not
+measure travel-time gains or physical braking. Compare forward vs reverse,
+6-block diagonal vs crab, protected 30-degree overlap, and arrival approach
+on the same height/route/load before adopting more aggressive limits. Keep
+actual stopping error, peak roll/tilt and minimum clearances alongside
+elapsed time; attach the full commit hash and preserve all raw recordings.
+
+### Motor allocation, protected turn aid and kinetic telemetry
+
+Core allocates common and differential main drive together and reserves yaw headroom before ordinary traction. Emergency braking reserves the requested common drive first. Attitude feedforward uses the allocated motor targets; the allocation snapshot separates request, output and residual in normalized force proxies, not calibrated SI units. Core continues to be the only hardware writer and the actuator lease and immutable hardware bounds still apply.
+
+A specifically authorized departure turn can use bounded same-sign T1 yaw aid, fading with approach angle and measured lateral drift (bounded conservatively using total horizontal speed). It requires a fresh fully clear swept corridor and is withdrawn if that permission changes. There is no T1 turn aid in cruise, final precision, avoidance, HOLD, hardware degradation or test override. Predictive braking uses remaining angle, measured angular rate, tilt/pressure, available differential RPM and inertia to start counter-yaw before the target. It can only learn a lower braking estimate from ordinary repeated counter-yaw observations. The previous cruise/final-heading bounds are unchanged.
+
+The requested 45–60 s turn is still a development target. The recorded FAST 180° run took 86.35 s. Mock comparisons verify signs, caps, interruption and stop-envelope behavior, not real turn time, stopping error or passenger comfort. Re-test both directions against that baseline in-game before increasing authority. Survey 163df9c isolated T1 response supports the sign and only a provisional share; it does not identify independent force curves for all motors. Per-direction coefficients default to 1 until matched repeated +/- runs at known load and pressure, with held-out runs; invalid coefficients fall back to 1.
+
+Confirmed unavailable motors are omitted from writes until a fresh health poll observes recovery. Remaining lift motors use the existing lift-geometry basis, weight attitude ahead of collective, and flag infeasible requests; this does not restore route authority or permit unmapped motor substitution. Degraded flight requires controlled in-game acceptance; there is no verified rescue claim if lift is physically insufficient.
+
+The RSC readback observes target, speed, overstress, source and network ID, but does not establish a safe stress/capacity budget by itself. A parked, surveyed rig can configure `kineticMeters` with its exact network IDs, stressometer names exposing `getNetworkId`, `getStress` and `getStressCapacity`, and measured positive stress units per target RPM for each known actuator on each measured network. All values are checked, a 10% capacity reserve is held, and simultaneous motor decreases are not credited toward increases. If no such measurements or a mismatched controller identity is present, predictive caps are absent and reactive derating stays active. The shipped config intentionally contains no speculative stressometer or calibration. Running cost is bounded by the seven actuators and by the number of explicitly configured meters, using the existing slow health poll.

@@ -1,0 +1,95 @@
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config')
+local P=require('domination_performance')
+local V=require('domination_vertical')
+local Vertical=require('domination_vertical_regulator')
+local Safety=require('domination_safety')
+local F=require('domination_control')
+local Mix=require('domination_mixer')
+local Z=require('domination_balloons')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+local s={x=0,y=115,z=0,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,
+ speed=0,vxWorld=0,vyWorld=0,vzWorld=0,pressure=1,dt=.1,hasPoseInterval=true,linearSource='native'}
+H.pose(s);H.scan(s,60)
+local h={time=1,motors={}}
+for _,n in ipairs({'S1','S2','S3','S4'})do h.motors[n]={target=48*C.liftSign[n],hasSource=true,overstress=false} end
+local gas={ready=true,time=1,volume=13500}
+local est={}
+local function observe()return P.observeLift(est,s,gas,h,nil,s.time)end
+local good=observe();assert(good.quality=='ESTIMATED' and good.headroom>0 and good.gasVolume==gas.volume)
+s.time=1.1;s.vyWorld=.2
+local observed=observe();assert(observed.quality=='OBSERVED' and observed.observedAcceleration>0)
+s.pressure=.5
+assert(observe().headroom<good.headroom)
+s.pressure=1;s.physics.mass=s.physics.mass*2
+assert(observe().headroom<good.headroom)
+s.physics.mass=C.referenceMass;h.stressCaps={lift=45}
+assert(observe().headroom==0,'headroom never counts command above a derated cap')
+h.stressCaps=nil;gas.ready=false
+assert(observe().quality=='UNKNOWN')
+gas.ready=true;gas.time=-10
+assert(observe().quality=='UNKNOWN')
+gas.time=1
+h.motors.S1.hasSource=false
+assert(observe().quality=='UNKNOWN')
+h.motors.S1.hasSource=true
+
+-- Protection cannot infer extra ascent room from stale radar, and
+-- a near-saturated propulsor never improves the kinematic brake model.
+s.vyWorld=.3;s.tilt=0;s.time=1.1;H.scan(s,90)
+s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=3,gasVolume=13500,observedAcceleration=.2}
+local adaptive=V.limits(s,140,false)
+s.radar.time=s.time-2
+local baseline=V.limits(s,140,false)
+assert(adaptive>baseline and adaptive<=C.climbMax)
+s.liftReserve.headroom=0;s.liftReserve.estimatedAt=s.time;s.vyWorld=-2
+local _,_,limited=V.stopping(s,20,false,C.seaBrakeDelay)
+s.liftReserve=nil
+local _,_,unlimited=V.stopping(s,20,false,C.seaBrakeDelay)
+assert(limited>unlimited,'low measured reserve only tightens braking')
+
+local g={x=0,z=0,y=125,heading=0,climbLimit=.35}
+local function collective(deg)
+ local angle=math.rad(deg)/2
+ s.q={w=math.cos(angle),x=math.sin(angle),y=0,z=0};s.tilt=deg
+ local estimate=observe();s.liftReserve=estimate
+ local _,_,_,req,out=Vertical.step(F.new(),s,g,{},.1,0,0)
+ for n,rpm in pairs(out)do assert(math.abs(rpm)<=C.liftMax and rpm*C.liftSign[n]>=0)end
+ return req
+end
+s.vyWorld=-.45
+local level=collective(0)
+assert(collective(30)>level,'moderate known tilt adds limited compensation')
+assert(collective(40)<=Mix.force(C.liftHigh),'compensation does not raise ceiling')
+assert(collective(90)<=Mix.force(C.liftNeutral) and collective(180)<=Mix.force(C.liftLow),'extreme tilt never requests false upward thrust')
+
+H.pose(s);s.tilt=0;s.vyWorld=-3;s.time=2
+H.scan(s,60)
+local ctx={generation=9,health={},movementAuthorized=true,activeRoute=true}
+local intent={generation=9,validUntil=3,revision=1,goal={x=0,z=30,y=115,heading=0,travel=true,climbLimit=.6}}
+local recovery=V.liftRecovery(nil,s,intent,ctx,2)
+assert(recovery and recovery.y>s.y,'power-cut-like sink arrests above the descent path')
+ctx.liftRecovery=recovery
+local safe,decision=Safety.new():evaluate(s,intent,ctx,2)
+assert(decision.mode=='RECOVERY' and not decision.permissions.translate and not decision.permissions.rotate and not decision.permissions.descend)
+assert(safe.recoveryFillOnly and safe.y>s.y)
+local fill=Safety.gasGoal(s,intent,ctx,2)
+assert(fill and Safety.gasValid(s,intent,intent,fill,ctx,2,true))
+assert(not Safety.gasValid(s,intent,intent,fill,ctx,2,false))
+ctx.holdPending=true
+assert(not V.liftRecovery(recovery,s,intent,ctx,2) and not Safety.gasValid(s,intent,intent,fill,ctx,2,true))
+ctx.holdPending=false;ctx.liftRecovery=nil;ctx.faultLatched=true;s.poseValid=false
+assert(not Safety.gasGoal(s,nil,ctx,2))
+s.poseValid=true;ctx.faultLatched=false;ctx.liftRecovery=recovery
+s.radar.groups.up.ready=false
+assert(not Safety.gasGoal(s,intent,ctx,2),'missing upper clearance fences gas recovery')
+H.scan(s,60)
+local state={totalTarget=9000,zones={}}
+for _,key in ipairs(Z.order)do local amount=9000*Z.zones[key].capacity/Z.capacity;state.zones[key]={volume=amount,commanded=amount}end
+local _,plan=Z.plan(state,s,fill,{collective=56,saturated=false},nil,1)
+assert(plan.verticalBrake and plan.total>=state.totalTarget,'gas does not fight fast sink recovery')
+ctx.liftRecovery=nil;s.vyWorld=0;intent.validUntil=10
+local st=V.liftRecovery(recovery,s,intent,ctx,2)
+assert(st and st.since==2 and V.liftRecovery(st,s,intent,ctx,3),'stable exit has dwell')
+assert(not V.liftRecovery(st,s,intent,ctx,4),'releases after stable dwell')
+print('PASS: observed lift reserve, quaternion projection, bounded recovery and monotonic gas lease')

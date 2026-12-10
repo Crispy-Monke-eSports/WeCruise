@@ -58,6 +58,7 @@ local orderBusy=false
 local audioSkipFlightId=flight:view().flightId
 local audioSkipThrough=#Events.audioLedger(flight:view())
 local recovery=nil
+local sample,link,radar
 local resumeAltitude
 local function audioStatus(st)
  statusSequence=statusSequence+1
@@ -65,6 +66,8 @@ local function audioStatus(st)
  st.orderRevision=orderRevision;st.orderBusy=orderBusy or flight.holdPending==true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.testJournal=testJournal:status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
+ st.performance=E.performanceStatus(os.clock(),flight.generation,sample,{phase=st.phase,recovering=st.recovering or st.poseValid==false,
+  holdPending=flight.holdPending,faultLatched=flight.faultLatched,reserveReady=st.reserveReady,reserveReason=st.reserveReason})
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
  st.audioSkipFlightId=audioSkipFlightId
@@ -74,7 +77,6 @@ local function audioStatus(st)
  st.returning=flight:view().returning==true
  return st
 end
-local sample,link,radar
 local restoreHold=restored and not restored.dest and restored.hold~=nil
 if flight.bootResume then recovery={started=os.clock(),reason='Restoring saved flight'} end
 local sensorStats={interruptions=0,recoveries=0,timeouts=0,totalSeconds=0,lastSeconds=0}
@@ -205,17 +207,21 @@ local function recoveryGood(s)
  E.controller.holdHeading=s.heading
  persist()
 end
+local liftRecovery
 local function safetyContext(s,g)
- local contract=flight:contract()
- return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=flight:view().dest~=nil,
+ local contract=flight:contract();local m=flight:view()
+ return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=m.dest~=nil,
+  faultHoldY=m.hold and m.hold.y,liftRecovery=liftRecovery and liftRecovery.generation==contract.generation and liftRecovery or nil,
   bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,resumeAltitude=resumeAltitude,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
+ liftRecovery=V.liftRecovery(liftRecovery,s,intent,ctx,now);ctx.liftRecovery=liftRecovery
  local input=Replay.safety(s,intent,ctx,now)
  local goal,decision=safety:evaluate(s,intent,ctx,now)
  return goal,decision,input
 end
+local liftState={}
 local function stabilize()
   while true do
   local start=os.clock()
@@ -223,12 +229,15 @@ local function stabilize()
   E.sampleWork=os.clock()-start
   if not ok or os.clock()-s.time>C.sensorTimeout or s.discontinuity then
    local reason=not ok and ('Pose lost: '..tostring(s)) or s.discontinuity and string.format('Pose timing discontinuity (%.3fs)',s.rawDt) or 'Stale pose after sensor read'
-   S.resetPose();sample=estimator:invalidatePose(reason,os.clock());sensorBad(reason,math.min(start,sample and sample.time or start));recoveryTimeout(os.clock());report('Level',reason)
+   S.resetPose();liftState={};sample=estimator:invalidatePose(reason,os.clock());sensorBad(reason,math.min(start,sample and sample.time or start));recoveryTimeout(os.clock());report('Level',reason)
    E.lastMotorOK=false
    local _,decision=safety:evaluate(sample,nil,safetyContext(sample,nil),os.clock());Rec.record('safety',decision,true)
    local ran,good,why=pcall(E.stopDrive)
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
+   local test=flight:view().testFlight
+   if test then liftState={}
+   else s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock()) end
    sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)
@@ -267,7 +276,7 @@ local function stabilize()
     end
    end
    local motorStart=os.clock();local motorGen=flight.generation
-   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end)
+   local ran,good,why,h,stale=pcall(E.update,s,g,function()return Safety.valid(decision,sample,flight.generation,os.clock(),E.healthForFlight(os.clock(),g))end,decision,motorGen)
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
@@ -678,7 +687,7 @@ local function workerFailure(name,why,critical)
  if critical then
   if flight.faultLatched then flight:clearIntent() else fault('Critical worker '..name..': '..why) end
   if name=='Level' then
-   S.resetPose();sample=estimator:invalidatePose(why,os.clock());E.lastMotorOK=false
+   S.resetPose();liftState={};sample=estimator:invalidatePose(why,os.clock());E.lastMotorOK=false
    local ok,stopped,err=pcall(E.stopDrive)
    if not ok or not stopped then report('Level','Emergency stop failed: '..tostring(ok and err or stopped)) end
   end
@@ -692,7 +701,7 @@ local function pressure()
   local ok,why=S.pollPressure(sample)
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
   local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil)
-  Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState})
+  Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,brake=brakeState,flightModel=E.flightModel})
   runtime:heartbeat('Pressure',cycleStarted);sleep(C.pressureInterval)
  end
 end
@@ -705,7 +714,10 @@ local function bearings()
  end
 end
 local function recorderLoop()
- while true do local started=os.clock();Rec.tick();testJournal:tick(started);runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval) end
+ while true do
+  local started=os.clock();Rec.tick();testJournal:tick(started);E.flushCalibration(started)
+  runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval)
+ end
 end
 local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Level',stabilize),retry('Navigation',navigate),
  retry('Gas',gasLoop),retry('Receiver',receive),retry('Command',commandLoop),retry('Reply',replyLoop),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))
