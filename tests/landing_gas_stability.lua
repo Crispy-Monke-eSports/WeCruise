@@ -32,8 +32,36 @@ assert(plan.descentLagLimited and plan.total>=8330-C.gasFall*C.gasInterval-1e-6 
 -- Actual oscillation entry: shallow excess sink and plenty of verified
 -- room. No climb target and no translation, but the fast loop arrests.
 s.vyWorld=-.77
-local rec=V.liftRecovery(nil,s,intent,ctx,s.time)
+local rec=Safety.liftRecovery(nil,s,intent,ctx,s.time)
 assert(rec and rec.arrestOnly and rec.y==s.y)
+for _,stage in ipairs({'TRANSIT','BAND','BRAKE','RETURN'}) do
+ ctx.testStage=stage
+ landing.testStage=nil
+ landing.measurementStage=(stage=='BAND' or stage=='BRAKE') and stage or nil
+ local testRec=assert(Safety.liftRecovery(nil,s,intent,ctx,s.time),stage..' suppressed sink recovery')
+ assert(testRec.arrestOnly and testRec.y==rec.y)
+ ctx.liftRecovery=testRec
+ local protected,decision=Safety.new():evaluate(s,intent,ctx,s.time)
+ assert(protected.recoveryArrestOnly and not decision.permissions.descend)
+ ctx.liftRecovery=nil
+end
+landing.measurementStage=nil
+-- The pulse itself must be current, healthy and present on an authorized goal.
+ctx.testStage='POWER_CUT_SHORT'
+assert(Safety.liftRecovery(nil,s,intent,ctx,s.time),'a mismatched intent is not a pulse')
+landing.testStage='POWER_CUT_SHORT'
+assert(not Safety.liftRecovery(nil,s,intent,ctx,s.time),'an authorized pulse keeps its existing behavior')
+local pulse=Safety.new():evaluate(s,intent,ctx,s.time)
+assert(pulse.testActuation=='POWER_CUT_SHORT')
+ctx.health.blockDrive=true
+assert(Safety.liftRecovery(nil,s,intent,ctx,s.time),'blocked hardware cannot authorize a pulse')
+ctx.health.blockDrive=nil
+ctx.holdPending=true
+assert(not Safety.liftRecovery(nil,s,intent,ctx,s.time),'pending HÅLL must not authorize recovery')
+ctx.holdPending=nil
+assert(not Safety.liftRecovery(nil,s,intent,ctx,s.time+11),'expired intent must not authorize recovery')
+landing.testStage=nil
+ctx.testStage=nil
 ctx.liftRecovery=rec
 local g,d=Safety.new():evaluate(s,intent,ctx,s.time)
 assert(g.recoveryArrestOnly and g.climbLimit==0 and V.goal(s,g)==0)

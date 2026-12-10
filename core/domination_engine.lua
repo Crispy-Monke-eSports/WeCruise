@@ -369,7 +369,7 @@ function E.pollBearings()
  E.bearingState={time=now,rows=rows,stalled=stalled,missing=missing,limited=#stalled>0}
  return E.bearingState
 end
-function E.setGas(g,s,stillValid,refresh)
+function E.setGas(g,s,stillValid,refresh,reconcile)
  local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
@@ -427,30 +427,48 @@ function E.setGas(g,s,stillValid,refresh)
  local volume=0;local volumeKnown=true
  for _,key in ipairs(Z.order) do local z=state.zones[key];if z.volume then volume=volume+z.volume else volumeKnown=false end end
  state.volume=volumeKnown and volume or nil
- local now=os.clock();local dt=A.clamp(now-(E.lastGasTime or (now-C.gasInterval)),0.05,3);E.lastGasTime=now
+ local now=os.clock();local dt=A.clamp(now-(E.lastGasTime or (now-C.gasInterval)),0.05,3)
+ if reconcile then dt=reconcile.dt else E.lastGasTime=now end
  if refresh then g,s=refresh() end
  if g and s and g.y and not state.fault and (not stillValid or stillValid()) then
   local input=Replay.gas(state,s,g,E.diag,E.gasPlan,dt,now)
-  local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt);E.gasPlan=plan
-  input.targets=targets;state.replay=input
+  local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt)
+  local superseded=false
+  input.targets=targets
+  if not reconcile then state.replay=input;state.plan=plan end
   if targets then
    jobs={}
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
      local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     if reconcile then
+      local vent=reconcile.rows[r.name]
+      if not vent or r.target~=vent.target or plan.testActuation or g.radarClimbBlocked then return end
+      target=math.min(target,vent.previous)
+      if target<=r.target then return end
+     end
      -- Use the surveyed controller minimum for every path, including fill-only.
      if plan.arrivalGasHold and plan.total<=state.totalTarget then target=r.target end
      target=math.max(C.gasMinTarget,(g.recoveryFillOnly or plan.arrivalGasHold) and r.target or 0,target)
-     local lease=stillValid and function()return stillValid(target>r.target)end or nil
+     local lease=stillValid and function()return stillValid(target>r.target,reconcile~=nil)end or nil
      if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then
       r.requested=targets[r.name];r.attempted=target
       local result=Gateway.burner(r.name,target,lease)
       r.writeStarted=result.started;r.writeFinished=result.finished;r.writeOK=result.ok;r.writeStale=result.stale;r.writeAttempted=result.attempted
       if result.stale then Rec.event('actuator.burner_superseded',{burner=r.name,attempted=result.attempted,ok=result.ok,target=target,previous=r.target}) end
+      if result.stale then superseded=true end
       if result.ok then
-       pendingGas[r.name]={target=result.target,misses=0};r.expected=result.target;r.changed=true
-       -- The next gas cycle re-reads the real target before computing new work.
+       r.changed=true
+       if result.stale then
+        if target<r.target then
+         state.staleVent=state.staleVent or {rows={},dt=dt}
+         state.staleVent.rows[r.name]={target=result.target,previous=r.target}
+        end
+       else
+        pendingGas[r.name]={target=result.target,misses=0};r.expected=result.target
+       end
+       if reconcile then Rec.event('actuator.burner_reconciled',{burner=r.name,target=target,previous=r.target,stale=result.stale}) end
       elseif not result.stale or result.attempted then error(result.error or 'burner write failed') end
      end
     end)
@@ -458,6 +476,7 @@ function E.setGas(g,s,stillValid,refresh)
    end end
    parallelJobs(jobs)
   end
+  if not reconcile and not superseded and not state.fault and (not stillValid or stillValid()) then E.gasPlan=plan end
  end
  state.totalTarget=0
  for _,key in ipairs(Z.order) do

@@ -17,7 +17,8 @@ COMMIT_B = "b" * 40
 
 
 def fixture(path, flight, sessions, heading=359, seconds=3, aborted=False,
-            dropped=False, different_variant=False, clock_regresses=False, with_eta=False):
+            dropped=False, different_variant=False, clock_regresses=False, with_eta=False,
+            nav_restarted=None):
     path.mkdir()
     rows = {name: [] for name in ("pose", "physics", "navigation", "control", "arrival", "events")}
     for sid, _ in sessions:
@@ -50,6 +51,14 @@ def fixture(path, flight, sessions, heading=359, seconds=3, aborted=False,
             }]}}})
         # Same completed result once per subsequent snapshot; never count twice.
         emit("events", 1.33 if not clock_regresses else .1, rows["events"][-1]["data"])
+        if nav_restarted is not None:
+            emit("events", 1.34, {"event": "test.stage", "details": {
+                "test": {"stage": "NAV_TURN", "index": 4}}})
+            emit("events", 1.36, {"event": "test.stage", "details": {"test": {
+                "stage": "UP", "index": 4, "navResults": [{
+                    "method": "TURN_THEN_FORWARD", "seconds": seconds,
+                    "completed": True, "restarted": nav_restarted,
+                }]}}})
         emit("navigation", 1.4, {"mission": {"phase": "ARRIVED"}})
     manifest = dict(formatVersion=1, format="jsonl", flightId=flight,
                     streams=list(rows), completed=not aborted,
@@ -124,6 +133,16 @@ class TestPerformanceComparison(unittest.TestCase):
         self.assertEqual(run_metrics(Recording(variants[2]))["declaredDrops"], {"pose": 2})
         self.assertEqual(run_metrics(Recording(variants[3]))["segments"][0]["clockRegressions"], 1)
         self.assertEqual(compare([Recording(a), Recording(a)])["matchedCount"], 0)
+
+    def test_restarted_navigation_is_retained_but_not_matched(self):
+        a = fixture(self.root / "a", "a", [("sa", COMMIT_A)], nav_restarted=False)
+        b = fixture(self.root / "b", "b", [("sb", COMMIT_B)], nav_restarted=True)
+        report = compare([Recording(a), Recording(b)])
+        cases = [case for run in report["runs"] for case in run["tests"]
+                 if case["group"] == "LOCAL_NAV"]
+        self.assertEqual([case["status"] for case in cases], ["measured", "confounded"])
+        self.assertEqual(cases[1]["reported"]["seconds"], 3)
+        self.assertNotIn("LOCAL_NAV", [pair["group"] for pair in report["matched"]])
 
     def test_eta_scores_terminal_monotonic_arrival_not_previous_clock(self):
         a = fixture(self.root / "a", "a", [("before", COMMIT_A), ("after", COMMIT_B)], with_eta=True)

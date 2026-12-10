@@ -68,10 +68,54 @@ end
 assert(q.stage=='NAV_PREP')
 step();assert(q.stage=='NAV_CRAB')
 assert(step().localTranslation)
+-- An interrupted crab trial must not inherit its pre-restart target or timer.
+local function reboot()
+ m.savedTestElapsed=s.time-q.started
+ s.time=0
+ assert(T.resume(m,s) and q.stage=='REVALIDATE' and T.valid(q))
+ local g=step()
+ assert(not g.localTranslation and not g.alignTurn)
+ for _=1,6 do step() end
+ assert(q.stage=='NAV_PREP')
+end
+local crabTarget=q.nav.x
+s.x=s.x+1;reboot();step()
+assert(q.stage=='NAV_CRAB' and q.nav.x==crabTarget+1 and q.nav.started==s.time)
 s.x,s.z=q.nav.x,q.nav.z;step();assert(q.stage=='NAV_TURN')
+local J=require('domination_test_journal')
+local journal=J.new()
+m.flightId='nav-restart'
+local beforeRestart={sessionId='before-restart',gitCommit=string.rep('a',40)}
+local afterRestart={sessionId='after-restart',gitCommit=string.rep('b',40)}
+journal:capture(m,s,beforeRestart)
+local crab=q.navResults[1]
+s.heading=math.deg(math.atan2(q.nav.x-s.x,q.nav.z-s.z))%360;step()
+assert(q.stage=='NAV_FORWARD')
+-- Move partly toward the old target. Restart the full second measurement from
+-- here, and keep the original comparison axis even though the ship has turned.
+local oldX,oldZ=q.nav.x,q.nav.z
+s.x,s.z=(s.x+oldX)/2,(s.z+oldZ)/2
+local restartX,restartZ=s.x,s.z
+local heading=math.rad(q.nav.heading)
+reboot()
+reboot() -- reboot again before leaving the saved preparation state
+journal=J.new();journal:prime(m)
+step()
+assert(q.stage=='NAV_TURN' and #q.navResults==1 and q.navResults[1]==crab)
+assert(q.nav.started==s.time and math.abs(q.nav.x-(restartX-6*math.cos(heading)))<1e-8
+ and math.abs(q.nav.z-(restartZ+6*math.sin(heading)))<1e-8)
 s.heading=math.deg(math.atan2(q.nav.x-s.x,q.nav.z-s.z))%360;step()
 assert(q.stage=='NAV_FORWARD')
 s.x,s.z=q.nav.x,q.nav.z;step();assert(q.stage=='UP')
+journal:capture(m,s,afterRestart)
+local navRows={}
+for _,row in ipairs(journal.pending) do if row.stream=='navResults' then navRows[#navRows+1]=row end end
+assert(#navRows==2 and q.navResults[1]==crab)
+local first,second=navRows[1],navRows[2]
+assert(first.id~=second.id and first.index==1 and second.index==2)
+assert(first.trial=='CRAB' and second.trial=='TURN_THEN_FORWARD'
+ and first.result.restarted and second.result.restarted
+ and first.gitCommit==beforeRestart.gitCommit and second.gitCommit==afterRestart.gitCommit)
 s.y=q.y;step();assert(q.stage=='DOWN')
 s.y=q.y;step();assert(q.stage=='RETURN' and q.reason=='COMPLETE')
 assert(#q.navResults==2 and #q.verticalResults==2 and #q.results==4 and not q.trial)

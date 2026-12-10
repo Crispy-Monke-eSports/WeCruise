@@ -314,11 +314,14 @@ def run_metrics(rec):
                         ctx = {"height": finite(start, "y"), "direction": finite(start, "heading"),
                                "pressure": finite(start, "pressure"), "mass": finite(start, "mass"),
                                "entrySpeed": finite(start, "speed")}
+                    # A restarted local leg is retained, but its corridor and initial turn
+                    # are not necessarily comparable to an uninterrupted measurement.
+                    restarted_nav = group == "LOCAL_NAV" and val.get("restarted") is True
                     latest_test[(group, field, i)] = {
                         "sessionId": sid, "gitCommit": commits.get(sid), "group": group,
                         "variant": variant, "index": ordinal,
                         "status": "incomplete" if interrupted or seconds is None or seconds < 0 else
-                                  "confounded" if ctx is None or val.get("fallback") is True and group == "BRAKE" else "measured",
+                                  "confounded" if restarted_nav or ctx is None or val.get("fallback") is True and group == "BRAKE" else "measured",
                         "entry": ctx, "seconds": seconds, "reported": detail,
                         "recordedSequence": row["sequence"], "testVersion": test.get("version"),
                     }

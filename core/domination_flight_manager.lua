@@ -165,8 +165,11 @@ local function resetDwell(m)
  m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil end
 end
+local function pauseProgress(self)
+ if self.progressWatch then self.progressWatch.leg=nil;self.progressWatch.lastTime=nil end
+end
 function F:beginRecovery()
- self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)
+ pauseProgress(self);self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)
 end
 function F:recover(pose)
  self:clearIntent();local m=self.store:snapshot();resetDwell(m)
@@ -205,21 +208,27 @@ local function watchProgress(self,m,s,g)
  local arrival=phase=='ALIGN' or phase=='DESCEND' or m.arrivalReposition or m.arrivalRecoveryY
  local active=phase=='DEPART' or phase=='REALIGN' or phase=='CRUISE' or phase=='ALT_HOLD' or phase=='ALIGN' or phase=='DESCEND'
  local test=m.testFlight
- if not m.dest or not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
-  self.progressWatch=nil;return
- end
- local leg=arrival and 'arrival' or 'travel'
+ if not m.dest or phase=='ARRIVED' then self.progressWatch=nil;return end
  local watch=self.progressWatch
  if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
   watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
  end
+ if not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
+  pauseProgress(self);return
+ end
+ local leg=arrival and 'arrival' or 'travel'
+ local dt=watch.lastTime and s.time-watch.lastTime or 0
+ -- Only contiguous observations count. Time in another leg, sensor
+ -- recovery or a gap longer than the navigation lease is not stall time.
+ local elapsed=watch.leg==leg and dt>0 and dt<=C.goalTimeout and dt or 0
+ watch.leg=leg;watch.lastTime=s.time
  local q=watch[leg]
  local distance=A.norm(s.x-m.dest.x,s.z-m.dest.z)
  local heading=arrival and m.arrivalHeading or g.heading
  local turn=A.finite(heading) and math.abs(A.angle(heading,s.heading)) or nil
  local altitude=A.finite(g.y) and math.abs(g.y-s.y) or nil
- if not q or s.time<q.at then
-  watch[leg]={at=s.time,distance=distance,turn=turn,heading=heading,altitude=altitude,targetY=g.y};return
+ if not q or q.elapsed==nil or dt<0 then
+  watch[leg]={elapsed=0,distance=distance,turn=turn,heading=heading,altitude=altitude,targetY=g.y};return
  end
  local progress=false
  if distance<=q.distance-.50 then q.distance=distance;progress=true end
@@ -229,13 +238,13 @@ local function watchProgress(self,m,s,g)
  if not altitude or not A.finite(q.targetY) or math.abs(g.y-q.targetY)>.75 then
   q.altitude=altitude;q.targetY=g.y
  elseif q.altitude and altitude<=q.altitude-.60 then q.altitude=altitude;progress=true end
- if progress then q.at=s.time end
- if s.time-q.at<(arrival and 120 or 180) then return end
- return {flightId=m.flightId,phase=phase,seconds=s.time-q.at,distance=distance,
+ q.elapsed=progress and 0 or q.elapsed+elapsed
+ if q.elapsed<(arrival and 120 or 180) then return end
+ return {flightId=m.flightId,phase=phase,seconds=q.elapsed,distance=distance,
   reason=m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
 end
 function F:step(pose,gas,diag,now,searchClock)
- if self.bootResume or self.holdPending then return nil end
+ if self.bootResume or self.holdPending then pauseProgress(self);return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal=M.step(m,pose,gas,diag,now,searchClock)

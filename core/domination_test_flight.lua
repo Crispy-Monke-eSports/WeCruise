@@ -235,7 +235,12 @@ function T.resume(m,s)
   end
   nextStage='TRIAL_RECOVER';nextY=C.cruiseY
  elseif nextStage=='NAV_CRAB' or nextStage=='NAV_TURN' or nextStage=='NAV_FORWARD' then
-  q.nav=nil;q.navResults={};nextStage='NAV_PREP'
+  -- Keep journal ordinals and completed measurements. Restart only the
+  -- interrupted leg from a fresh, settled pose, with a new timer and target.
+  -- For turn-then-forward, keep the heading of the original comparison,
+  -- not the possibly half-turned heading at the time of the reboot.
+  q.nav={restarted=true,restartHeading=nextStage~='NAV_CRAB' and q.nav and q.nav.heading or nil}
+  nextStage='NAV_PREP'
  elseif nextStage=='ACCEL' or nextStage=='BRAKE' or (T.measuring(q) and nextStage=='TURN') then
   -- Incomplete acceleration/braking pairs are not valid measurements.
   -- Repeat only this pair after revalidation, preserving completed pairs.
@@ -657,8 +662,13 @@ function T.step(m,s,gas,diag,now)
  elseif q.stage=='NAV_PREP' then
   m.phase='ALT_HOLD';g.emergencyBrake=true
   if stopped(s) then
-   local h=math.rad(s.heading);q.nav={x=s.x+6*math.cos(h),z=s.z-6*math.sin(h),originX=s.x,originZ=s.z,heading=s.heading,started=s.time}
-   stage(q,s,'NAV_CRAB')
+   local previous=type(q.nav)=='table' and q.nav or {}
+   local restartHeading=previous.restartHeading
+   local turning=A.finite(restartHeading)
+   local heading=turning and restartHeading or s.heading
+   local h=math.rad(heading);local displacement=turning and -6 or 6
+   q.nav={x=s.x+displacement*math.cos(h),z=s.z-displacement*math.sin(h),originX=s.x,originZ=s.z,heading=heading,started=s.time,restarted=previous.restarted==true or nil}
+   stage(q,s,turning and 'NAV_TURN' or 'NAV_CRAB')
   end
  elseif q.stage=='NAV_CRAB' or q.stage=='NAV_TURN' or q.stage=='NAV_FORWARD' then
   m.phase='ALT_HOLD';local n=q.nav
@@ -673,7 +683,7 @@ function T.step(m,s,gas,diag,now)
    g.x,g.z,g.heading=n.x,n.z,n.course or s.heading;g.brakeOnly=false;g.localManeuver=true;g.localTranslation=true;g.precisionDriveLimit=C.localManeuverRPM;g.speedLimit=C.localManeuverSpeed
   end
   if (q.stage~='NAV_TURN' and distance<=.4 and stopped(s)) or s.time-n.started>=180 then
-   q.navResults[#q.navResults+1]={method=q.stage=='NAV_CRAB' and 'CRAB' or 'TURN_THEN_FORWARD',seconds=s.time-n.started,error=distance,completed=distance<=.4 and stopped(s)}
+   q.navResults[#q.navResults+1]={method=q.stage=='NAV_CRAB' and 'CRAB' or 'TURN_THEN_FORWARD',seconds=s.time-n.started,error=distance,completed=distance<=.4 and stopped(s),restarted=n.restarted}
    if q.stage=='NAV_CRAB' then
     -- Same 6-block displacement relative to the original heading, reverse direction.
     local h=math.rad(n.heading);q.nav={x=s.x-6*math.cos(h),z=s.z+6*math.sin(h),heading=n.heading,started=s.time};stage(q,s,'NAV_TURN')

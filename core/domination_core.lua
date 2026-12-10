@@ -228,7 +228,7 @@ local function freshBrakePose(s)
 end
 local function evaluateRecorded(s,intent)
  local now=os.clock();local ctx=safetyContext(s,intent and intent.goal)
- liftRecovery=V.liftRecovery(liftRecovery,s,intent,ctx,now);ctx.liftRecovery=liftRecovery
+ liftRecovery=Safety.liftRecovery(liftRecovery,s,intent,ctx,now);ctx.liftRecovery=liftRecovery
  local input=Replay.safety(s,intent,ctx,now)
  local goal,decision=safety:evaluate(s,intent,ctx,now)
  return goal,decision,input
@@ -398,28 +398,35 @@ local function monitorHealth()
   runtime:heartbeat('Health',cycleStarted);sleep(C.healthInterval)
  end
 end
+local function gasCycle(reconcile)
+ local s=sample;local gen=flight.generation
+ if not s and not recovery then return end
+ local intent=flight:intentView(os.clock())
+ local g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),os.clock())
+ local ok,gas=pcall(E.setGas,g,s,function(increasing,correcting)
+  local now=os.clock();local latest=flight:intentView(now)
+  return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now,increasing,correcting)
+ end,function()
+  -- The 42 burner reads may yield across several pose/intent revisions.
+  -- Refresh before planning, without reusing authority across generations.
+  if gen~=flight.generation then return nil,sample end
+  local now=os.clock();s=sample;intent=flight:intentView(now)
+  g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
+  return g,s
+ end,reconcile)
+ if not ok then report('Gas',tostring(gas));E.gas.fault=true;return end
+ Rec.record('balloons',{replay=gas.replay,zones=gas.zones,plan=gas.plan or E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues,ready=gas.ready,full=gas.full,fault=gas.fault,degraded=gas.degraded})
+ Rec.record('burners',{rows=gas.rows,time=gas.time})
+ report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil)
+ if not gas.fault then return gas.staleVent end
+end
 local function gasLoop()
  while true do
   local cycleStarted=os.clock()
-  local s=sample;local gen=flight.generation
-  if s or recovery then
-   local intent=flight:intentView(os.clock())
-   local g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),os.clock())
-   local ok,gas=pcall(E.setGas,g,s,function(increasing)
-    local now=os.clock();local latest=flight:intentView(now)
-    return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now,increasing)
-   end,function()
-    -- The 42 burner reads may yield across several pose/intent revisions.
-    -- Refresh the inputs immediately before the pure regulator, but never
-    -- let a worker begun under an earlier generation authorize new writes.
-    if gen~=flight.generation then return nil,sample end
-    local now=os.clock();s=sample;intent=flight:intentView(now)
-    g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
-    return g,s
-   end)
-   if not ok then report('Gas',tostring(gas));E.gas.fault=true
-   else Rec.record('balloons',{replay=gas.replay,zones=gas.zones,plan=E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues,ready=gas.ready,full=gas.full,fault=gas.fault,degraded=gas.degraded});Rec.record('burners',{rows=gas.rows,time=gas.time});report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil) end
-  end
+  local staleVent=gasCycle()
+  -- Once, without sleeping or reusing the revoked intent. A second
+  -- supersession is left to ordinary sampling, not an unbounded retry.
+  if staleVent then gasCycle(staleVent) end
   runtime:heartbeat('Gas',cycleStarted);sleep(C.gasInterval)
  end
 end

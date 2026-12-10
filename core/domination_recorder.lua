@@ -6,6 +6,9 @@ local latest=root..'/latest'
 local staging=root..'/staging'
 local previous=root..'/previous'
 local reserve=C.recorderStorageReserve
+-- Keep enough room to stage the next recording before releasing this one.
+local captureReserve=reserve+C.recorderStartHeadroom
+local minAllocation=500 -- CC:Tweaked writable mounts charge at least this per file/directory.
 local maxNormal,maxCritical=C.recorderNormalQueue,C.recorderCriticalQueue
 local batchSize=C.recorderBatchSize
 local session
@@ -228,20 +231,42 @@ local function manifest(a)
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end
-local function saveManifest(a,dir)
+local function saveManifest(a,dir,writer)
  local p=dir..'/manifest.json';local tmp=p..'.tmp';local bak=p..'.bak'
- write(tmp,json(manifest(a)))
+ local data=json(manifest(a))
+ if writer then writer(tmp,data)
+ else
+  -- The temporary file must fit without using checkpoint space. Once the
+  -- old manifest is removed, growth must not eat the next-flight headroom.
+  local free=fs.getFreeSpace(dir)
+  if free~='unlimited' then
+   local bytes=math.max(#data,minAllocation)
+   local oldPath=fs.exists(p) and p or bak
+   local old=fs.exists(oldPath) and math.max(fs.getSize(oldPath),minAllocation) or 0
+   if type(free)~='number' or not (free>=reserve+bytes and bytes-old<=math.max(0,free-captureReserve)) then
+    return false
+   end
+  end
+  write(tmp,data)
+ end
  if fs.exists(p) then if fs.exists(bak) then fs.delete(bak) end;fs.move(p,bak) end
  fs.move(tmp,p)
  if fs.exists(bak) then fs.delete(bak) end
+ return true
 end
 local function promote()
  if fs.exists(latest) then
   if fs.exists(previous) then fs.delete(previous) end
   fs.move(latest,previous)
  end
- fs.move(staging,latest)
- if fs.exists(previous) then fs.delete(previous) end
+ local ok,err=pcall(fs.move,staging,latest)
+ if not ok then
+  -- Keep the old recording at its usual path if promotion fails. If the
+  -- mount no longer allows a move, recovery can still find it in previous.
+  if not fs.exists(latest) and fs.exists(previous) then pcall(fs.move,previous,latest) end
+  error(err)
+ end
+ if fs.exists(previous) then pcall(fs.delete,previous) end
 end
 -- Record the exact values behind a capacity decision. The API reports the
 -- mounted computer filesystem, not the physical server disk. Do not guess its quota.
@@ -284,7 +309,7 @@ local function sameMetadata(a,b)
  for k in pairs(b) do if a[k]==nil then return false end end
  return true
 end
-local function writeSegmentMetadata(a,dir,first)
+local function writeSegmentMetadata(a,dir,first,writer)
  local count=#a.segments
  local segment,prior=a.segments[count],a.segments[count-1]
  local suffix=first and '' or '-'..session
@@ -299,7 +324,7 @@ local function writeSegmentMetadata(a,dir,first)
   end
   if not segment.metadata[kind] then
    name=kind..suffix..'.json'
-   write(dir..'/'..name,json(value))
+   local put=writer or write;put(dir..'/'..name,json(value))
    segment.metadata[kind]=name
   end
  end
@@ -324,16 +349,6 @@ end
 local function setup(a)
  fs.makeDir(root)
  a.freeSpace=freeSpace(a,root,'setup')
- -- A new accepted clearance is the only permission to replace a recording.
- -- If the previous flight filled the disk, release its space before staging
- -- metadata; never do this on same-flight recovery.
- local existing=manifestAt(latest)
- local replacement=not a.resume or (a.allowReplace and existing and existing.flightId~=a.flightId)
- if replacement and a.freeSpace<=reserve+C.recorderStartHeadroom then
-  for _,dir in ipairs({staging,previous,latest}) do if fs.exists(dir) then fs.delete(dir) end end
-  a.freeSpace=freeSpace(a,root,'after_reclaim')
-  R.event('recorder.previous_reclaimed',{freeSpace=a.freeSpace<math.huge and a.freeSpace or nil})
- end
  requireSpace(a,root,'setup_reserve',reserve+1)
  local m=manifestAt(latest);local staged=manifestAt(staging)
  if a.resume and staged and staged.flightId==a.flightId and (not m or m.flightId~=a.flightId) then promote();m=manifestAt(latest) end
@@ -356,19 +371,25 @@ local function setup(a)
    if fs.exists(p) then local h=assert(fs.open(p,'a'));h.writeLine('');h.close() end
   end
   writeSegmentMetadata(a,latest,false)
-  saveManifest(a,latest)
+  assert(saveManifest(a,latest),'Not enough space to save resumed Recorder metadata')
  else
   -- Never destroy an unrelated latest recording simply because a checkpoint
   -- cannot be matched. A genuine new clearance is the only replacement trigger.
   assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
+  requireSpace(a,root,'stage_directory',reserve+minAllocation)
   fs.makeDir(staging)
+  local function stageWrite(path,data)
+   requireSpace(a,root,'stage_metadata',reserve+math.max(#data,minAllocation))
+   write(path,data)
+  end
   a.segments={};appendSegment(a,nil)
   if a.resume then drop(a,a.allowReplace and 'recording_start_interrupted' or 'unrecorded_before_migration') end
   if a.status=='STARTING' then a.status='ACTIVE' end
-  write(staging..'/flight_plan.json',json(a.plan or {}))
-  writeSegmentMetadata(a,staging,true)
-  saveManifest(a,staging);promote()
+  stageWrite(staging..'/flight_plan.json',json(a.plan or {}))
+  writeSegmentMetadata(a,staging,true,stageWrite)
+  -- A complete candidate must exist before we touch the sole good recording.
+  saveManifest(a,staging,stageWrite);promote()
  end
  a.ready=true
 end
@@ -389,7 +410,7 @@ local function hasSpace(a,stage,required)
  return false
 end
 local function flush(a)
- if not hasSpace(a,'flush_reserve',reserve+1) then return false end
+ if not hasSpace(a,'flush_reserve',captureReserve+1) then return false end
  local groups=a.pending
  if not groups then
   groups={};a.pending=groups
@@ -411,9 +432,11 @@ local function flush(a)
   local g=groups[name]
   if g then
    local data=table.concat(g,'\n')..'\n'
-   if not hasSpace(a,'append:'..name,#data+reserve) then return false end
+   local path=latest..'/'..name..'.jsonl'
+   local bytes=fs.exists(path) and #data or math.max(#data,minAllocation)
+   if not hasSpace(a,'append:'..name,bytes+captureReserve) then return false end
    local ok,err=pcall(function()
-    local h=assert(fs.open(latest..'/'..name..'.jsonl','a'))
+    local h=assert(fs.open(path,'a'))
     local written,why=pcall(h.write,data);local closed,closeWhy=pcall(h.close)
     assert(written,why);assert(closed,closeWhy)
    end)
@@ -452,9 +475,12 @@ local function tick()
   -- Stop accepting samples once post-flight capture ends, but drain the queue.
   if not flush(a) then return end
   if a.finishing and count(a.normal)+count(a.critical)+count(a.lifecycle)==0 then
+   local prior=a.status
    a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true;a.endedUtc=a.endedUtc or utc()
+   if not saveManifest(a,latest) then a.status=prior;a.closed=false end
+  else
+   saveManifest(a,latest)
   end
-  saveManifest(a,latest)
  end)
  if not ok then
   a.status='FAILED';a.error=tostring(err);a.storagePaused=false

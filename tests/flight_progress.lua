@@ -29,7 +29,7 @@ assert(plan.arrivalGasHold and plan.total>state.totalTarget,'approach recovery a
 -- reset a stalled arrival. Ordinary measurable progress does.
 local original=M.step
 M.step=function(draft,pose)
- draft.phase=math.floor(pose.time)%2==0 and 'ALIGN' or 'DESCEND'
+ draft.phase=pose.testPhase or (math.floor(pose.time)%2==0 and 'ALIGN' or 'DESCEND')
  draft.arrivalBlocker='POSITION_CORRECTION'
  return {x=d.x,y=128,z=d.z,heading=0,descentLimit=0,climbLimit=.35}
 end
@@ -41,7 +41,7 @@ end
 s.x=435;s.y=128;s.time=1
 local blocked=testFlight('stuck')
 local gen=blocked.generation
-for t=1,120 do
+for t=1,120.5,.5 do
  s.time=t;local _,stalled=blocked:step(s,nil,nil,s.time);assert(not stalled)
 end
 s.time=121
@@ -51,10 +51,41 @@ assert(not blocked:contract().movementAuthorized and blocked.generation>gen and 
 assert(stop.brakeOnly and stop.rotationBlocked and stop.descentLimit==0)
 s.time=1;s.x=438
 local creeping=testFlight('slow-but-moving')
-for t=1,300 do
+for t=1,300,.5 do
  s.time=t;s.x=438-.008*t
  local _,stalled=creeping:step(s,nil,nil,s.time);assert(not stalled,'measurable progress must reset the deadline')
 end
 assert(creeping:contract().movementAuthorized)
+-- Arrive after a long, legitimate climb without charging it to the old
+-- ALIGN clock. The old 30 seconds must still count after resuming ALIGN.
+s.x=435
+local resumed=testFlight('climb-between-approaches')
+local function run(f,phase,first,last)
+ s.testPhase=phase
+ for t=first,last,.5 do
+  s.time=t
+  if phase=='DEPART' then s.y=50+t*.5 else s.y=128 end
+  local _,failure=f:step(s,nil,nil,s.time);assert(not failure,'inactive time counted toward '..phase)
+ end
+end
+run(resumed,'ALIGN',1,31)
+run(resumed,'DEPART',31.5,169.5)
+run(resumed,'ALIGN',170,259.5)
+s.time=260
+local _,resumedStall=resumed:step(s,nil,nil,s.time)
+assert(resumedStall and resumedStall.seconds==120,'resuming must preserve active stall time')
+local gap=testFlight('recovery-gap')
+run(gap,'ALIGN',1,31)
+gap:beginRecovery()
+run(gap,'ALIGN',400,489.5)
+s.time=490
+local _,gapStall=gap:step(s,nil,nil,s.time)
+assert(gapStall and gapStall.seconds==120,'sensor recovery must pause rather than reset the clock')
+local missed=testFlight('missing-observations')
+run(missed,'ALIGN',1,31)
+run(missed,'ALIGN',400,489.5)
+s.time=490
+local _,missedStall=missed:step(s,nil,nil,s.time)
+assert(missedStall and missedStall.seconds==120,'unobserved gaps must not count')
 M.step=original
 print('PASS: low-clearance positioning climbs before translating, stalled arrival pauses, real progress stays authorized')

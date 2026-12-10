@@ -2,11 +2,13 @@
 package.path='core/?.lua;'..package.path
 local now=0;os.clock=function()return now end;os.getComputerID=function()return 2 end
 os.epoch=function()return 100000+math.floor(now*1000)end
-local files,dirs={},{};local space=100000000;local reclaim=false
+local files,dirs={},{};local space=100000000;local reclaimed=false
+local C=require('domination_config')
 local function under(p,d)return p==d or p:sub(1,#d+1)==d..'/' end
 fs={exists=function(p)return files[p]~=nil or dirs[p]~=nil end,
  makeDir=function(p)dirs[p]=true end,getFreeSpace=function()return space end,
- delete=function(p)if reclaim and p=='/data/flight_recorder/latest' then space=100000000 end;for k in pairs(files)do if under(k,p)then files[k]=nil end end;for k in pairs(dirs)do if under(k,p)then dirs[k]=nil end end end,
+ getSize=function(p)return assert(files[p],p):len() end,
+ delete=function(p)if p=='/data/flight_recorder/previous' then reclaimed=true end;for k in pairs(files)do if under(k,p)then files[k]=nil end end;for k in pairs(dirs)do if under(k,p)then dirs[k]=nil end end end,
  move=function(a,b)
   assert(fs.exists(a) and not fs.exists(b),'move collision')
   local f,d={},{};for k,v in pairs(files)do if under(k,a)then f[b..k:sub(#a+1)]=v end end
@@ -19,8 +21,11 @@ fs={exists=function(p)return files[p]~=nil or dirs[p]~=nil end,
   return {write=function(s)files[p]=files[p]..s end,writeLine=function(s)files[p]=files[p]..s..'\n'end,close=function()end}
  end}
 -- A token codec preserves the Lua tables for assertions without requiring CC's JSON library.
-local encoded={};textutils={serializeJSON=function(v)local key='token'..(#encoded+1);encoded[#encoded+1]=v;return key end,
- unserializeJSON=function(s)return encoded[tonumber(s:match('^token(%d+)$'))]end}
+local encoded={};local manifestPadding=0
+textutils={serializeJSON=function(v)
+ local key='token'..(#encoded+1);encoded[#encoded+1]=v
+ return key..(v.streams and string.rep(' ',manifestPadding) or '')
+end,unserializeJSON=function(s)return encoded[tonumber(s:match('^token(%d+)%s*$'))]end}
 local path='/data/flight_recorder/latest/'
 local function manifest()return textutils.unserializeJSON(assert(files[path..'manifest.json']))end
 local commitA,commitB=string.rep('a',40),string.rep('b',40)
@@ -79,11 +84,11 @@ now=14;R.begin('two',{x=5},{},{},false);R.tick()
 assert(manifest().flightId=='two' and not files[path..'pose.jsonl'],'new flight replaces latest')
 fs.getCapacity=function()return 2000000000 end
 fs.getDrive=function()return 'hdd' end
-space=0;R.record('pose',{x=5});R.tick();assert(R.status().storagePaused and R.status().status=='DEGRADED','capacity pause isolated')
+space=C.recorderStorageReserve+C.recorderStartHeadroom;R.record('pose',{x=5});R.tick();assert(R.status().storagePaused and R.status().status=='DEGRADED','capacity pause isolated at staging reserve')
 local storage=manifest().storage
-assert(storage.initial.freeBytes==100000000 and storage.failure.freeBytes==0 and storage.failure.capacityBytes==2000000000 and storage.failure.drive=='hdd')
+assert(storage.initial.freeBytes==100000000 and storage.failure.freeBytes==space and storage.failure.capacityBytes==2000000000 and storage.failure.drive=='hdd')
 assert(storage.failure.requiredBytes>0 and storage.failure.stage=='flush_reserve' and storage.failure.path=='/data/flight_recorder/latest')
-assert(R.status().storage.failure.freeBytes==0,'storage failure observable over telemetry')
+assert(R.status().storage.failure.freeBytes==space,'storage failure observable over telemetry')
 R.record('pose',{x=6});R.tick();assert(R.status().queued==2,'paused samples retained')
 space=100000000;R.tick()
 assert(not R.status().storagePaused and R.status().status=='ACTIVE' and manifest().written.pose==2 and manifest().storage.pauseCount==1,'automatic recovery without lost samples')
@@ -97,8 +102,44 @@ fs.getFreeSpace=function()return space end
 R.record('pose',{x=8});R.tick();R.tick()
 assert(not R.status().storagePaused and manifest().written.pose==4 and manifest().written.events==2,'no repeated writes after partial-batch recovery')
 assert(not next(manifest().dropped),'transient false capacity readings drop no records')
--- A full previous recording must not prevent capture on the next accepted flight.
-space=0;reclaim=true;now=15
+-- External disk exhaustion and a staged metadata write failure must preserve
+-- the prior recording byte for byte, including its readable manifest.
+local oldManifest,oldPose=files[path..'manifest.json'],files[path..'pose.jsonl']
+space=0;now=14.1;R.begin('full',{},{},{},false);R.tick()
+assert(files[path..'manifest.json']==oldManifest and files[path..'pose.jsonl']==oldPose,'externally full disk preserves latest')
+assert(R.status().status=='FAILED' and R.status().storage.failure.stage=='setup_reserve')
+space=C.recorderStorageReserve+C.recorderStartHeadroom
+local ordinaryOpen=fs.open
+fs.open=function(p,mode)
+ local handle=ordinaryOpen(p,mode)
+ if p=='/data/flight_recorder/staging/manifest.json.tmp' and mode=='w' then
+  handle.close=function()error('simulated close failure')end
+ end
+ return handle
+end
+now=14.2;R.begin('interrupted',{},{},{},false);R.tick()
+assert(R.status().status=='FAILED' and files[path..'manifest.json']==oldManifest and files[path..'pose.jsonl']==oldPose,'failed close does not commit staging')
+assert(not fs.exists('/data/flight_recorder/staging/manifest.json'))
+fs.open=ordinaryOpen
+local ordinaryMove=fs.move
+fs.move=function(a,b)
+ if a=='/data/flight_recorder/staging' then error('simulated move failure')end
+ ordinaryMove(a,b)
+end
+now=14.3;R.begin('failed-move',{},{},{},false);R.tick()
+assert(R.status().status=='FAILED' and files[path..'manifest.json']==oldManifest and files[path..'pose.jsonl']==oldPose,'failed promotion restores latest')
+fs.move=ordinaryMove
+-- At the recorder's own capture limit, a new flight still stages and reclaims
+-- the prior recording. Simulate space release only after successful promotion.
+local ordinaryDelete=fs.delete
+fs.delete=function(p)
+ if p=='/data/flight_recorder/previous' then
+  assert(manifest().flightId=='three','old recording is not discarded until promotion')
+  space=100000000
+ end
+ ordinaryDelete(p)
+end
+reclaimed=false;now=15
 R.begin('three',{x=5},{},{radars={down_0={0,0,0}},radarDirections={down={0,-1,0}},radarRayOffset=.51},false)
 local hit={y=70};local row={raw=1,range=256,started=15,finished=15,kind='terrain',mount={0,0,0},direction={0,-1,0},hit=hit,ray={localOrigin={.5,-.01,.5},localDirection={0,-1,0},worldOrigin={1,71,1},worldDirection={0,-1,0}}}
 row.rangeStarted,row.rangeFinished,row.contactStarted,row.contactFinished=15,15,15,15
@@ -109,7 +150,9 @@ R.record('navigation',{mission={testFlight={results={1}},phase='CRUISE'},replay=
 local allocation={version=1,motors={M1=-25,M2=-24,T1=8},requested={forward=30},achieved={forward=22},residual={forward=8}}
 R.record('control',{time=15,requested={M1=-25,M2=-24,T1=0},
  diagnostics={allocation=allocation},actuation={generation=4,result='SUPERSEDED',limits={stress=true}}})
-R.tick();assert(manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording')
+R.tick()
+fs.delete=ordinaryDelete
+assert(reclaimed and manifest().flightId=='three' and manifest().buildId and R.status().status=='ACTIVE','new flight reclaims full previous recording after staging')
 local data=textutils.unserializeJSON(files[path..'radar.jsonl']:match('token%d+')).data.snapshot
 assert(data.readings.down_0.raw==1 and data.hits.down_0.y==70 and data.readings.down_0.ray.worldOrigin[2]==71)
 assert(not data.readings.down_0.mount and not data.readings.down_0.hit and not data.readings.down_0.ray.localOrigin and row.mount and row.hit,'compact detached duplicate geometry')
@@ -151,7 +194,6 @@ R.begin('four',{x=9},{},{},true,false,true);R.record('pose',{x=11});R.tick()
 assert(manifest().flightId=='four' and manifest().written.pose==1,'durable new-start authority permits recovery of interrupted setup')
 -- Burst of actuator diagnostics (42 burners plus motor-write corrections)
 -- must not prevent a later lifecycle/command record being admitted.
-local C=require('domination_config')
 now=62;R.begin('five',{x=10},{},{},false);R.tick()
 for i=1,C.recorderCriticalQueue+3 do
  R.event('actuator.burner_superseded',{burner=i})
@@ -169,5 +211,9 @@ for token in files[path..'events.jsonl']:gmatch('token%d+') do
 end
 assert(seen['operator.command']==1 and seen['flight.phase_changed']==1 and seen['actuator.burner_superseded']==C.recorderCriticalQueue)
 assert(m.queuePeak.lifecycle>=2 and m.queuePeak.critical==C.recorderCriticalQueue and m.droppedEvents['actuator.burner_superseded']==3)
-R.finish('HOLD');now=80;R.tick();assert(manifest().completed,'lifecycle queue drains before completion')
+manifestPadding=2048;space=C.recorderStorageReserve+C.recorderStartHeadroom+1000
+local oldIndex=files[path..'manifest.json']
+R.finish('HOLD');now=80;R.tick()
+assert(files[path..'manifest.json']==oldIndex and R.status().status~='COMPLETED','manifest growth preserves staging headroom and completion remains pending')
+space=100000000;R.tick();assert(manifest().completed,'lifecycle queue drains and final manifest retries when there is room')
 print('recorder lifecycle/queue/failure tests passed')

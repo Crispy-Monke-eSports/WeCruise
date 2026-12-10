@@ -146,7 +146,7 @@ end
 function V.liftRecovery(previous,s,intent,ctx,now)
  if not ctx.movementAuthorized or ctx.holdPending or ctx.faultLatched or ctx.recovery or ctx.bootResume
   or not intent or intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil
-  or not intent.goal or ctx.testStage or not s.hasPoseInterval then return nil end
+  or not intent.goal or not s.hasPoseInterval then return nil end
  local g=intent.goal
  local permitted=math.max(0,-V.goal(s,g))
  if previous and previous.generation~=ctx.generation then previous=nil end

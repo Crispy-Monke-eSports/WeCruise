@@ -11,13 +11,24 @@ local Test=require('domination_test_flight')
 local S={};S.__index=S
 -- Never trust a marker on an incoming goal. Only Core's current authorized
 -- mission stage can grant an experimental actuator mode.
+local function experimentalMode(g,ctx,h,now,intent)
+ if g and ctx.movementAuthorized and not ctx.faultLatched and not ctx.bootResume
+  and not ctx.holdPending and not ctx.recovery and not h.blockDrive and not h.gyroFault
+  and intent and intent.generation==ctx.generation and A.finite(intent.validUntil)
+  and now<=intent.validUntil and ctx.testStage==g.testStage then
+  return Test.actuation(ctx.testStage)
+ end
+end
 local function experimental(g,ctx,h,now,intent)
  if not g then return nil end
- g.testActuation=nil
- if ctx.movementAuthorized and not ctx.faultLatched and not ctx.bootResume and not ctx.holdPending and not ctx.recovery and not h.blockDrive and not h.gyroFault and intent and now<=intent.validUntil and ctx.testStage==g.testStage then
-  g.testActuation=Test.actuation(ctx.testStage)
- end
+ g.testActuation=experimentalMode(g,ctx,h,now,intent)
  return g.testActuation
+end
+function S.liftRecovery(previous,pose,intent,ctx,now)
+ -- A campaign label is not an actuator override. Only a live, authorized
+ -- destructive pulse bypasses the normal sink response.
+ if experimentalMode(intent and intent.goal,ctx,ctx.health or {},now,intent) then return nil end
+ return V.liftRecovery(previous,pose,intent,ctx,now)
 end
 function S.new() return setmetatable({revision=0},S) end
 local function stopGoal(p)
@@ -174,7 +185,17 @@ function S.gasGoal(pose,intent,ctx,now)
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
  return safe
 end
-function S.gasValid(pose,original,latest,g,ctx,now,increasing)
+function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
+ if correcting then
+  local safe=S.gasGoal(pose,latest,ctx,now)
+  -- Reconciliation itself cannot grant fill authority. Require a live
+  -- clearance on every write and forbid it once the route is on HÅLL.
+  if not safe or not increasing or safe.radarClimbBlocked or safe.testActuation
+   or (not ctx.movementAuthorized and not safe.recoveryFillOnly) then return false end
+  local radar=pose.radar;local gaps=R.clearances(pose)
+  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1
+   or not gaps.ready or not A.finite(gaps.up) or gaps.up<=C.ceilingBrake then return false end
+ end
  if g and g.recoveryFillOnly then
   local safe=S.gasGoal(pose,nil,ctx,now)
   return not not (increasing~=false and safe and safe.recoveryFillOnly)
