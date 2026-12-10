@@ -29,10 +29,15 @@ function V.arrivalSinkLimit(s,y)
 end
 local function protected(s,g)
  local safe=R.protect(s,g)
+ if safe then safe.arrivalClearanceRecovery=nil end
  if safe and safe.arrivalAligned and safe.arrivalRequestedY and A.finite(safe.y) then
   local cap,braking=V.arrivalSinkLimit(s,safe.y)
   safe.descentLimit=math.min(safe.descentLimit or safe.vlimit or C.descentNear,cap)
   safe.arrivalBraking=braking
+  -- The live approved height covers both the requested center clearance
+  -- and observed hull/rotor clearance. Never vent lift while below it.
+  safe.arrivalClearanceRecovery=A.finite(safe.arrivalApprovedY) and s.y<safe.arrivalApprovedY or nil
+  if safe.arrivalClearanceRecovery then safe.descentLimit=0 end
   -- If a fresh safe bound is above us, allow a slow corrective climb,
   -- provided overhead radar and the sea-floor guard have not blocked it.
   if safe.y>s.y and not safe.radarClimbBlocked then safe.climbLimit=math.max(safe.climbLimit or 0,C.descentNear) end
@@ -57,6 +62,13 @@ function V.protect(s,g)
   safe.descentLimit=0
  end
  return protected(s,safe)
+end
+-- One fill guard for the planner, per-burner write path and live lease.
+-- Include the commanded hold height: the fast loop may already be climbing
+-- to restore its margin before measured clearance crosses the lower bound.
+function V.arrivalGasHold(s,g)
+ return not not (g and g.arrivalAligned and (g.arrivalClearanceRecovery or g.arrivalBraking
+  or (g.descentLimit==0 and A.finite(g.y) and g.y>s.y)))
 end
 function V.clearance(s)
  local r=s.radar

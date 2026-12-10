@@ -95,6 +95,7 @@ function S:evaluate(pose,intent,ctx,now)
  if safe and safe.radarHold then reason('RADAR_HOLD') end
  if safe and safe.radarClimbBlocked then reason('CLIMB_BLOCKED') end
  if safe and safe.radarDescentBlocked then reason('DESCENT_BLOCKED') end
+ if safe and safe.arrivalClearanceRecovery then reason('ARRIVAL_CLEARANCE_RECOVERY') end
  if safe and safe.seaRecovery then reason('SEA_FLOOR_RECOVERY') end
  if pose.brakeUnavailable then reason('BRAKE_UNAVAILABLE') end
  local p=d.permissions
@@ -194,6 +195,10 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing)
  if not safe or not g then return false end
  if safe.testActuation~=g.testActuation then return false end
  if g.testActuation then return true end
+ -- Recheck after each yield: a fill plan from just before the threshold
+ -- must not keep venting once the live clearance demands recovery.
+ if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
+ if increasing==true and safe.radarClimbBlocked and (safe.arrivalAligned or g.arrivalAligned) then return false end
  if increasing and pose.vyWorld<-.12 and not safe.radarClimbBlocked and (safe.y and safe.y<=pose.y or safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery) then
   -- Adding lift during an actual sink remains useful after a modest target
   -- change or descent revocation. Never grant a stale deflation write.

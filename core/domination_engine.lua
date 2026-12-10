@@ -439,7 +439,8 @@ function E.setGas(g,s,stillValid,refresh)
     local ok,err=pcall(function()
      local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
      -- Use the surveyed controller minimum for every path, including fill-only.
-     target=math.max(C.gasMinTarget,g.recoveryFillOnly and r.target or 0,target)
+     if plan.arrivalGasHold and plan.total<=state.totalTarget then target=r.target end
+     target=math.max(C.gasMinTarget,(g.recoveryFillOnly or plan.arrivalGasHold) and r.target or 0,target)
      local lease=stillValid and function()return stillValid(target>r.target)end or nil
      if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then

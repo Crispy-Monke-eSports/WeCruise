@@ -147,7 +147,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  if diag and diag.collective and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local cruiseFine=g.cruiseAltitudeHold and diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
- local fineSettling=(g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
+ local arrivalGasHold=V.arrivalGasHold(s,g)
+ local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
   and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
   and math.abs(g.y-s.y)<=C.gasFineAltitudeBand and math.abs(s.vyWorld)<=C.gasFineSpeedBand
@@ -164,7 +165,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local protectedY=g.arrivalApprovedY or g.y
  local _,stopping=V.stopping(s,s.y-math.max(V.floorY(s),protectedY),false,C.seaBrakeDelay+C.gasInterval)
  local verticalBrake=sink>.12 and (g.recoveryFillOnly or (g.arrivalAligned and stopping) or sink>math.max(.5,permitted+.15) or g.radarDescentBlocked or g.arrivalBraking or V.seaSinkLimit(s)==0 or (g.arrivalAligned and projected<=g.y))
- if waitFastRamp or verticalBrake or g.recoveryFillOnly then step=math.max(0,step) end
+ if waitFastRamp or verticalBrake or g.recoveryFillOnly or arrivalGasHold then step=math.max(0,step) end
  if g.radarClimbBlocked then step=math.min(0,step) end
  -- Reinflate before the altitude target is reached. A high collective or
  -- actual overspeed is evidence of missing lift, even if the commanded
@@ -175,6 +176,11 @@ function Z.plan(state,s,g,diag,previous,dt)
    step=math.max(step,C.gasBrakeRise*.6)
   end
  end
+ -- If the ship is still sinking below the approved height, cancel
+ -- pending venting and support the fast lift motors even at a slow sink.
+ -- An obstructed climb still forbids adding buoyancy.
+ local restoringClearance=g.arrivalAligned and g.arrivalClearanceRecovery and s.vyWorld<=0 and not g.radarClimbBlocked
+ if restoringClearance then step=math.max(step,C.gasBrakeMinStep) end
  local rise=verticalBrake and C.gasBrakeRise or C.gasRise
  -- The observed volume follows the target slowly. During final descent
  -- don't keep venting several gas cycles ahead of the actual fill.
@@ -268,9 +274,15 @@ function Z.plan(state,s,g,diag,previous,dt)
   local mid=(applied.MID_A+applied.MID_B)/2
   applied.MID_A,applied.MID_B=mid,mid
  end
+ if arrivalGasHold then
+  for _,key in ipairs(Z.order) do
+   local commanded=state.zones[key].commanded
+   applied[key]=step>0 and math.max(applied[key],commanded) or commanded
+  end
+ end
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z
