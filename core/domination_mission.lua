@@ -104,7 +104,7 @@ function M.resume(m,s)
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
- local wasLocal=m.localManeuver;m.localManeuver=nil;m.departTurnHeading=nil;m.approachTransitY=nil
+ local wasLocal=m.localManeuver;local savedApproach=m.approachTransitY;m.localManeuver=nil;m.departTurnHeading=nil;m.approachTransitY=nil
  m.savedTestElapsed=nil
  if resumeTest then return end
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then
@@ -130,6 +130,18 @@ function M.resume(m,s)
   if m.dynamicCruise and not localY and not Guidance.dynamicAltitude(s,m.dest) then m.effectiveCruiseY=C.cruiseY;m.dynamicCruise=nil end
   local routeY=P.cruise(m)
   local course=dist>.1 and math.deg(math.atan2(m.dest.x-s.x,m.dest.z-s.z)) or s.heading
+  -- Restore a buffered transit approach only after fresh geometry proves
+  -- its complete remaining vertical corridor. Never restore final descent.
+  if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
+   and finite(savedApproach) and Guidance.terrain(s) and s.speed<=C.approachDescentSpeed+.1
+   and Guidance.resumeCorridor(s,m.dest,course) then
+   local gaps=R.clearances(s)
+   local low=math.max(s.radar.surfaceRefY+C.dynamicCruiseBuffer,V.floorY(s)+C.dynamicCruiseBuffer,savedApproach)
+   if low<=routeY and s.y>=low-P.departTolerance() and gaps.down>=math.max(0,s.y-low)+C.maneuverMinClearance then
+    m.approachTransitY=low;m.approachPrebrake=true;m.phase='ALT_HOLD';m.aligned=true;m.liftHold=nil;m.departBraking=nil
+    m.message='Saved buffered approach revalidated';return
+   end
+  end
   -- A verified en-route restart need not repeat takeoff. Lost evidence
   -- falls back to the original guarded reacquisition.
   if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')

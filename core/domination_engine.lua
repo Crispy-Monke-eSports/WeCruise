@@ -73,7 +73,7 @@ local function derate(snapshot,now)
   elseif unknown[group] then
    -- An unreadable RSC is not an observed quiet kinetic network.
    stressLast[group]=now
-  elseif calibration.hardwareId and not calibration.networkUnverified and stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
+  elseif calibration.hardwareId and not calibration.networkUnverified and not (calibration.unknownGroups and calibration.unknownGroups[group]) and stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
    stressCaps[group]=math.min(max,stressCaps[group]+1);stressProbe[group]=now
    if stressCaps[group]>=max then stressCaps[group]=nil end
   end

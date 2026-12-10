@@ -20,6 +20,10 @@ s.radar.groups.up.ready=false
 assert(V.protect(s,goal).radarHold,'concurrent climb still obeys live ceiling data')
 s.vyWorld=0;s.y=185;s.speed=5;s.vzWorld=5;s.time=3;H.refresh(s)
 assert(P.approachWindow(s,70)>C.approachDescentDistance,'top of descent accounts for altitude and braking')
+s.y=155;s.vyWorld=0;s.speed=0;s.vzWorld=0;s.liftReserve=nil;s.time=3.5;H.refresh(s)
+local approach=M.new();assert(M.start(approach,d,s));approach.phase='ALT_HOLD';approach.effectiveCruiseY=185;approach.approachTransitY=120
+M.resume(approach,s)
+assert(approach.phase=='ALT_HOLD' and approach.approachTransitY==120 and not approach.arrivalAligned)
 s.y=100;s.vyWorld=0;s.speed=0;s.vzWorld=0;s.liftReserve=nil;s.time=4;H.refresh(s)
 local rolling=M.new();assert(M.start(rolling,d,s));assert(rolling.departY<C.cruiseY,'long clear route must not select unnecessary high cruise')
 local fixed=C.dynamicCruiseRolling;C.dynamicCruiseRolling=false

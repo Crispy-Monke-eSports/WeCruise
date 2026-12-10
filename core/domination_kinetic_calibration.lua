@@ -8,11 +8,13 @@ local function finiteId(v)
  if type(v)=='string' and #v>0 and #v<=160 then return 's'..v end
 end
 local function field(v) return tostring(#v)..':'..v end
-function K.identity(cfg,motors)
+function K.identity(cfg,motors,allowIdle)
  local parts={field(cfg.motorPrefix)}
  for _,n in ipairs(names) do
   local m=motors[n];local id=m and finiteId(m.network)
-  if not id then return nil end
+  if not id then
+   if allowIdle and m and m.expectedIdle then id='' else return nil end
+  end
   -- Length framing prevents accidentally matching ambiguous peripheral IDs.
   parts[#parts+1]=field(n)..field(tostring(cfg.motors[n]))..field(id)..field(finiteId(m.anchor) or '')
  end
@@ -70,14 +72,27 @@ local function identityRows(identity)
   n=tonumber(n);if not n or b+n>#identity then return nil end
   pos=b+n+1;return identity:sub(b+1,b+n)
  end
- if not take() then return {} end
+ local prefix=take();if not prefix then return {} end
  local rows={}
  for _,name in ipairs(names) do
   local n,id,net,anchor=take(),take(),take(),take()
   if n~=name or not id or not net or not anchor then return {} end
   rows[n]={id=id,network=net,anchor=anchor}
  end
- return rows
+ return rows,prefix,identity:sub(pos)
+end
+-- Explicitly unknown idle controllers may gain a known identity later.
+-- Known network IDs and configuration must still match.
+local function compatible(a,b)
+ if a==b then return true end
+ local ar,ap,at=identityRows(a);local br,bp,bt=identityRows(b)
+ if not ap or ap~=bp or at~=bt then return false end
+ for _,n in ipairs(names) do
+  local x,y=ar[n],br[n]
+  if not x or not y or x.id~=y.id or (x.network~='' and y.network~='' and x.network~=y.network)
+   or (x.anchor~='' and y.anchor~='' and x.anchor~=y.anchor) then return false end
+ end
+ return true
 end
 local function decodeId(id)
  if not id or id=='' then return nil end
@@ -85,7 +100,8 @@ local function decodeId(id)
  if id:sub(1,1)=='s' then return id:sub(2) end
 end
 local function normalize(self,cfg,motors)
- local known=identityRows(self.hardwareId or (self.saved and self.saved.identity))
+ local known,prefix=identityRows(self.hardwareId or (self.saved and self.saved.identity))
+ if prefix~=cfg.motorPrefix then known={} end
  local normalized,expectedIdle={},false
  local missing=false
  for _,n in ipairs(names) do
@@ -93,6 +109,7 @@ local function normalize(self,cfg,motors)
   local prev=known[n]
   if prev and prev.id~=tostring(cfg.motors[n]) then prev=nil end
   local idle=not m.error and m.overstress==false and m.target==0 and m.speed==0 and m.hasSource==false
+  row.expectedIdle=idle
   if not finiteId(row.network) then
    if idle then
     expectedIdle=true
@@ -103,7 +120,12 @@ local function normalize(self,cfg,motors)
   end
   normalized[n]=row
  end
- return K.identity(cfg,normalized),expectedIdle,missing
+ local unknownGroups={}
+ for n,row in pairs(normalized) do if not finiteId(row.network) then
+  unknownGroups[cfg.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main']=true
+ end end
+ self.unknownGroups=unknownGroups
+ return K.identity(cfg,normalized,true),expectedIdle,missing
 end
 local function conservative(caps,limits)
  for _,g in ipairs(groups) do caps[g]=math.min(caps[g] or limits[g],math.floor(.75*limits[g])) end
@@ -125,14 +147,14 @@ function K:observe(cfg,motors,caps,now)
  end
  local restored=false
  if identity~=self.hardwareId or self.networkUnverified then
-  self.networkUnverified=false
+  local wasUnverified=self.networkUnverified;self.networkUnverified=false
   local old=self.hardwareId;self.hardwareId=identity;self.candidate=nil
-  if not old and self.saved and self.saved.identity==identity then
+  if not old and self.saved and compatible(self.saved.identity,identity) then
    local saved=self.saved.caps
    for _,g in ipairs(groups) do if saved[g] then caps[g]=math.min(caps[g] or self.limits[g],saved[g]) end end
    self.state=self.loadReason=='backup' and 'RESTORED_BACKUP' or 'RESTORED';restored=true
-  elseif old==identity then
-   self.state='REVALIDATED';restored=true
+  elseif old and compatible(old,identity) then
+   self.state='REVALIDATED';restored=wasUnverified or false
   elseif old or self.loadReason~='missing' or self.saved then
    -- A mapping change/invalid file cannot buy a higher limit. Reprobe
    -- from below the normal ceiling; keep any even stricter cap already live.

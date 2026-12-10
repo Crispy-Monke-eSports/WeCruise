@@ -70,6 +70,15 @@ assert(safe.main==math.floor(limits.main*.75) and safe.lift==math.floor(limits.l
 disk[path]=textutils.serializeJSON({version=1,identity=K.identity(C,motors),caps={main=limits.main+1}})
 local overflow=K.new(limits,path);assert(overflow:observe(C,motors,{},0) and overflow.state=='CALIBRATION_INVALID')
 for name in pairs(disk) do assert(name:match('^/data/kinetic_calibration%.json')) end
+-- No previously observed T1 identity: persist known loaded-group caps.
+local partialPath='/data/kinetic_calibration.json.partial'
+local partial=copy(motors);partial.T1={target=0,speed=0,hasSource=false,overstress=false}
+local pcaps={main=111,lift=41};local pk=K.new(limits,partialPath)
+pk:observe(C,partial,pcaps,0);assert(pk:flush(4)==true and not pk.networkUnverified and pk.unknownGroups.side)
+local pr=K.new(limits,partialPath);local restored={}
+assert(pr:observe(C,partial,restored,0) and restored.main==111 and restored.lift==41)
+pr:observe(C,motors,restored,1)
+assert(restored.main==111 and restored.lift==41 and not restored.side and not pr.unknownGroups.side)
 print('Kinetic calibration: persistence, revalidation, debounce, corrupt data and disk isolation OK')
 -- Exercise the real Engine handoff, including derating and its slow probe.
 disk={};quota=10000000
