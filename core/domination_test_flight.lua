@@ -99,11 +99,33 @@ function T.atBase(s)
  local hover=R.hoverClearance(s)
  return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and hover>=1-1e-6 and hover<=1+.35 and T.eligible(s)
 end
-function T.new(s,remaining)
+-- A named follow-up campaign defines the allowed order. The journal only
+-- removes matching recorded trials; it cannot add or reorder any manoeuvre.
+local campaign='free-air-followup'
+local followupOrder={9,10,11,12,13,14,15,19,20,21,22,18,23}
+function T.remainingPlan(completed)
+ local plan={}
+ for _,i in ipairs(followupOrder) do
+  if not (completed and completed[trials[i].name]) then plan[#plan+1]=i end
+ end
+ return plan
+end
+local function validPlan(plan,current)
+ if type(plan)~='table' or #plan<1 or #plan>#followupOrder then return false end
+ local start,found=1,false
+ for i=1,#plan do
+  while start<=#followupOrder and followupOrder[start]~=plan[i] do start=start+1 end
+  if start>#followupOrder then return false end
+  if plan[i]==current then found=true end
+  start=start+1
+ end
+ return found
+end
+function T.new(s,remaining,plan)
  local q={version=T.version,stage='CLIMB',index=1,heading=s.heading%360,started=s.time,stageSince=s.time,results={},peak=0,y=C.cruiseY}
  if remaining then
-  q.remainingOnly=true;q.repeatLowAltitude=true;q.trial=modes.ROLL_PORT
-  q.priorResultsCommit=latestEvidence
+  q.remainingOnly=true;q.repeatLowAltitude=true;q.campaign=campaign
+  q.campaignPlan=plan or T.remainingPlan();q.trial=q.campaignPlan[1]
  end
  return q
 end
@@ -112,8 +134,11 @@ function T.valid(q)
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
  if q.repeatLowAltitude~=nil and type(q.repeatLowAltitude)~='boolean' then return false end
- if q.repeatLowAltitude and (not q.remainingOnly or q.priorResultsCommit~=latestEvidence) then return false end
- if q.remainingOnly then
+ if q.journalRevision~=nil and (not A.finite(q.journalRevision) or q.journalRevision%1~=0 or q.journalRevision<0 or q.journalRevision>256) then return false end
+ if q.campaign~=nil then
+  if q.campaign~=campaign or not q.remainingOnly or not validPlan(q.campaignPlan,q.trial) then return false end
+ elseif q.repeatLowAltitude and (not q.remainingOnly or q.priorResultsCommit~=latestEvidence) then return false end
+ if q.remainingOnly and not q.campaign then
   local first=q.priorResultsCommit==latestEvidence and (q.repeatLowAltitude and modes.ROLL_PORT or modes.GAS_DRAIN) or q.priorResultsCommit=='0bfd307da39fa0a35dc1d6d1c268b5600b9dd18a' and modes.YAW_STARBOARD
   if not first or type(q.trial)~='number' or q.trial<first then return false end
   if q.repeatLowAltitude and q.trial>=modes.POWER_CUT_SHORT and q.trial<=modes.POWER_CUT_LONG then return false end
@@ -212,6 +237,10 @@ local function trialSettled(s,q)
  return stopped(s) or s.time-q.stageSince>=10
 end
 local function nextTrial(q)
+ if q.campaign==campaign then
+  for i,v in ipairs(q.campaignPlan) do if v==q.trial then return q.campaignPlan[i+1] end end
+  return nil
+ end
  -- Complete the remaining actuator experiments before the deliberate
  -- loss-of-lift trials, retaining their historic numeric identities.
  if q.priorResultsCommit==latestEvidence then
@@ -362,7 +391,7 @@ function T.step(m,s,gas,diag,now)
  -- leases still decide whether a command can actually be delivered.
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
-  local latest=q.priorResultsCommit==latestEvidence
+  local latest=q.campaign==campaign or q.priorResultsCommit==latestEvidence
   -- Restore altitude after a large drop, without making successful
   -- recovery an admission condition. Avoid descending from FULL_LIFT.
   if latest then
@@ -372,8 +401,9 @@ function T.step(m,s,gas,diag,now)
   local recoveryDeadline=q.repeatLowAltitude and 180 or 90
   local recoveringHeight=latest and s.y<C.cruiseY-2 and s.time-q.stageSince<recoveryDeadline
   if trialSettled(s,q) and not recoveringHeight then
-   if q.trial>=#trials then T.returnHome(m,s,'COMPLETE');return nil end
-   q.trial=nextTrial(q);q.y=A.clamp(s.y,C.minY,C.guardY);q.recoveryY=nil;stage(q,s,'TRIAL_PREP')
+   local following=nextTrial(q)
+   if not following or following>#trials then T.returnHome(m,s,'COMPLETE');return nil end
+   q.trial=following;q.y=A.clamp(s.y,C.minY,C.guardY);q.recoveryY=nil;stage(q,s,'TRIAL_PREP')
   end
   m.message='TEST RECOVERY '..q.trial..'/'..#trials..(recoveringHeight and ' CLIMB' or '');return g
  end

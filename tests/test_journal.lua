@@ -72,3 +72,61 @@ c:interrupt(m,s,resumed,'FAULT');c:tick(0)
 assert(c:status().error:find('schema') and mock.files[fourth] and not mock.files[dir..'/000005.json'])
 assert(not mock.files['/data/blackbox.txt'])
 print('test journal: deduplication, disk reserve, interruptions, provenance and atomic writes verified')
+-- Lose the entire queue between checkpoint commit and the first writer tick.
+mock.files={};local writer=J.new(fs,codec)
+m={flightId='checkpoint-window',testFlight={version=3,stage='SIDE_PORT',faultResults={}}}
+writer:capture(m,s,source)
+m.testFlight.faultResults[1]={name='SIDE_PORT',startDown=80,seconds=20}
+writer:capture(m,s,source)
+assert(m.testFlight.journalRevision==1 and m.testFlight.faultResults[1].journalEvidence.gitCommit==source.gitCommit)
+assert(not mock.files[first] and writer:status().pending==1)
+local restored=codec.unserializeJSON(codec.serializeJSON(m))
+local afterCrash=J.new(fs,codec)
+afterCrash:prime(restored)
+afterCrash:capture(restored,s,resumed)
+afterCrash:tick(0)
+local savedRow=codec.unserializeJSON(mock.files[first])
+assert(savedRow.gitCommit==source.gitCommit and savedRow.sessionId==source.sessionId)
+assert(savedRow.id==m.testFlight.faultResults[1].journalEvidence.id and savedRow.outcome=='completed')
+local twice=J.new(fs,codec);twice:prime(restored);twice:tick(0)
+assert(not mock.files[dir..'/000002.json'] and twice:status().pending==0,'already durable summary must not duplicate')
+-- Select remaining trials only from durable, comparable evidence on this build.
+mock.files={};local inventory=J.new(fs,codec)
+m={flightId='test-campaign',testFlight={version=3,stage='ROLL_PORT',campaign='free-air-followup',faultResults={
+ {name='ROLL_PORT',startDown=80,seconds=20,startRadar=true,startSaturated=false},
+ {name='ROLL_STARBOARD',startDown=10,seconds=20,startRadar=true,startSaturated=false},
+ {name='FULL_LIFT',startDown=80,seconds=20,startRadar=true,startSaturated=false,interrupted=true},
+}}}
+inventory:capture(m,s,source)
+assert(not inventory:completed(3,source.gitCommit).ROLL_PORT,'RAM queue alone cannot skip a trial')
+for i=1,3 do inventory:tick(i) end
+local done=inventory:completed(3,source.gitCommit)
+assert(done.ROLL_PORT and not done.ROLL_STARBOARD and not done.FULL_LIFT)
+assert(not inventory:completed(4,source.gitCommit).ROLL_PORT and not inventory:completed(3,resumed.gitCommit).ROLL_PORT)
+local T=require('domination_test_flight')
+local plan=T.remainingPlan(done)
+s.time=1
+local selected=T.new(s,true,plan)
+assert(plan[1]==10 and selected.trial==10 and T.valid(selected))
+selected.campaignPlan={22,9}; selected.trial=22
+assert(not T.valid(selected),'journal/malformed checkpoint cannot reorder the authorized campaign')
+print('test journal: restart window preserves original attribution; only durable comparable trials are skipped')
+-- Real Blackbox boundary: evidence changes the checkpoint key even when
+-- the test phase and index do not change; the loaded mission can refill RAM.
+mock.files={};local X=require('domination_blackbox');local M=require('domination_mission')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+s={x=433,y=185,z=63,time=10,heading=0,tilt=0,vyWorld=0,yawRate=0,speed=0}
+H.pose(s);H.scan(s,80)
+local flight=M.new()
+assert(M.plan(flight,T.base(),s,'journal-checkpoint') and M.clearance(flight,'journal-checkpoint',s))
+flight.testFlight=T.new(s,true);flight.testFlight.stage='TRIAL_RECOVER'
+local oldKey=X.key(X.snapshot(flight,true,false,nil,s.time))
+local boundary=J.new(fs,codec)
+flight.testFlight.faultResults={{name='ROLL_PORT',startDown=80,seconds=20,startRadar=true,startSaturated=false}}
+boundary:capture(flight,s,source)
+local snapshot=X.snapshot(flight,true,false,nil,s.time)
+assert(X.key(snapshot)~=oldKey and X.save(snapshot))
+local _,loaded,err=X.load()
+assert(loaded and not err and loaded.testFlight.journalRevision==1 and not mock.files[first])
+local onReboot=J.new(fs,codec);onReboot:prime(loaded);onReboot:tick(0)
+assert(codec.unserializeJSON(mock.files[first]).gitCommit==source.gitCommit)

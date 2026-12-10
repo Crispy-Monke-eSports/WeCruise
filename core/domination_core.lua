@@ -11,6 +11,7 @@ local C=require('domination_config')
 local X=require('domination_blackbox');local Events=require('domination_flight_events');local Replay=require('domination_replay_context');local State=require('domination_state')
 local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
+local Test=require('domination_test_flight')
 local testJournal=require('domination_test_journal').new(fs,textutils,{reserve=C.recorderStorageReserve})
 local Z=require('domination_balloons')
 local function startRecording(m,resume,parked,allowReplace)
@@ -40,6 +41,10 @@ local gateway=require('domination_communication').new(audioBoot)
 local function testSource(m)
  return {sessionId=audioBoot,gitCommit=wecruise_program_commit,utc=os.epoch('utc'),recorderSession=Rec.sessionFor(m.flightId)}
 end
+flight:setTestEvidenceSink(function(m,s)
+ local ok,err=pcall(function()testJournal:capture(m,s,testSource(m))end)
+ if not ok then testJournal.error=tostring(err) end
+end)
 local function journalTest(s,reason)
  local m=flight:view()
  if not m.testFlight then return end
@@ -515,7 +520,7 @@ local function executeCommand(cmd)
  elseif cmd.command=='test_flight' then
   if E.health.blockDrive or E.health.gyroFault or E.health.degraded or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
   elseif E.gas.fault or not E.gas.ready or not E.gas.time or os.clock()-E.gas.time>4 then ok,msg=false,'Burner health not ready'
-  else ok,msg=flight:startTest(sample,cmd.id) end
+  else ok,msg=flight:startTest(sample,cmd.id,testJournal:completed(Test.version,wecruise_program_commit)) end
   if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
  elseif cmd.command=='plan_and_depart' then
   if E.health.blockDrive or E.health.gyroFault or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'

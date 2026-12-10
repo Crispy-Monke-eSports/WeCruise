@@ -33,8 +33,17 @@ får ingen ny commit-etikett.
 Kopiera katalogen till analysdatorn och kör
 `python3 tools/flight_analysis/export_test_journal.py test_results > results.jsonl`.
 Journalen ersätter varken checkpoint eller Recorder och ger ingen
-flygbehörighet. Den befintliga kampanjlistan ovan ändras inte automatiskt av
-journalen. En full journal (256 delresultat) måste arkiveras innan nya resultat
-kan skrivas; följ felstatusen i Core-status. Detsamma gäller gamla format som
-inte kan tolkas. Redan bekräftade filer skrivs inte över. Ett strömavbrott kan
-förlora den köade, ännu inte bekräftade posten men inte en tidigare sparad fil.
+flygbehörighet. När ett prov avslutas får det sitt ID, commit och
+sessionsuppgifter innan flygcheckpointen sparas. Om strömmen går efter
+checkpointen men innan journalen skrivs kompletterar nästa start den saknade
+raden med de ursprungliga uppgifterna. Gamla checkpoints utan proveniens
+importeras inte som nya mätningar. Resultat som inte hunnit sparas någonstans
+före ett avbrott kan inte återskapas.
+
+När operatören begär `Testflygning` används kampanjen ovan i den fasta
+ordningen. Journalen kan bara stryka ett redan dokumenterat prov med samma
+testversion och fullständiga programcommit. Avbrutna, otillräckligt
+observerade, vattennära eller mättade starter stryks inte. Detta är inte ett
+godkännande av ett fysiskt resultat. En full journal (256 delresultat) måste
+arkiveras innan nya resultat kan skrivas; följ felstatusen i Core-status.
+Redan bekräftade filer skrivs inte över.

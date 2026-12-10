@@ -25,8 +25,8 @@ local function copy(v,seen,depth)
  return out
 end
 local function pose(s)
- if not s then return nil end
- return copy({x=s.x,y=s.y,z=s.z,heading=s.heading,speed=s.speed,vy=s.vyWorld,
+ if type(s)~='table' then return nil end
+ return copy({x=s.x,y=s.y,z=s.z,heading=s.heading,speed=s.speed,vy=s.vyWorld or s.vy,
   yawRate=s.yawRate,tilt=s.tilt,pressure=s.pressure}, {},0)
 end
 local function summaries(q,stream,visit)
@@ -39,7 +39,7 @@ local function summaries(q,stream,visit)
  end
 end
 local function key(m,q,stream,n,outcome)
- return table.concat({m.flightId,q.version,tostring(q.priorResultsCommit or 'standard'),
+ return table.concat({m.flightId,q.version,tostring(q.campaign or q.priorResultsCommit or 'standard'),
   stream,n,outcome},'|')
 end
 function J.new(io,codec,options)
@@ -50,27 +50,59 @@ end
 function J:status()
  return {pending=#self.pending,stored=self.stored,dropped=self.dropped,error=self.error}
 end
-function J:prime(m)
- -- A restored checkpoint may contain older summaries. No retroactive commit
- -- attribution: only results made on this boot enter the journal.
- local q=m and m.testFlight
- if not q or not m.flightId then return end
- for _,stream in ipairs(streams) do
-  summaries(q,stream,function(i,r,outcome) self.seen[key(m,q,stream,i,outcome)]=true end)
- end
+-- Identity and provenance are generated once, before the flight checkpoint.
+-- No I/O here: the Recorder worker still owns the durable journal writes.
+local function evidence(m,q,stream,n,outcome,s,source,start)
+ return {id=key(m,q,stream,n,outcome),gitCommit=hash(source.gitCommit),
+  sessionId=clip(source.sessionId),utc=finite(source.utc) and source.utc or nil,
+  recorderSession=clip(source.recorderSession),start=start,finish=pose(s)}
 end
 local function enqueue(self,m,q,stream,n,result,outcome,s,source,start)
  local id=key(m,q,stream,n,outcome)
  if self.seen[id] then return end
  if #self.pending>=maxQueue then self.dropped=self.dropped+1;return end
+ local e=result.journalEvidence
+ if type(e)~='table' or e.id~=id then e=evidence(m,q,stream,n,outcome,s,source,start) end
  self.seen[id]=true
- local row={schema=1,id=id,flightId=m.flightId,sessionId=clip(source.sessionId),
-  gitCommit=hash(source.gitCommit),utc=source.utc,testVersion=q.version,
-  campaign=clip(q.priorResultsCommit) or 'standard',stream=stream,index=n,trial=clip(result.name or result.stage or result.method) or q.trial or q.index,
+ local data={}
+ for k,v in pairs(result) do if k~='journalEvidence' then data[k]=v end end
+ local row={schema=1,id=id,flightId=m.flightId,sessionId=clip(e.sessionId),
+  gitCommit=hash(e.gitCommit),utc=finite(e.utc) and e.utc or nil,testVersion=q.version,
+  campaign=clip(q.campaign or q.priorResultsCommit) or 'standard',stream=stream,index=n,trial=clip(result.name or result.stage or result.method) or q.trial or q.index,
   outcome=outcome,lowAltitude=finite(result.startDown) and result.startDown<45 or nil,
-  start=start,endPose=pose(s),result=copy(result,{},0),
-  recorder={path='/data/flight_recorder/latest',flightId=m.flightId,sessionId=clip(source.recorderSession)}}
+  start=pose(e.start or start),endPose=pose(e.finish or s),result=copy(data,{[result]=true},0),
+  recorder={path='/data/flight_recorder/latest',flightId=m.flightId,sessionId=clip(e.recorderSession)}}
  self.pending[#self.pending+1]=row
+end
+function J:capture(m,s,source)
+ local q=m and m.testFlight
+ if not q or type(m.flightId)~='string' then return end
+ local n=0
+ for _,stream in ipairs(streams) do
+  summaries(q,stream,function(i,r,outcome)
+   local id=key(m,q,stream,i,outcome)
+   if not r.journalEvidence and not self.seen[id] then
+    r.journalEvidence=evidence(m,q,stream,i,outcome,nil,source,nil)
+    n=n+1
+   end
+  end)
+ end
+ if n>0 then q.journalRevision=(q.journalRevision or 0)+n end
+ self:observe(m,s,source)
+end
+function J:prime(m)
+ local q=m and m.testFlight
+ if not q or type(m.flightId)~='string' then return end
+ for _,stream in ipairs(streams) do
+  summaries(q,stream,function(i,r,outcome)
+   local id=key(m,q,stream,i,outcome)
+   if type(r.journalEvidence)=='table' and r.journalEvidence.id==id then
+    -- Re-enqueue with the original commit/session. The writer deduplicates
+    -- against committed files, not against the checkpoint's mere presence.
+    enqueue(self,m,q,stream,i,r,outcome,nil,{})
+   else self.seen[id]=true end -- historical checkpoint with no provenance
+  end)
+ end
 end
 function J:observe(m,s,source)
  local q=m and m.testFlight
@@ -95,6 +127,23 @@ function J:interrupt(m,s,source,reason)
  enqueue(self,m,q,'lifecycle',1,{stage=q.stage,reason=clip(reason)},'interrupted',s,source,
   self.active and self.active.flightId==m.flightId and self.active.pose)
 end
+-- Completeness here is only evidence that a comparable trial was recorded.
+-- It is not approval of the performance or a source of movement authority.
+local function indexTrial(index,r)
+ local v=r.result
+ if r.campaign~='free-air-followup' or r.stream~='faultResults' or r.outcome~='completed'
+  or type(r.trial)~='string' or not finite(r.testVersion) or hash(r.gitCommit)=='unknown'
+  or type(v)~='table' or v.name~=r.trial or v.startRadar~=true or v.startSaturated~=false or v.contact==true
+  or not finite(v.startDown) or v.startDown<45 or not finite(v.seconds) or v.seconds<=0 then return end
+ index[table.concat({r.gitCommit,r.testVersion,r.trial},'|')]=true
+end
+function J:completed(version,commit)
+ local done={}
+ if not self.loaded or hash(commit)=='unknown' then return done end
+ local prefix=hash(commit)..'|'..version..'|'
+ for key in pairs(self.trials) do if key:sub(1,#prefix)==prefix then done[key:sub(#prefix+1)]=true end end
+ return done
+end
 local function requireHandle(io,path,mode)
  local h,e=io.open(path,mode);assert(h,e or 'journal open failed');return h
 end
@@ -102,7 +151,7 @@ function J:load()
  if self.loaded then return end
  local io=self.fs
  if not io.exists(self.base) then io.makeDir(self.base) end
- local known,count,last={},0,0
+ local known,trials,count,last={},{},0,0
  for _,name in ipairs(io.list(self.base)) do
   local index=tonumber(name:match('^(%d%d%d%d%d%d)%.json$'))
   if index then
@@ -113,14 +162,14 @@ function J:load()
    local h=requireHandle(io,path,'r');local ok,raw=pcall(h.readAll);h.close();assert(ok,raw)
    local r=self.codec.unserializeJSON(raw)
    assert(type(r)=='table' and r.schema==1 and type(r.id)=='string','unknown or corrupt test journal schema')
-   known[r.id]=true
+   known[r.id]=true;indexTrial(trials,r)
   end
  end
- self.stored=count;self.last=last;self.known=known;self.loaded=true
+ self.stored=count;self.last=last;self.known=known;self.trials=trials;self.loaded=true
 end
 local function flush(self)
- local row=self.pending[1];if not row then return end
  self:load()
+ local row=self.pending[1];if not row then return end
  if not self.known[row.id] then
   assert(self.stored<self.limit and self.last<999999,'test journal full; archive its files before continuing')
   local io=self.fs
@@ -134,7 +183,7 @@ local function flush(self)
   local closed,closeErr=pcall(h.close);assert(ok,err);assert(closed,closeErr)
   local n=self.last+1;local path=self.base..'/'..string.format('%06d.json',n)
   io.move(tmp,path)
-  self.last=n;self.stored=self.stored+1;self.known[row.id]=true
+  self.last=n;self.stored=self.stored+1;self.known[row.id]=true;indexTrial(self.trials,row)
  end
  table.remove(self.pending,1)
 end

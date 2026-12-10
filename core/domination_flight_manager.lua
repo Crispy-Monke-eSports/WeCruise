@@ -67,13 +67,15 @@ function F:markRecordingStarted()
  if not m.dest or not self:contract().movementAuthorized or m.recordingStarted~=false then return false end
  m.recordingStarted=true;self.store:publish(m);return true
 end
-function F:startTest(pose,id)
+function F:startTest(pose,id,completedTrials)
  local Test=require('domination_test_flight')
  if self.bootResume or self.holdPending or self.faultLatched or self:view().pending or (self:view().dest and self:view().phase~='ARRIVED') then return false,'Test requires idle authorized base' end
  if not Test.eligible(pose) then return false,'Test kräver stillastående skepp och friska sensorer' end
+ local campaignPlan=Test.remainingPlan(completedTrials)
+ if #campaignPlan==0 then return false,'Inga återstående prov för denna version' end
  local m=self.store:snapshot();local ok,msg=M.plan(m,Test.base(),pose,id);if not ok then return false,msg end
  ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
- m.testFlight=Test.new(pose,true)
+ m.testFlight=Test.new(pose,true,campaignPlan)
  if Test.atBase(pose) then
   m.localManeuver=nil;m.dynamicCruise=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
  else
@@ -82,10 +84,15 @@ function F:startTest(pose,id)
  m.planRevision=1
  self:clearIntent();self.store:publish(m);return true,'Test flight authorized; automatic base return'
 end
+function F:setTestEvidenceSink(sink) self.testEvidenceSink=sink end
+function F:captureTestEvidence(m,pose)
+ if m.testFlight and self.testEvidenceSink then self.testEvidenceSink(m,pose) end
+end
 function F:interruptTestOverstress(pose)
  if not self:contract().movementAuthorized then return false end
  local m=self.store:snapshot()
  if not require('domination_test_flight').interruptOverstress(m,pose) then return false end
+ self:captureTestEvidence(m,pose)
  self:clearIntent();self.store:publish(m);return true
 end
 function F:abortTest(pose,reason)
@@ -180,6 +187,7 @@ end
 function F:resume(pose)
  if not self.bootResume or not self:view().dest or self.faultLatched or self.holdPending then return false,'No saved flight to resume' end
  local m=self.store:snapshot();M.resume(m,pose)
+ self:captureTestEvidence(m,pose)
  self.bootResume=false;self:clearIntent();self.store:publish(m)
  return true,'Saved flight cleared to resume'
 end
@@ -196,6 +204,7 @@ function F:step(pose,gas,diag,now,searchClock)
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal=M.step(m,pose,gas,diag,now,searchClock)
+ self:captureTestEvidence(m,pose)
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()
  elseif priorTest and m.testFlight and priorTest.stage~=m.testFlight.stage then self:clearIntent() end
  self.store:publish(m);return goal

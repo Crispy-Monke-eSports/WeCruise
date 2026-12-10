@@ -205,11 +205,11 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.phase=='ARRIVED' and m.testFlight and m.testFlight.stage=='TRANSIT' then
   if Test.atBase(s) and not m.siteSearch then
    local started,recordingStarted=m.started,m.recordingStarted
-   local remaining=m.testFlight.remainingOnly
+   local remaining,campaignPlan=m.testFlight.remainingOnly,m.testFlight.campaignPlan
    local ok=M.start(m,Test.base(),s)
    if ok then
     m.started=started;m.recordingStarted=recordingStarted
-    m.testFlight=Test.new(s,remaining);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
+    m.testFlight=Test.new(s,remaining,campaignPlan);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
     m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
     -- The prior arrival goal belongs to the old generation. Publish only
     -- a new, guarded experimental climb goal.
