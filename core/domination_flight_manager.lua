@@ -239,7 +239,20 @@ local function watchProgress(self,m,s,g)
   q.altitude=altitude;q.targetY=g.y
  elseif q.altitude and altitude<=q.altitude-.60 then q.altitude=altitude;progress=true end
  q.elapsed=progress and 0 or q.elapsed+elapsed
+ -- Near a verified arrival, position/heading/height cannot improve by
+ -- the coarse progress increments. Preserve the authorized station hold
+ -- and report incomplete stability without inventing ARRIVED or cancelling.
+ local a=m.arrivalAssessment
+ local settling=phase=='DESCEND' and g.arrivalAligned and not g.radarHold
+  and not g.radarDescentBlocked and not g.seaRecovery and a and a.assessmentStatus=='SAFE'
+  and distance<=.35 and turn and turn<=C.arrivalHeadingTolerance
+  and altitude and altitude<=.5 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+ if not settling then m.arrivalNotSettled=nil end
  if q.elapsed<(arrival and 120 or 180) then return end
+ if settling then
+  m.arrivalNotSettled=true;m.message='Arrival position reached - waiting for stable hover'
+  return
+ end
  return {flightId=m.flightId,phase=phase,seconds=q.elapsed,distance=distance,
   reason=m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
 end

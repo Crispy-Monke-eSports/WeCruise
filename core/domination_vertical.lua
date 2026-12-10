@@ -169,7 +169,11 @@ function V.liftRecovery(previous,s,intent,ctx,now)
   local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
   y=math.min(C.guardY,s.y+math.min(1,stopping))
  end
- local stable=not overspeed and s.vyWorld>=-.10 and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
+ -- An arrest-only correction may rejoin a live, safely stoppable
+ -- descent once back inside its permitted envelope. Emergency recovery
+ -- still requires near-zero sink and its full stability dwell.
+ local stable=not overspeed and (s.vyWorld>=-.10 or arrestOnly and s.vyWorld>=-permitted)
+  and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
  local since=stable and (previous and previous.since or now) or nil
  if since and now-since>=2 then return nil end
  return {generation=ctx.generation,y=y,since=since,arrestOnly=arrestOnly or nil}

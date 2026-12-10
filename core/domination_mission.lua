@@ -46,7 +46,7 @@ function M.start(m,d,s)
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
- m.arrivalHeading=dest.heading or (m.distanceTotal>0.1 and math.deg(math.atan2(dx,dz)) or s.heading)
+ m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
  local localY=Guidance.localAltitude(s,dest,m.arrivalHeading)
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
  m.localManeuver=localY~=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.departBraking=nil
@@ -54,7 +54,11 @@ function M.start(m,d,s)
  else local dynamic=Guidance.dynamicAltitude(s,dest);if dynamic then m.effectiveCruiseY=dynamic;m.dynamicCruise=true end end
  m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.siteSearch=nil;m.recordingStarted=false
- m.phase,m.message='DEPART','Climb before translation';return true
+ if m.distanceTotal<=1 and Guidance.terrain(s) and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable then
+  m.phase,m.message='ALIGN','Direct arrival - assessing local clearance'
+  m.effectiveCruiseY=s.y
+ else m.phase,m.message='DEPART','Climb before translation' end
+ return true
 end
 function M.hold(m,s,reason)
  m.testFlight=nil

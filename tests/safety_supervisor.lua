@@ -49,6 +49,8 @@ assert(not S.gasGoal(pose,intent,ctx,1.1))
 intent.goal.arrivalAligned=nil;intent.goal.arrivalX=nil;intent.goal.y=90
 g=S.gasGoal(pose,intent,ctx,1.1);assert(g)
 assert(S.gasValid(pose,intent,intent,g,ctx,1.2) and not S.gasValid(pose,intent,intent,g,ctx,1.51))
+local renewed={generation=4,validUntil=1.8,goal=intent.goal}
+assert(S.gasValid(pose,intent,renewed,g,ctx,1.51),'fresh equivalent intent may renew a bounded ordinary gas batch')
 local newer={generation=4,validUntil=1.6,goal={x=10,y=100,z=0,heading=0}}
 assert(not S.gasValid(pose,intent,newer,g,ctx,1.2))
 -- A new descent target must still fence writes on an actual new lower bound.

@@ -41,6 +41,17 @@ assert(reloaded.lift==32 and reloaded.main==100 and reloaded.side==math.floor(.7
 data.S1.network=nil
 reboot:observe(C,data,reloaded,2)
 assert(reboot.state=='NETWORK_UNVERIFIED' and reboot:flush(50)==nil)
+-- A verified inactive T1 and missing optional anchor are not a topology change.
+local idle=copy(motors);idle.T1.network=nil;idle.T1.anchor=nil
+idle.T1.target=0;idle.T1.speed=0;idle.T1.hasSource=false;idle.T1.overstress=false
+local live=K.new(limits,path);local idleCaps={}
+assert(live:observe(C,motors,idleCaps,0))
+local priorMain,priorLift=idleCaps.main,idleCaps.lift
+live:observe(C,idle,idleCaps,1)
+assert(live.state~='NETWORK_UNVERIFIED' and idleCaps.main==priorMain and idleCaps.lift==priorLift)
+idle=copy(motors);idle.T1.anchor=nil
+live:observe(C,idle,idleCaps,2)
+assert(live.state~='NETWORK_CHANGED' and idleCaps.main==priorMain)
 local saved=disk[path]
 quota=100
 caps.main=99;storage:observe(C,motors,caps,61)

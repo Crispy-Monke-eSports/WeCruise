@@ -211,7 +211,14 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   return true
  end
  if not original or not latest or original.generation~=ctx.generation
-  or now>original.validUntil then return false end
+  or not A.finite(original.validUntil) then return false end
+ -- A yielding peripheral batch may cross an intent renewal. A NEW fresh
+ -- same-generation intent can revalidate ordinary gas authority, within
+ -- one gas interval; the live clearance and direction checks below remain.
+ if now>original.validUntil and (latest==original or not ctx.movementAuthorized
+  or now>original.validUntil+C.gasInterval or not A.finite(latest.validUntil)
+  or latest.validUntil<=original.validUntil or now>latest.validUntil
+  or not g or g.testActuation) then return false end
  local safe=S.gasGoal(pose,latest,ctx,now)
  if not safe or not g then return false end
  if safe.testActuation~=g.testActuation then return false end
@@ -219,7 +226,13 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  -- Recheck after each yield: a fill plan from just before the threshold
  -- must not keep venting once the live clearance demands recovery.
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
- if increasing==true and safe.radarClimbBlocked and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g) or safe.arrivalAligned or g.arrivalAligned) then return false end
+ if increasing==true and safe.radarClimbBlocked then return false end
+ if increasing==false and (safe.radarDescentBlocked or safe.seaRecovery or safe.recoveryFillOnly) then return false end
+ if now>original.validUntil then
+  if not A.finite(g.y) or not A.finite(safe.y) or math.abs(g.y-safe.y)>C.gasGoalMatchTolerance
+   or not not g.arrivalAligned~=not not safe.arrivalAligned
+   or not not g.alignmentHold~=not not safe.alignmentHold then return false end
+ end
  if increasing and pose.vyWorld<-.12 and not safe.radarClimbBlocked and (safe.y and safe.y<=pose.y or safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery) then
   -- Adding lift during an actual sink remains useful after a modest target
   -- change or descent revocation. Never grant a stale deflation write.

@@ -14,7 +14,8 @@ local a=L.assess(s,d,0,s.time)
 assert(a.assessmentStatus=='SAFE')
 s.y=a.approvedArrivalY-.45;H.refresh(s)
 local m=M.new()
-assert(M.start(m,d,s));m.flightId='near-ground';m.phase='ALIGN';m.arrivalCorrectionY=a.approvedArrivalY
+assert(M.start(m,d,s));assert(m.phase=='ALIGN','sub-block route must not climb to cruise')
+m.flightId='near-ground';m.phase='ALIGN';m.arrivalCorrectionY=a.approvedArrivalY
 local flight=F.new(m)
 flight.bootResume=false
 local g=flight:step(s,{ready=true,time=s.time},{collective=46},s.time)
@@ -87,5 +88,16 @@ run(missed,'ALIGN',400,489.5)
 s.time=490
 local _,missedStall=missed:step(s,nil,nil,s.time)
 assert(missedStall and missedStall.seconds==120,'unobserved gaps must not count')
+-- Coarse progress increments cannot be met at a safe settled destination.
+s.x=d.x+.02;s.z=d.z;s.y=128;s.heading=0;s.speed=0;s.tilt=0;s.time=1
+M.step=function(draft,pose)
+ draft.phase='DESCEND';draft.arrivalAssessment={assessmentStatus='SAFE'};draft.arrivalBlocker='ARRIVAL_DWELL'
+ return {x=d.x,y=128,z=d.z,heading=0,arrivalAligned=true}
+end
+local settling=testFlight('settling')
+for t=1,151,.5 do
+ s.time=t;local _,stalled=settling:step(s,nil,nil,s.time);assert(not stalled)
+end
+assert(settling:view().arrivalNotSettled and settling:contract().movementAuthorized and settling:view().phase=='DESCEND')
 M.step=original
 print('PASS: low-clearance positioning climbs before translating, stalled arrival pauses, real progress stays authorized')

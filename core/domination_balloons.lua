@@ -126,7 +126,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  if not g or not g.y then return nil,p end
  local desired=V.goal(s,g)
  local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
- local sameGoal=diag and diag.goalY==g.y
+ local sameGoal=diag and diag.goalY==g.y and A.finite(diag.controlTime)
+  and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
  local recentArrival=mode~='OTHER' and diag and diag.verticalMode==mode
   and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
@@ -151,11 +152,20 @@ function Z.plan(state,s,g,diag,previous,dt)
  local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
   and diag and A.finite(diag.collective) and not diag.saturated and not diag.severe
-  and math.abs(g.y-s.y)<=C.gasFineAltitudeBand and math.abs(s.vyWorld)<=C.gasFineSpeedBand
+  and math.abs(g.y-s.y)<=C.gasFineAltitudeBand+(p.fineSettling and .25 or 0)
+  and math.abs(s.vyWorld)<=C.gasFineSpeedBand+(p.fineSettling and .05 or 0)
  if fineSettling then
   -- The fast lift motors control velocity. Avoid pumping hundreds of
   -- cubic meters per second in response to every small settling oscillation.
-  step=A.clamp(C.gasFineCollectiveGain*(diag.collective-C.liftNeutral),-C.gasFineRate,C.gasFineRate)
+  local effort=diag.collective-C.liftNeutral
+  -- Average collective only in the fine regime; reset on entry from a
+  -- different flight mode. Avoid chasing quantization and fast-loop noise.
+  local filtered=p.fineSettling and p.fineMode==mode and A.finite(p.fineEffort) and p.fineEffort or effort
+  filtered=filtered+(effort-filtered)*dt/(4+dt)
+  step=A.clamp(C.gasFineCollectiveGain*filtered,-C.gasFineRate,C.gasFineRate)
+  if math.abs(filtered)<.5 then step=0 end
+  p={};for key,value in pairs(previous or {}) do p[key]=value end
+  p.fineEffort=filtered
  end
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (error<=.1 or s.tilt>=2) then step=0 end
@@ -283,6 +293,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
 end
 return Z

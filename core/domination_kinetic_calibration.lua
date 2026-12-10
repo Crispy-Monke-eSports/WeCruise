@@ -58,13 +58,68 @@ local function equal(a,b)
  for _,g in ipairs(groups) do if a[g]~=b[g] then return false end end
  return true
 end
+-- Read the length-framed identity without treating absent live telemetry
+-- as evidence of a changed network. Only use cached fields for expected idle
+-- or an omitted optional anchor on the SAME observed network.
+local function identityRows(identity)
+ if type(identity)~='string' then return {} end
+ local pos=1
+ local function take()
+  local a,b,n=identity:find('(%d+):',pos)
+  if a~=pos then return nil end
+  n=tonumber(n);if not n or b+n>#identity then return nil end
+  pos=b+n+1;return identity:sub(b+1,b+n)
+ end
+ if not take() then return {} end
+ local rows={}
+ for _,name in ipairs(names) do
+  local n,id,net,anchor=take(),take(),take(),take()
+  if n~=name or not id or not net or not anchor then return {} end
+  rows[n]={id=id,network=net,anchor=anchor}
+ end
+ return rows
+end
+local function decodeId(id)
+ if not id or id=='' then return nil end
+ if id:sub(1,1)=='n' then return tonumber(id:sub(2)) end
+ if id:sub(1,1)=='s' then return id:sub(2) end
+end
+local function normalize(self,cfg,motors)
+ local known=identityRows(self.hardwareId or (self.saved and self.saved.identity))
+ local normalized,expectedIdle={},false
+ local missing=false
+ for _,n in ipairs(names) do
+  local m=motors[n] or {};local row={network=m.network,anchor=m.anchor}
+  local prev=known[n]
+  if prev and prev.id~=tostring(cfg.motors[n]) then prev=nil end
+  local idle=not m.error and m.overstress==false and m.target==0 and m.speed==0 and m.hasSource==false
+  if not finiteId(row.network) then
+   if idle then
+    expectedIdle=true
+    if prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor) end
+   else missing=true end
+  elseif not finiteId(row.anchor) and prev and finiteId(row.network)==prev.network then
+   row.anchor=decodeId(prev.anchor)
+  end
+  normalized[n]=row
+ end
+ return K.identity(cfg,normalized),expectedIdle,missing
+end
 local function conservative(caps,limits)
  for _,g in ipairs(groups) do caps[g]=math.min(caps[g] or limits[g],math.floor(.75*limits[g])) end
 end
 function K:observe(cfg,motors,caps,now)
  if not self.loaded then self:load() end
- local identity=K.identity(cfg,motors)
+ local identity,idle,missing=normalize(self,cfg,motors)
  if not identity then
+  -- No previously verified identity for an idle controller: preserve
+  -- applicable saved limits, never invent a fleet-wide 75% cap.
+  if idle and not missing then
+   if self.saved then
+    for _,g in ipairs(groups) do if self.saved.caps[g] then caps[g]=math.min(caps[g] or self.limits[g],self.saved.caps[g]) end end
+   end
+   self.state='EXPECTED_IDLE';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
+  end
   if self.saved or self.loadReason~='missing' then conservative(caps,self.limits) end
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end

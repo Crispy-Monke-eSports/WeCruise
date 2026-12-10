@@ -101,6 +101,13 @@ function G.navigate(M,m,s,gas)
   -- No reverse/cruise/realignment state can re-enter flight after arrival.
   if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
+ -- Admission may precede the first fresh radar scan. Reconsider a
+ -- sub-block route before committing to a full climb, not after it.
+ if m.phase=='DEPART' and m.distanceTotal and m.distanceTotal<=1 and dist<=1
+  and not m.testFlight and not m.departBraking and ground and R.clearances(s).ready
+  and P.physics(s) and not s.brakeUnavailable and s.speed<=C.arrivalAlignSpeed then
+  m.phase='ALIGN';m.effectiveCruiseY=s.y;m.liftHold=nil
+ end
  if m.phase=='DEPART' then
   if m.departBraking then
    if s.speed>.3 then
