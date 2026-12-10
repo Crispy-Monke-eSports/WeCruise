@@ -11,7 +11,8 @@ local function floor(s)
 end
 local function fresh(s,now)
  local r=s.radar
- return r and A.finite(r.time) and s.time>=r.time and now>=r.time and now-r.time<=1
+ local t=r and (r.downSource and r.downSource.time or r.time)
+ return r and A.finite(t) and s.time>=t and now>=t and now-t<=1 and A.finite(r.time) and now>=r.time and now-r.time<=1
 end
 function L.requestedHeight(s,clearance,now)
  if not A.finite(clearance) or not fresh(s,now or s.time) then return nil end
@@ -25,7 +26,7 @@ end
 function L.assess(s,target,heading,now)
  now=now or s.time
  local result={assessmentStatus='UNKNOWN',reason='RADAR_UNKNOWN',limitingSensors={},unknownSensors={},
-  coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,rotorProfileId=G.rotorProfileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and s.radar.time,
+  coverage='OBSERVED_RAYS_LOCAL_PROFILE',hullProfileId=G.profileId,rotorProfileId=G.rotorProfileId,localTerrain={},profileFallbackSensors={},observedAt=now,radarTime=s.radar and (s.radar.downSource and s.radar.downSource.time or s.radar.time),
   requestedClearance=target.clearance,minimumHullClearance=C.arrivalHullClearance}
  local wanted,central,offset,ground,surface=L.requestedHeight(s,target.clearance,now)
  result.requestedArrivalY=wanted;result.centerClearance=central;result.centerReferenceOffsetY=offset;result.centerGroundY=ground;result.hoverReferenceY=surface;result.hoverReference=ground and (ground<C.seaLevelY and 'SEA_LEVEL' or 'TERRAIN') or nil
@@ -43,6 +44,10 @@ function L.assess(s,target,heading,now)
  if not A.finite(radar.x) or not A.finite(radar.z) or not radar.q then
   result.reason='RADAR_SOURCE_POSE_UNKNOWN';return result
  end
+ local down=radar.downSource or radar
+ if not A.finite(down.x) or not A.finite(down.z) or not down.q then result.reason='RADAR_SOURCE_POSE_UNKNOWN';return result end
+ local _,_,downHeading=A.orientation(down.q)
+ if A.norm(target.x-down.x,target.z-down.z)>1 or math.abs(A.angle(heading,downHeading))>C.arrivalHeadingTolerance then result.reason='RADAR_SOURCE_POSE_UNSETTLED';return result end
  local _,_,sourceHeading=A.orientation(radar.q)
  result.sourceHeading=sourceHeading;result.sourceDistance=A.norm(target.x-radar.x,target.z-radar.z)
  if result.sourceDistance>1 or math.abs(A.angle(heading,sourceHeading))>C.arrivalHeadingTolerance then

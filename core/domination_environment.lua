@@ -64,19 +64,26 @@ function E.clearances(s)
  if not hullLow or s.tilt>8 or not r or not r.q or not A.finite(r.time) or s.time<r.time or s.time-r.time>1
   or not A.finite(r.x) or not A.finite(r.y) or not A.finite(r.z) then return {} end
  local speed,vy,yaw=s.speed or 0,s.vyWorld or 0,math.abs(s.yawRate or 0)
- local ax,ay,az=A.rotation(A.mul(s.q,A.conj(r.q)))
- local angular=math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
- local uncertainty=A.norm(s.x-r.x,s.z-r.z)+speed*.5+angular
+ local function uncertaintyAt(src)
+  if not src.q or not A.finite(src.time) or s.time<src.time or s.time-src.time>1
+   or not A.finite(src.x) or not A.finite(src.y) or not A.finite(src.z) then return nil end
+  local ax,ay,az=A.rotation(A.mul(s.q,A.conj(src.q)))
+  return A.norm(s.x-src.x,s.z-src.z)+speed*.5+math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
+ end
+ local uncertainty=uncertaintyAt(r)
+ local downSource=r.downSource or r
+ local downUncertainty=uncertaintyAt(downSource)
  local function available(n)
   local a=r.groups and r.groups[n]
-  if a and a.ready and A.finite(a.distance) then return a.distance-uncertainty end
+  local error=n=='down' and downUncertainty or (n~='down' and uncertainty or nil)
+  if error and a and a.ready and A.finite(a.distance) then return a.distance-error end
  end
  local down,up=available('down'),available('up')
- local localDown=A.finite(r.localClearance) and r.localClearance-uncertainty+math.min(0,s.y-r.y)-.5*math.max(0,-vy) or nil
+ local localDown=downUncertainty and A.finite(r.localClearance) and r.localClearance-downUncertainty+math.min(0,s.y-downSource.y)-.5*math.max(0,-vy) or nil
  return {radius=radius,localDown=localDown,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
-  down=down and A.finite(r.lowest) and down+math.min(0,s.y+hullLow-r.y-r.lowest)-.5*math.max(0,-vy) or nil,
+  down=down and A.finite(downSource.lowest) and down+math.min(0,s.y+hullLow-downSource.y-downSource.lowest)-.5*math.max(0,-vy) or nil,
   up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
-  ready=r.ready}
+  ready=r.ready and downUncertainty~=nil}
 end
 -- The central radar and the swept hull minimum describe different locations.
 -- Keep the conservative hull clearance for protection; never silently use it
@@ -86,6 +93,8 @@ function E.centerClearance(s)
  local hit=r and r.hits and r.hits.down_0
  if not r or not r.ready or r.kind~='terrain' or not hit or hit.kind~='terrain' or not A.finite(hit.y)
   or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return nil end
+ local stamp=r.downSource and r.downSource.time or r.time
+ if s.time<stamp or s.time-stamp>1 then return nil end
  local _,y=G.centerReference(s)
  if A.finite(y) then return y-hit.y end
 end

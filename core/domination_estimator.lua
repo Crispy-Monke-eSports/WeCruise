@@ -54,13 +54,27 @@ end
 function E:publishRadar(scan,reference,generation,currentGeneration,started,finished)
  if generation~=currentGeneration then return false,'GENERATION_CHANGED' end
  assert(reference and A.finite(reference.time) and A.finite(started) and A.finite(finished) and finished>=started,'Invalid radar timestamps')
- if repeatedTerrain(self.radar,scan,reference,generation) then return false,'REPEATED_TERRAIN_RANGES_WHILE_MOVING' end
+ local prior=self.downRadar
+ local repeated=repeatedTerrain(prior,scan,reference,generation)
  local r=State.copy(scan)
+ if repeated then
+  -- Retain the original downward source; fresh side and roof contacts
+  -- must never be discarded just because the ground readings repeated.
+  r.downSource={time=prior.time,x=prior.x,y=prior.y,z=prior.z,q=State.copy(prior.q),lowest=prior.lowest}
+  for _,k in ipairs({'ready','kind','surfaceRefY','surfaceWorldY','clearance','measured','range','localClearance','hullProfileId','limitingRadar','localLimitingRadar','down0Distance','downReadings'}) do
+   r[k]=State.copy(prior[k])
+  end
+  r.groups.down=State.copy(prior.groups.down)
+  for n in pairs(R.layout) do
+   if n:match('^down_') then r.readings[n]=State.copy(prior.readings[n]);r.hits[n]=State.copy(prior.hits[n]) end
+  end
+ end
  self.radarRevision=self.radarRevision+1;self.revision=self.revision+1
  r.time=reference.time;r.poseRevision=reference.poseRevision
  r.measurementStarted=started;r.measurementFinished=finished;r.radarRevision=self.radarRevision
  r.generation=generation;self.radar=r
- return true
+ if not repeated then self.downRadar=r end
+ return true,repeated and 'REPEATED_DOWN_RANGES_RETAINED' or nil
 end
 -- Current pose projection of retained observations, not a new scan.
 -- Nested tables in published views are read-only by contract.
@@ -76,6 +90,9 @@ function E:view()
  s.brakeUnavailable=braking and P.brakeUnavailable(braking) or nil
  if self.radar then
   local r=shallow(self.radar)
+  if r.downSource and (s.time<r.downSource.time or s.time-r.downSource.time>1) then
+   r.ready=false;r.kind='DOWN RADAR STALE';r.clearance=nil;r.surfaceRefY=nil;r.localClearance=nil
+  end
   if r.kind=='terrain' then
    local low=R.lowest(s)
    if low and r.surfaceWorldY then r.surfaceRefY=r.surfaceWorldY-low end

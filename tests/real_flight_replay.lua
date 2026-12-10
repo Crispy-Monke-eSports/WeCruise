@@ -83,8 +83,8 @@ assert(e:publishRadar(high.radar,ref,1,1,high.time,high.time+.1))
 local acceptedTime=e:radarView().time;local worldY=e:radarView().surfaceWorldY
 ref=e:publishPose(low,low.time,low.time)
 local ok,why=e:publishRadar(low.radar,ref,1,1,low.time,low.time+.05)
-assert(not ok and why=='REPEATED_TERRAIN_RANGES_WHILE_MOVING','exact duplicate real-flight ranges rejected')
-assert(e:radarView().time==acceptedTime and e:radarView().surfaceWorldY==worldY,'old ground projection not overwritten or marked fresh')
+assert(ok and why=='REPEATED_DOWN_RANGES_RETAINED','duplicate downward readings retain only old downward evidence')
+assert(e:radarView().downSource.time==acceptedTime and e:radarView().time==low.time and e:radarView().surfaceWorldY==worldY,'old ground projection not overwritten or marked fresh')
 -- Constant readings at rest are valid; recovery when ranges change must work.
 local stationary=decode(cases.terrain_high);stationary.time=low.time+.1
 stationary.radar=R.project(stationary,stationary.radar.readings)

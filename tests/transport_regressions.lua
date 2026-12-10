@@ -35,4 +35,8 @@ s.vxWorld=2;s.speed=2
 assert(V.protect(s,straight).radarHold,'actual lateral stopping violation still forces a hold')
 s.vxWorld=0;s.speed=0;s.radar.groups.port.ready=false
 assert(V.protect(s,straight).radarHold,'unknown lateral geometry never grants translation')
+H.refresh(s);s.radar.groups.port.ready=false
+local transit={x=s.x,z=s.z,y=s.y-10,heading=s.heading,transitDescent=true,descentLimit=.3}
+local blocked=V.protect(s,transit)
+assert(blocked.radarHold and blocked.radarDescentBlocked and blocked.descentLimit==0 and not blocked.transitDescent)
 print('PASS: cruise re-entry, concurrent climb, rolling altitude, descent window and signed axis limits')

@@ -328,7 +328,7 @@ local function navigate()
    if directPending then accepted=false;discardReason='APPROVAL_PENDING'
    elseif not poseFresh(sample) then accepted=false;discardReason='POSE_INVALIDATED'
    else accepted,discardReason=estimator:publishRadar(scan,s,gen,flight.generation,started,finished) end
-   Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,discardReason=discardReason,error=not ok and tostring(result) or nil})
+   Rec.record('radar',{snapshot=accepted and estimator:radarView() or scan,poseTime=s.time,poseRevision=s.poseRevision,measurementStarted=started,measurementFinished=finished,generation=gen,discarded=not accepted,discardReason=not accepted and discardReason or nil,partialReason=accepted and discardReason or nil,error=not ok and tostring(result) or nil})
    if accepted then
     sample=estimator:view();local current=sample;radar=current and current.radar
     if poseFresh(current) and not recovery then
