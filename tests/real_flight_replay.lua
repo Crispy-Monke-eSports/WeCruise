@@ -85,8 +85,22 @@ ref=e:publishPose(low,low.time,low.time)
 local ok,why=e:publishRadar(low.radar,ref,1,1,low.time,low.time+.05)
 assert(ok and why=='REPEATED_DOWN_RANGES_RETAINED','duplicate downward readings retain only old downward evidence')
 assert(e:radarView().downSource.time==acceptedTime and e:radarView().time==low.time and e:radarView().surfaceWorldY==worldY,'old ground projection not overwritten or marked fresh')
+-- A new obstacle can arrive in exactly the scan containing duplicate down ranges.
+local state=require('domination_state')
+local changed=state.copy(low.radar.readings)
+changed.fore_0.raw=1;changed.fore_0.kind='terrain'
+local mixed=R.project(low,changed)
+assert(e:publishRadar(mixed,ref,1,1,low.time,low.time+.05))
+local view=e:view()
+assert(view.radar.hits.fore_0 and view.radar.hits.fore_0.kind=='terrain' and view.radar.downSource.time==acceptedTime)
+assert(V.protect(view,{x=view.x,z=view.z+100,y=view.y,heading=view.heading,travel=true}).radarHold,'new obstacle must stop travel')
+local expired=state.copy(low);expired.time=acceptedTime+1.1
+ref=e:publishPose(expired,expired.time,expired.time)
+assert(e:publishRadar(R.project(expired,changed),ref,1,1,expired.time,expired.time))
+local expiredView=e:view();local gaps=R.clearances(expiredView)
+assert(not expiredView.radar.ready and not gaps.down and gaps.fore and not R.centerClearance(expiredView),'old ground expires while new fore contact survives')
 -- Constant readings at rest are valid; recovery when ranges change must work.
-local stationary=decode(cases.terrain_high);stationary.time=low.time+.1
+local stationary=decode(cases.terrain_high);stationary.time=acceptedTime+1.2
 stationary.radar=R.project(stationary,stationary.radar.readings)
 ref=e:publishPose(stationary,stationary.time,stationary.time)
 assert(e:publishRadar(stationary.radar,ref,1,1,stationary.time,stationary.time))

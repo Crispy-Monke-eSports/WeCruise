@@ -14,6 +14,13 @@ local wrong=X.snapshot(m,true,false,nil,1);wrong.authorized=false;check(not X.sa
 disk.files={};check(X.save(x),'restore valid checkpoint for tests');disk.files['/data/blackbox.txt']='{ invalid';raw,loaded,err=X.load();check(err and not loaded,'corruption cannot start flight')
 disk.files={};check(X.save(x),'valid again');disk.failWrite=true;check(not X.save(x),'full disk error');disk.failWrite=false;raw,loaded,err=X.load();check(err and not loaded,'old checkpoint quarantined if marker cannot be created')
 disk.files={};check(X.save(x),'valid again after repair');local key=X.key(x);x.elapsed=999;x.message='new status';x.updatedUtc=123456;check(X.key(x)==key,'time/message alone do not trigger writes');x.phase='SENSOR_RECOVERY';check(X.key(x)~=key,'phase transition detected')
+-- A buffered transit approach is persisted as a target, never as descent authority.
+m.phase='ALT_HOLD';m.approachTransitY=150
+local approach=X.snapshot(m,true,false,nil,1)
+check(X.save(approach),'approach target checkpoint saved')
+raw,loaded=X.load()
+check(loaded.approachTransitY==150 and not loaded.arrivalAligned,'checkpoint retains buffered target without landing permission')
+m.approachTransitY=nil
 -- Relocation from previous arrival must climb even if radar gives >6 clearance,
 -- and must not add departure or arrival events; heading-only relocation too.
 m.phase='ARRIVED';m.arrivalY=71;m.arrivedAt=200;m.announcements={'before_departure','departure','descent','arrival'}

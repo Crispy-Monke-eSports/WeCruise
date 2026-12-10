@@ -88,4 +88,12 @@ assert(not corrected.fault and #writes==2,'the fresh fill must address only the 
 assert(writes[2].id==id and writes[2].target>target and writes[2].target<=previous)
 assert(corrected.rows[id].target==target and corrected.rows[id].expected==writes[2].target)
 assert(E.gasPlan==before,'correction does not advance the global gas integrator')
+-- Rejection before entering a yielding gateway call is also incomplete.
+local writesBefore=#writes
+local deniedBefore=E.setGas(S.gasGoal(pose,live,ctx,pose.time),pose,function(increasing)
+ return increasing==nil
+end)
+assert(not deniedBefore.fault and #writes==writesBefore and E.gasPlan==before,'pre-write revocation cannot commit outer integrator')
+local rejected=0;for _,r in pairs(deniedBefore.rows) do if r.writeRejected then rejected=rejected+1 end end
+assert(rejected>0,'fixture exercises pre-write rejection')
 print('PASS: late vent readback, HOLD/roof fencing and one authorized corrective fill')

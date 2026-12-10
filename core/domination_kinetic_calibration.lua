@@ -102,8 +102,7 @@ end
 local function normalize(self,cfg,motors)
  local known,prefix=identityRows(self.hardwareId or (self.saved and self.saved.identity))
  if prefix~=cfg.motorPrefix then known={} end
- local normalized,expectedIdle={},false
- local missing=false
+ local normalized={}
  for _,n in ipairs(names) do
   local m=motors[n] or {};local row={network=m.network,anchor=m.anchor}
   local prev=known[n]
@@ -112,9 +111,8 @@ local function normalize(self,cfg,motors)
   row.expectedIdle=idle
   if not finiteId(row.network) then
    if idle then
-    expectedIdle=true
     if prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor) end
-   else missing=true end
+   end
   elseif not finiteId(row.anchor) and prev and finiteId(row.network)==prev.network then
    row.anchor=decodeId(prev.anchor)
   end
@@ -125,23 +123,16 @@ local function normalize(self,cfg,motors)
   unknownGroups[cfg.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main']=true
  end end
  self.unknownGroups=unknownGroups
- return K.identity(cfg,normalized,true),expectedIdle,missing
+ return K.identity(cfg,normalized,true)
 end
 local function conservative(caps,limits)
  for _,g in ipairs(groups) do caps[g]=math.min(caps[g] or limits[g],math.floor(.75*limits[g])) end
 end
 function K:observe(cfg,motors,caps,now)
  if not self.loaded then self:load() end
- local identity,idle,missing=normalize(self,cfg,motors)
+ local identity=normalize(self,cfg,motors)
  if not identity then
-  -- No previously verified identity for an idle controller: preserve
-  -- applicable saved limits, never invent a fleet-wide 75% cap.
-  if idle and not missing then
-   if self.saved then
-    for _,g in ipairs(groups) do if self.saved.caps[g] then caps[g]=math.min(caps[g] or self.limits[g],self.saved.caps[g]) end end
-   end
-   self.state='EXPECTED_IDLE';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
-  end
+  -- An unknown ACTIVE controller is not an expected idle omission.
   if self.saved or self.loadReason~='missing' then conservative(caps,self.limits) end
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end

@@ -207,9 +207,13 @@ for _,n in ipairs(Z.order) do zones[n]={volume=volumes[n],commanded=volumes[n]} 
 local gas={zones=zones,totalTarget=10000}
 s.vyWorld=.25
 local hold={x=s.x,z=s.z,y=s.y,heading=s.heading,alignmentHold=true,climbLimit=.35,descentLimit=.18}
-local _,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
+local _,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0,goalY=hold.y,controlTime=s.time,verticalMode='ALIGN_HOLD'},nil,1)
 check(plan.fineSettling and near(plan.total,9976),'fine gas mode offloads measured collective')
-s.vyWorld=.7;_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0},nil,1)
+_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0,goalY=hold.y,controlTime=s.time-1,verticalMode='ALIGN_HOLD'},nil,1)
+check(not plan.fineSettling,'stale fast-loop collective cannot enable fine gas mode')
+_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0,goalY=hold.y,controlTime=s.time,verticalMode='OTHER'},nil,1)
+check(not plan.fineSettling,'old mode cannot enable fine gas mode')
+s.vyWorld=.7;_,plan=Z.plan(gas,s,hold,{collective=46,pitchDemand=0,goalY=hold.y,controlTime=s.time,verticalMode='ALIGN_HOLD'},nil,1)
 check(not plan.fineSettling,'large vertical excursion retains ordinary gas response')
 -- Old flight: yaw integral saturated throughout rate-limited REALIGN.
 s.vyWorld=0;s.speed=0;s.vxWorld=0;s.vzWorld=0;s.pitch=0;s.roll=0;s.pitchRate=0;s.rollRate=0;s.rate=0;s.yawRate=0;s.dt=.05

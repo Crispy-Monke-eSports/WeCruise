@@ -213,7 +213,7 @@ function E.pollHealth()
  end
  derate(snapshot,snapshot.time)
  calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
- snapshot.calibration={state=calibration.state,error=calibration.writeError}
+ snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups}
  snapshot.kinetic=K.budgets(snapshot.motors,H.kineticMeters())
  snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
  if not next(snapshot.kinetic) then snapshot.kinetic=nil end

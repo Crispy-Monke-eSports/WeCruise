@@ -145,9 +145,10 @@ function Z.plan(state,s,g,diag,previous,dt)
  if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
- if freshDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
- local cruiseFine=g.cruiseAltitudeHold and diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
+ local cruiseFine=mode=='OTHER' and g.cruiseAltitudeHold and freshDiag and (diag.verticalMode==nil or diag.verticalMode=='OTHER')
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
+ local matchingDiag=sameGoal or recentArrival or cruiseFine
+ if matchingDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local arrivalGasHold=V.arrivalGasHold(s,g)
  local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
   and not g.radarDescentBlocked and not g.radarClimbBlocked and not g.seaRecovery and not g.recovery
