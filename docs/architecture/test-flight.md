@@ -1,49 +1,49 @@
-# Destructive experimental mission (Minecraft)
+# Testflygning för LZ 01 Domination
 
-Bridge → Mer → Testflygning → Starta test explicitly authorizes a potentially destructive test. Core remains the only authority; normal flights and UI of Passenger are unchanged. No arbitrary actuator commands are accepted from the network. The same flight ID and recorder cover normal transit to X433 Z63, tests and return if the ship survives. An alternate landing never starts the tests.
+På Bridge: **Mer → Testflygning → Starta test**. Börja med ett stillastående,
+friskt skepp och ett område där Domination får manövrera utan trafik. Core
+flyger vid behov först till testbasen (X433 Z63) och startar proven först efter
+verifierad ankomst dit. Samma flyg-ID och Recorder följer hela körningen.
+Ingen teststart vid en alternativ landningsplats.
 
-## Sequence
+## Vad den mäter
 
-- Freshness: compare independent pose/gas/physics samples against the actual evaluation clock; wait up to ten seconds on initial missing observations. Four matched 6 b/s acceleration/braking legs with contrasting methods (see version 3 below). A five-second steady-speed dwell, 60-second acceleration deadline and live corridor limit bound each experiment. Normal collision and braking envelopes still apply to these legs. Extended climb to Y240 and descent to Y165, requested vertical speed up to 2.5 b/s.
-- First, direct full forward thrust for up to 90 seconds followed immediately by full reverse thrust until forward motion stops or 60 seconds elapse; ordinary speed and attitude restrictions are intentionally bypassed. At cruise altitude, perform maximum differential main-motor yaw both ways, maximum lateral thruster both ways, maximum differential lift pitch up/down and roll left/right, then combined yaw/lateral/roll in both directions, and forward differential turns with one main motor at maximum and the other stopped, plus full lateral and roll. The normal attitude and speed caps do not limit these fixed direct actuator pulses (20–25 seconds). Lift motor RPM is within the existing mapped hardware bounds; the extreme differential uses zero to maximum 64 RPM, main ±256 and side ±128. Signs follow mapped calibration, not measured response.
-- Maximum burner targets and all lift motors at maximum for 45 seconds; altitude and collision are not protected during that pulse. The direct full-power tests are separate from corridor-limited trials.
-- Total motor command loss for 2 and 10 seconds, with gas commands frozen. Then a 90-second zero burner target trial with motors regulating normally. Next, deliberate overdrive bank and pitch pulses at the RSC controller's absolute ±256 RPM limit (including reversed stabilizers and 256 RPM lateral thrust), 15 seconds each. They require a fixed matching test-stage command and a fresh supervisor lease; normal actuator limits remain unchanged. Actual stress overload may terminate the run. Finally zero all motor and burner targets for up to 180 seconds or apparent terrain contact. Crash is permitted. These are commanded actuator losses, not a physical Create stress-network disconnection or a guarantee of actual balloon depletion.
-- Recover at cruise altitude between trials; proceed only after stability and adequate clearance are verified. No crash prevention within the explicit destructive actuator pulse; outside it, normal protection and recovery. If a trial causes an unrecoverable crash, subsequent tests and return may be impossible. Recorder capacity aborts experiments rather than performing unrecorded tests. HOLD, real hardware faults, loss of pose and sensor recovery revoke experimental authority. Restart suspends experimental output until fresh revalidation, as described below. No automatic replay of interrupted pulses or automatic tuning of normal flight.
+| Moment | Vad vi vill få svar på |
+| --- | --- |
+| Fyra fram- och återben, Y185 / Y165 / Y165 / Y185 | Hur mycket motorpådrag krävs för samma fart på respektive höjd? Varje höjd provas i båda riktningarna. Farttak 6 b/s; lokal radar eller tillgänglig bromsförmåga får sätta ett lägre tak. |
+| Kursvändning inför varje ben | Hur lång tid tar en verklig 180°-vändning med ordinarie girreglering? Recorder visar huvudmotorer, T1, girhastighet, bromsning och översläng. |
+| Bromsning efter varje ben | Hur lång blir den uppmätta stoppsträckan jämfört med modellens prognos? Ingångsfart, uppmätt sträcka och eventuell nödbroms särredovisas. |
+| Sex blocks sidoförflyttning respektive sväng och framåt | Tid och slutfel för två normala lokala manövrer. |
+| Höjdprofil upp mot Y205 och ned mot Y165 | Stig- och sjunkhastighet, gasvolym, lyftreserv, mättnad och eventuell höjdplatå. |
+| Normal återfärd och ankomst | Kolla att hela förloppet fungerar, inklusive inbromsning, frigång, ETA och slutläge. |
 
-Each destructive stage and recovery is recorded, including peak tilt, yaw rate, horizontal speed, sink rate, vertical drop and available gas volume. Actual motor commands and burner targets are recorded separately. A near-contact radar return is evidence only, not proof of damage. The 1200-block area gates entry; an uncontrolled ship may leave it. The experimental time budget is 60 minutes (excluding transit/return); actual capacity may be much less. Use a disposable copy of Domination in an empty test area.
+En höjd måste uppnås och hållas innan nästa ben startar. För sänkningen krävs
+utrymme för både höjdändringen och minst 45 blocks observerad frigång. Ett
+kryssningsfönster kräver minst 12 sammanhängande sekunder med stabil fart,
+höjd och kurs utan mättnad eller nödbroms. En avbruten eller för kort mätning
+får inte ersättas med ett antaget värde. Jämför samma riktning och överlappande
+korridor från Recorder, med liknande massa och styrförutsättningar; skillnad
+i lufttryck mellan höjderna är en del av mätningen. Fartprov med samma farttak
+visar framför allt skillnad i pådrag, inte vilken höjd som har högst toppfart.
 
-Vertical tests accept the observed performance limit: if the ship remains settled (vertical speed at most 0.08 blocks/s) and makes less than 0.5 blocks of directional progress for 30 seconds, record ALTITUDE_PLATEAU and continue. A settled 240-second timeout is also a measured result; an unsettled timeout aborts. Record requested, best and final altitude, peak vertical speed, gas volume/fullness, pressure, collective and saturation; no claim that a plateau necessarily proves the absolute physical ceiling. Ordinary flight policy is unchanged.
+Kampanjen ändrar inte kalibreringen från ett testresultat. Den använder
+ordinarie regulator och skydd, utan råa motororder, tömning av ballonger eller
+planerat kraftbortfall. Avsiktliga givarfel, stopp vid felaktig motoråterläsning
+och brännarnas minvärde hör till regressionstesterna. Om brännarens kommando
+naturligt når 5 under flygningen kan Recorder visa om avläsningen också är 5;
+om det inte observeras är det inte verifierat i Minecraft.
 
-## Updates during a test
+## Avbrott och export
 
-A Core reboot now revalidates the same authorized test flight, keeping the flight ID, recorder segments, completed results and stage. UP/DOWN continue from the current observed position with fresh plateau timers. An incomplete ordinary acceleration/braking pair is repeated after settling. An interrupted direct destructive pulse is recorded as interrupted and is never automatically replayed; the test attempts ordinary recovery before advancing. An explicit HOLD or FAULT still cancels the mission; sensor recovery outside startup retains the existing abort policy. Rebooting is not uninterrupted control: download/startup has a gap and previously commanded motor/burner targets may persist. Update during a settled phase, never during a destructive pulse. The bootloader resumes the same recorder identity, not a new flight.
+HÅLL avbryter testet. Vid för låg frigång, otillräckliga mätdata eller annat
+avbrott sparas orsaken och Core bromsar; normal återfärd förutsätter att Core
+fortfarande har flygbehörighet och tillräckliga observationer. Det befintliga
+testområdet och tidsgränsen gäller fortsatt. Omstart kräver färsk återvalidering.
+En avbruten fart-/bromsmätning jämförs inte över Core-sessioner. Vid byte från en
+äldre testversion återupptas inte den gamla testlistan.
 
-## Version 3: controlled method comparisons
-
-The four corridor-limited trials now share a 6 b/s target (actual radar cap wins), with a 60-second acceleration deadline and five-second steady-speed dwell. Methods: step/full counter-thrust, PI/full counter-thrust, PI/service braking, PI/coast. Coast and service fall back to emergency braking at 35 seconds or insufficient corridor; record the endpoint before fallback separately. Record achieved speed, distance, elapsed time, peak RPM/tilt, yaw rate, and turn profile (legacy 3°/s, standard 4.5°/s, experimental 5°/s). Alternating directions reduce systematic wind/terrain bias but do not constitute a controlled physics laboratory. Compare a 6-block fixed-heading crab maneuver against a turn-and-forward movement over the opposite displacement, with the same local speed/RPM caps. Then vertical plateau tests and the existing direct actuator, overdrive and loss trials. No automatic transfer of experimental tuning to passenger mode. Version 1/2 checkpoints are readable; an incompatible interrupted destructive trial aborts rather than guessing its mapping.
-
-The service-brake comparison is intentionally capped at 64 RPM, not a claim that the ordinary cruise controller always uses this cap. If the live collision guard intervenes during service/coast, mark the result as fallback and separately retain the first observed intervention endpoint. Between destructive trials recover using the ordinary measured vertical envelope, not a fixed 0.35 b/s descent cap. The vertical probe retains the heading reached by the navigation comparison.
-
-Destructive trial preparation/recovery uses the normal measured vertical envelope and stronger zero-yaw braking, not a slow fixed descent cap. After ten seconds, slight residual speed (0.3 b/s horizontal, 0.25 b/s vertical, 0.5 degrees/s yaw, under 1.5 degrees tilt) is accepted for destructive trials only, with initial conditions recorded. The current prep blocker is included in test status and message. Radar, altitude and test-area limits remain mandatory; controlled A/B comparisons and passenger policy are unchanged.
-
-Trial preparation is now capability-specific: horizontal-only forward, braking, yaw and side-thrust trials require the ordinary 20-block lower corridor; pitch, roll, bank, lift and power-loss trials require 45. If measured lower clearance is insufficient, try a guarded altitude increase with 3 blocks extra lower margin and 25 blocks remaining overhead. If a single trial is still blocked after 120 seconds but the ship is settled, telemetry and lift are healthy and the common corridor is available, record PREP_SKIPPED with the exact reason and advance. Forward and its dependent brake are skipped together. A global inability to regain flight conditions still aborts after the existing deadline. Completed tests are not removed from the sequence by this change; future campaign selection must use actual recorded results.
-
-## Destructive campaign without flight-envelope admission gates
-
-Supersedes earlier preparation clearance/skip rules. Direct actuator trials now start at the actual position and attitude after immediate settling or at most ten seconds of best-effort settling. Recovery between pulses is likewise capped at ten seconds; no required altitude, clearance, radius, lift reserve, or attitude threshold remains for these phases. Record actual initial yaw, tilt, speed, sink, radar clearance/readiness and saturation. The ordinary controller remains a best-effort recovery method, not an admission gate. Controlled comparisons intentionally still use the passenger-policy envelope to produce comparable results; an interrupted comparison is recorded and advances rather than returning home. Core authority, finite hardware command limits, fresh pose, manual HOLD, real hardware/communication failures, recorder capacity and total campaign time remain technical boundaries. A crash or loss of the computer may prevent subsequent commands; no guarantee of surviving or returning. No changes to normal passenger policy.
-
-## Remaining campaign after measured flight 5-1796852024881-1
-
-New Bridge-authorized test campaigns climb to test altitude then start at YAW_STARBOARD (trial 4/23). Completed controlled comparisons, both navigation methods, vertical probes and FULL_FORWARD/FULL_BRAKE/YAW_PORT are omitted, not falsely marked as new measurements. Existing checkpoints preserve their original sequence. See `docs/test-results/` for the recorded evidence and commit provenance. The full sequence remains in the code for historical replay and synthetic tests.
-
-Trials SIDE_PORT and SIDE_STARBOARD (5 and 6) are now isolated T1 tests: command +256 and -256 RPM respectively for 30 seconds; M1 and M2 are explicitly zero, stabilizers maintain attitude/altitude and gas targets remain held. Record commanded T1 RPM, peak absolute lateral speed, signed final lateral/longitudinal speeds, integrated heading change, peak yaw/tilt and displacement. The existing trial indices are unchanged. The signed controller limit for T1 is now ±256 in ordinary operation, subject to phase-specific allocation.
-
-### Follow-up after 163df9c
-
-The next authorized campaign runs historic trial indices 19,20,21,22,18,23. Restore Y185 after altitude loss with up to 90 seconds of best-effort recovery; proceed regardless after the deadline. The observed burner hardware minimum is 5, so the engine sends a realizable target and retains exact readback checks. Zero logical drain means minimum residual gas target, not guaranteed zero volume. See docs/test-results/2026-12-09-163df9c.md.
-
-### Low-altitude retest campaign
-
-The next newly authorized campaign repeats historic indices 9–15, then 19–22, 18 and 23, without repeating completed high-altitude tests. The selection threshold is recorded starting lower radar clearance below 45 blocks in the 163df9c report, not a new flight-envelope gate. Best-effort recovery toward Y185 is extended to 180 seconds for this campaign. Existing checkpoints retain their prior selection. If altitude cannot be restored, continue and record actual conditions; classify any low-altitude results separately.
-
-A transient kinetic overload during a direct pulse is recorded as KINETIC_OVERSTRESS (interrupted) and advances through normal TRIAL_RECOVER. Do not retry the same extreme command automatically. Motor readback failures and persistent overload (5 seconds) still latch FAULT. The normal recovery regulator applies learned reduced actuator caps; later exact direct experiments remain distinct tests.
+Kopiera hela `/data/flight_recorder/latest/` efter landning och **före nästa
+godkända avgång**. Ta även med `/data/test_results/`: journalen har
+delresultat och commit, Recorder har tidsserierna, faktisk frigång och
+motor-/brännaråterläsning. Se [jämförelseverktyget](../test-results/README.md).
+[Tidigare mätningar](../test-results/remaining.md) ligger kvar som historik.

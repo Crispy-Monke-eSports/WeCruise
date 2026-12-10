@@ -149,6 +149,10 @@ function M.step(m,s,gas,diag,now,searchClock)
    end
   end
  end
+ local test=m.testFlight
+ if Test.measuring(test) and test.stage~='TRANSIT' and test.stage~='RETURN' and test.stage~='REVALIDATE' then
+  m.effectiveCruiseY=test.y
+ end
  P.update(m,s,gas,diag,V.floorY(s),now)
  -- A low-route candidate is not a map. If live forward terrain blocks
  -- it, return to the original high route only through a guarded climb.
@@ -170,7 +174,7 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
- if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
+ if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   if m.phase~='DEPART' then g.y=math.max(s.y,g.y or s.y);g.descentLimit=0 end
   m.message=m.performance or 'Lift reserve unavailable'
@@ -205,11 +209,11 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.phase=='ARRIVED' and m.testFlight and m.testFlight.stage=='TRANSIT' then
   if Test.atBase(s) and not m.siteSearch then
    local started,recordingStarted=m.started,m.recordingStarted
-   local remaining,campaignPlan=m.testFlight.remainingOnly,m.testFlight.campaignPlan
+   local prior=m.testFlight
    local ok=M.start(m,Test.base(),s)
    if ok then
     m.started=started;m.recordingStarted=recordingStarted
-    m.testFlight=Test.new(s,remaining,campaignPlan);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
+    m.testFlight=Test.measuring(prior) and Test.newMeasurement(s) or Test.new(s,prior.remainingOnly,prior.campaignPlan);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
     m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
     -- The prior arrival goal belongs to the old generation. Publish only
     -- a new, guarded experimental climb goal.

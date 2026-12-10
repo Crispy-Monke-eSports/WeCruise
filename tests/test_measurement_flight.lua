@@ -1,0 +1,78 @@
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config')
+local T=require('domination_test_flight')
+local R=require('domination_radar')
+local s={x=433,y=C.cruiseY,z=63,heading=0,time=0,speed=0,vxWorld=0,vyWorld=0,vzWorld=0,
+ tilt=0,yawRate=0,pressure=.9}
+local gas={ready=true,volume=10000}
+local diag={collective=48,appliedMain=172,saturated=false}
+local gaps={ready=true,up=200,down=100,fore=250,aft=250,port=250,starboard=250}
+R.clearances=function()return gaps end
+local function new()
+ return {testFlight=T.newMeasurement(s),dest=T.base(),depart={x=s.x,y=s.y,z=s.z,heading=s.heading},
+  reserveReady=true,phase='DEPART'}
+end
+local m=new()
+local function step(dt)
+ s.time=s.time+(dt or .5)
+ s.physics={time=s.time,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}
+ local g=T.step(m,s,gas,diag,s.time)
+ assert(T.valid(m.testFlight),'invalid checkpoint: '..m.testFlight.stage)
+ assert(not g or not (g.testStage or g.testActuation or g.testTurn or g.testBrakeMethod),
+  'the new campaign must not bypass ordinary control')
+ return g
+end
+local q=m.testFlight
+step();assert(q.stage=='BAND')
+local heights={185,165,165,185}
+for i,y in ipairs(heights) do
+ assert(q.stage=='BAND' and q.y==y and q.index==i)
+ s.y=y
+ for _=1,7 do step() end
+ assert(q.stage=='TURN' and q.entry.down==100 and q.entry.mass==C.referenceMass)
+ local turn=step();assert(turn.alignTurn and turn.departureTurn)
+ s.heading=q.heading
+ step();assert(q.stage=='ACCEL')
+ assert(step().travel)
+ local h=math.rad(s.heading)
+ s.speed=5.75;s.vxWorld=s.speed*math.sin(h);s.vzWorld=s.speed*math.cos(h)
+ for _=1,8 do step() end
+ local before=q.steady.first
+ step(2)
+ assert(q.steady.first>before,'a telemetry gap must reset a steady window')
+ for _=1,24 do
+  s.x=s.x+s.vxWorld*.5;s.z=s.z+s.vzWorld*.5;step()
+ end
+ assert(q.stage=='BRAKE' and q.accelResult.cruiseQualified and q.accelResult.steady.samples==25)
+ step();s.z=s.z+(i%2==1 and -12 or 12);s.speed=0;s.vxWorld=0;s.vzWorld=0
+ step()
+ local r=q.results[i]
+ assert(q.stage=='SETTLE' and r.entry.y==y and r.turn.startHeading~=r.turn.targetHeading)
+ assert(r.accel.steady.meanAppliedMainRPM==172 and r.distance==12 and r.predictedBrakeDistance>0)
+ for _=1,7 do step() end
+end
+assert(q.stage=='NAV_PREP')
+step();assert(q.stage=='NAV_CRAB')
+assert(step().localTranslation)
+s.x,s.z=q.nav.x,q.nav.z;step();assert(q.stage=='NAV_TURN')
+s.heading=math.deg(math.atan2(q.nav.x-s.x,q.nav.z-s.z))%360;step()
+assert(q.stage=='NAV_FORWARD')
+s.x,s.z=q.nav.x,q.nav.z;step();assert(q.stage=='UP')
+s.y=q.y;step();assert(q.stage=='DOWN')
+s.y=q.y;step();assert(q.stage=='RETURN' and q.reason=='COMPLETE')
+assert(#q.navResults==2 and #q.verticalResults==2 and #q.results==4 and not q.trial)
+
+-- A descent to a lower test band is not authorized by target height alone.
+m=new();q=m.testFlight;s.y=C.cruiseY
+step();q.index=1;q.y=165;gaps.down=64
+local stopped=step()
+assert(q.stage=='ABORT' and q.reason=='BAND_CLEARANCE' and stopped.emergencyBrake and stopped.descentLimit==0)
+assert(q.results[1].interrupted)
+step();assert(q.stage=='RETURN','interrupted measurement may return through ordinary navigation')
+
+-- An obsolete destructive checkpoint stays readable, but does not resume a pulse.
+local legacy=T.new(s,true);legacy.version=3;legacy.stage='ROLL_PORT'
+assert(T.valid(legacy))
+m={testFlight=legacy}
+assert(not T.resume(m,s) and legacy.stage=='ABORT' and legacy.reason=='TEST_VERSION_CHANGED')
+print('PASS: protected ABBA measurements, qualification, return, clearance and legacy checkpoint fence')

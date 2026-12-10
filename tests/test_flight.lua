@@ -50,7 +50,7 @@ assert(away:view().testFlight.stage=='TRANSIT','ordinary navigation before verif
 arrived=true
 away:step(s,gas,diag,s.time)
 local after=away:view()
-assert(after.testFlight.stage=='CLIMB' and after.testFlight.remainingOnly and after.testFlight.trial==9 and after.testFlight.repeatLowAltitude and after.phase=='DEPART' and not after.arrivedAt and after.flightId=='transit' and after.recordingStarted and after.started==transitStart,'verified arrival starts experiment without new authority or recorder reset')
+assert(after.testFlight.stage=='CLIMB' and T.measuring(after.testFlight) and not after.testFlight.trial and after.phase=='DEPART' and not after.arrivedAt and after.flightId=='transit' and after.recordingStarted and after.started==transitStart,'verified arrival starts experiment without new authority or recorder reset')
 for _,name in ipairs(after.announcements)do assert(name~='arrival','no intermediate final arrival event')end
 Guidance.navigate,V.protect=nav,protect
 assert(f:startTest(s,'base-test'))
@@ -147,7 +147,7 @@ s.time=5.1;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFlight
 s.time=5.2;scan();T.step(resumed,s,full,loaded,s.time)
 s.time=35.3;scan();T.step(resumed,s,full,loaded,s.time);assert(resumed.testFlight.stage=='DOWN')
 -- Interrupted destructive output is never replayed on startup.
-resumed.testFlight.stage='FULL_FORWARD';resumed.testFlight.trial=1;resumed.testFlight.y=C.cruiseY
+resumed.testFlight.campaign=nil;resumed.testFlight.stage='FULL_FORWARD';resumed.testFlight.trial=1;resumed.testFlight.y=C.cruiseY
 T.resume(resumed,s);assert(resumed.testFlight.stage=='REVALIDATE' and resumed.testFlight.resumeStage=='TRIAL_RECOVER' and resumed.testFlight.trial==2)
 assert(not T.actuation(resumed.testFlight.stage) and resumed.testFlight.faultResults[1].interrupted)
 -- Destructive trials no longer have flight envelope admission gates.

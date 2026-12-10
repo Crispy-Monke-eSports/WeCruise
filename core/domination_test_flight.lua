@@ -1,14 +1,19 @@
--- Explicitly authorized destructive Minecraft experiment. Ordinary transit and
--- return use normal protection. Fixed actuator trials are authorized separately
--- by the supervisor and retain hardware bounds, generation and HOLD fencing.
+-- Controlled Minecraft measurement campaign. Legacy test states remain
+-- readable for recovery and replay; new Bridge requests never select them.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
-local T={version=3,radius=1200,seconds=3600}
+local T={version=4,radius=1200,seconds=3600}
+T.measurementCampaign='flight-envelope-v1'
+local bands={0,-20,-20,0} -- ABBA: one leg per direction and height
+local protectedStages={TRANSIT=true,CLIMB=true,BAND=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,
+ NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,REVALIDATE=true,ABORT=true,RETURN=true}
+function T.measuring(q) return q and q.campaign==T.measurementCampaign end
 local latestEvidence='163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b'
-local stages={TRANSIT=true,CLIMB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
+local stages={TRANSIT=true,CLIMB=true,BAND=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
 -- A/B comparisons use the same nominal speed and alternating directions.
 -- Store actual entry speed and achieved power: never compare unlike runs blindly.
 local targets={6,6,6,6}
+local normalMethod={accel='NORMAL',brake='NORMAL',turn='NORMAL'}
 local methods={
  {accel='STEP',brake='EMERGENCY',turn='LEGACY'},
  {accel='PI',brake='EMERGENCY',turn='LEGACY'},
@@ -129,13 +134,21 @@ function T.new(s,remaining,plan)
  end
  return q
 end
+function T.newMeasurement(s)
+ local q=T.new(s)
+ q.campaign=T.measurementCampaign
+ return q
+end
 function T.valid(q)
- if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
+ if type(q)~='table' or (q.version~=1 and q.version~=2 and q.version~=3 and q.version~=T.version) or not stages[q.stage] or not A.finite(q.index) or q.index%1~=0 or q.index<1 or q.index>4 or not A.finite(q.heading) or q.heading<0 or q.heading>=360 or not A.finite(q.y) or q.y<C.minY or q.y>C.guardY or not A.finite(q.started) or not A.finite(q.stageSince) or not A.finite(q.peak) or q.peak<0 or type(q.results)~='table' or #q.results>4 then return false end
  for i,r in ipairs(q.results) do if type(r)~='table' or r.index~=i or not A.finite(r.peak) or r.peak<0 or not A.finite(r.seconds) or r.seconds<0 or not A.finite(r.distance) or r.distance<0 or not A.finite(r.startSpeed) or r.startSpeed<0 then return false end end
  if q.remainingOnly~=nil and type(q.remainingOnly)~='boolean' then return false end
  if q.repeatLowAltitude~=nil and type(q.repeatLowAltitude)~='boolean' then return false end
  if q.journalRevision~=nil and (not A.finite(q.journalRevision) or q.journalRevision%1~=0 or q.journalRevision<0 or q.journalRevision>256) then return false end
- if q.campaign~=nil then
+ if T.measuring(q) then
+  if q.version~=T.version or not protectedStages[q.stage] or q.trial~=nil or q.remainingOnly or q.campaignPlan~=nil
+   or (q.stage=='REVALIDATE' and not protectedStages[q.resumeStage]) then return false end
+ elseif q.campaign~=nil then
   if q.campaign~=campaign or not q.remainingOnly or not validPlan(q.campaignPlan,q.trial) then return false end
  elseif q.repeatLowAltitude and (not q.remainingOnly or q.priorResultsCommit~=latestEvidence) then return false end
  if q.remainingOnly and not q.campaign then
@@ -145,7 +158,7 @@ function T.valid(q)
  end
  if q.trial~=nil and (not A.finite(q.trial) or q.trial%1~=0 or q.trial<1 or q.trial>#trials) then return false end
  if q.version==T.version and modes[q.stage] and q.trial~=modes[q.stage] then return false end
- if q.stage=='REVALIDATE' and not ({CLIMB=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
+ if q.stage=='REVALIDATE' and not ({CLIMB=true,BAND=true,TURN=true,SETTLE=true,NAV_PREP=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true})[q.resumeStage] then return false end
  if q.resumeY~=nil and (not A.finite(q.resumeY) or q.resumeY<C.minY or q.resumeY>C.guardY) then return false end
  if q.stage=='NAV_CRAB' or q.stage=='NAV_TURN' or q.stage=='NAV_FORWARD' then
   local n=q.nav;if type(n)~='table' or not A.finite(n.x) or not A.finite(n.z) or not A.finite(n.heading) or not A.finite(n.started) then return false end
@@ -198,15 +211,14 @@ function T.resume(m,s)
  if not q or q.stage=='RETURN' then return false end
  local elapsed=m.savedTestElapsed or math.max(0,q.stageSince-q.started)
  q.started=s.time-elapsed
- q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil
+ q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil
  if q.stage=='ABORT' then q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;return false end
+ if q.version~=T.version then
+  T.abort(m,s,'TEST_VERSION_CHANGED');return false
+ end
  if q.stage=='TRANSIT' then return false end
  local nextStage=q.stage=='REVALIDATE' and q.resumeStage or q.stage
  local nextY=q.stage=='REVALIDATE' and (q.resumeY or q.y) or q.y
- if q.version~=T.version and (modes[nextStage] or nextStage=='TRIAL_PREP' or nextStage=='TRIAL_RECOVER') then
-  T.abort(m,s,'TEST_VERSION_CHANGED');return false
- end
- q.version=T.version
  if modes[nextStage] then
   q.faultResults=q.faultResults or {}
   q.faultResults[#q.faultResults+1]={name=nextStage,reason='RESTART_INTERRUPTED',interrupted=true}
@@ -217,10 +229,12 @@ function T.resume(m,s)
   nextStage='TRIAL_RECOVER';nextY=C.cruiseY
  elseif nextStage=='NAV_CRAB' or nextStage=='NAV_TURN' or nextStage=='NAV_FORWARD' then
   q.nav=nil;q.navResults={};nextStage='NAV_PREP'
- elseif nextStage=='ACCEL' or nextStage=='BRAKE' then
+ elseif nextStage=='ACCEL' or nextStage=='BRAKE' or (T.measuring(q) and nextStage=='TURN') then
   -- Incomplete acceleration/braking pairs are not valid measurements.
   -- Repeat only this pair after revalidation, preserving completed pairs.
-  q.peak=0;q.brakeX=nil;q.brakeZ=nil;q.brakeSpeed=nil;nextStage='TURN'
+  q.peak=0;q.brakeX=nil;q.brakeZ=nil;q.brakeSpeed=nil
+  q.turnResult=nil;q.accelResult=nil;q.entry=nil;q.steady=nil;q.capSince=nil
+  if T.measuring(q) then q.bandX=s.x;q.bandZ=s.z;nextStage='BAND' else nextStage='TURN' end
  end
  q.resumeStage=nextStage;q.resumeY=nextY;q.y=A.clamp(s.y,C.minY,C.guardY)
  q.resumeHeading=q.resumeHeading or q.heading;q.heading=s.heading%360
@@ -252,12 +266,54 @@ local function nextTrial(q)
 end
 local function goal(s,q)
  local up,down=V.limits(s,q.y,false)
- return {x=s.x,z=s.z,y=q.y,heading=q.heading,testStage=q.stage,testIndex=q.index,
+ local stageKey=T.measuring(q) and 'measurementStage' or 'testStage'
+ return {x=s.x,z=s.z,y=q.y,heading=q.heading,[stageKey]=q.stage,testIndex=q.index,
   testOrigin={x=433,z=63},testRadius=T.radius,brakeOnly=true,descentLimit=math.min(down,.35),climbLimit=math.min(up,.35),alignmentHold=true}
 end
 local function room(s,gaps)
  for _,n in ipairs({'fore','aft','port','starboard'}) do if not A.finite(gaps[n]) or gaps[n]<(gaps.radius or 80)+25 then return false end end
  return gaps.ready and gaps.down and gaps.down>=20 and gaps.up and gaps.up>=20
+end
+local function entry(s,gaps,diag)
+ return {x=s.x,y=s.y,z=s.z,heading=s.heading,pressure=s.pressure,speed=s.speed,
+  mass=s.physics and s.physics.mass,down=gaps.down,up=gaps.up,saturated=diag.saturated==true}
+end
+-- Consecutive qualified observations only. An interrupted or unsteady run
+-- still gives braking data, but cannot provide a comparable cruise window.
+local function addSteady(q,s,along,gaps,diag,cap)
+ local rpm=diag.appliedMain
+ local target=cap-C.cruiseSpeedMargin
+ if cap<5.99 or math.abs(along-target)>.25 or math.abs(s.y-q.y)>1 or math.abs(s.vyWorld)>.15
+  or math.abs(A.angle(q.heading,s.heading))>2 or gaps.down<45 or not A.finite(s.speed)
+  or math.abs(s.speed-along)>.12 or diag.saturated
+  or diag.emergencyBrake or not A.finite(rpm) then q.steady=nil;return end
+ local w=q.steady
+ if w and s.time==w.last then return end
+ if not w or s.time<w.last or s.time-w.last>1 then
+  w={first=s.time,last=s.time,samples=0,speed=0,rpm=0,minClearance=gaps.down,
+   startX=s.x,startZ=s.z,pressure=0,mass=0}
+  q.steady=w
+ end
+ w.last=s.time;w.samples=w.samples+1;w.speed=w.speed+along;w.rpm=w.rpm+math.abs(rpm)
+ w.minClearance=math.min(w.minClearance,gaps.down);w.endX=s.x;w.endZ=s.z
+ w.pressure=w.pressure+s.pressure;w.mass=w.mass+s.physics.mass
+end
+local function steadyResult(w)
+ if not w or w.last-w.first<12 or w.samples<13 then return nil end
+ return {seconds=w.last-w.first,samples=w.samples,meanAlongSpeed=w.speed/w.samples,
+  meanAppliedMainRPM=w.rpm/w.samples,minClearance=w.minClearance,
+  meanPressure=w.pressure/w.samples,meanMass=w.mass/w.samples,
+  startX=w.startX,startZ=w.startZ,endX=w.endX,endZ=w.endZ}
+end
+local function nextLeg(q,s)
+ q.peak=0;q.brakeSpeed=nil;q.brakeX=nil;q.brakeZ=nil
+ q.index=q.index+1;q.heading=(q.heading+180)%360;q.turnPeakYaw=0;q.turnPeakTilt=0
+ if T.measuring(q) then
+  q.y=C.cruiseY+bands[q.index];q.bandX=s.x;q.bandZ=s.z;q.entry=nil;q.steady=nil
+  stage(q,s,'BAND')
+ else
+  stage(q,s,'TURN')
+ end
 end
 function T.step(m,s,gas,diag,now)
  local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
@@ -271,9 +327,24 @@ function T.step(m,s,gas,diag,now)
  local observed=now or s.observedAt or s.time
  local fresh=P.physics(s,observed) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and A.finite(s.pressure) and s.pressure>=C.pressureMin
  local good=fresh and diag and not diag.saturated
- local trial=trials[q.trial or 0];local method=methods[q.index]
+ local measuring=T.measuring(q)
+ if measuring and not protectedStages[q.stage] then T.abort(m,s,'INVALID_MEASUREMENT_STAGE');return goal(s,q) end
+ local trial=trials[q.trial or 0]
+ local method=measuring and normalMethod or methods[q.index]
  local function abort(reason)
   local phase=q.stage
+  if measuring then
+   -- Do not continue a comparison on a different corridor, an unknown
+   -- clearance, or invalid physics. Keep the failed leg and return normally.
+   if #q.results<q.index and (phase=='BAND' or phase=='TURN' or phase=='ACCEL' or phase=='BRAKE') then
+    q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
+     seconds=math.max(0,s.time-q.stageSince),distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z)),
+     interrupted=true,reason=reason,phase=phase,targetY=q.y,entry=q.entry,accel=q.accelResult,turn=q.turnResult}
+   end
+   T.abort(m,s,reason)
+   local g=goal(s,q);g.emergencyBrake=true;g.rotationBlocked=true;g.descentLimit=0
+   return g
+  end
   if q.remainingOnly and phase=='CLIMB' and reason~='TEST_TIME_LIMIT' then
    q.climbOutcome=reason;q.y=A.clamp(s.y,C.minY,C.guardY);stage(q,s,'TRIAL_PREP')
    m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true;return g
@@ -319,11 +390,11 @@ function T.step(m,s,gas,diag,now)
  if s.time<q.started or s.time-q.started>T.seconds then return abort('TEST_TIME_LIMIT') end
  if q.stage=='REVALIDATE' then
   m.phase='ALT_HOLD'
-  local g=V.recoveryGoal(s,q.y);g.testStage=q.stage;g.testIndex=q.index
+  local g=V.recoveryGoal(s,q.y);g.testIndex=q.index;if measuring then g.measurementStage=q.stage else g.testStage=q.stage end
   -- No raw actuator override is legal here. Verify fresh observations and
   -- settle before issuing a new stage goal; saturation at the measured
   -- vertical ceiling is not a reason to block the vertical trial forever.
-  local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN'
+  local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN' or (measuring and q.resumeStage=='BAND')
   local trialResume=q.resumeStage=='TRIAL_PREP' or q.resumeStage=='TRIAL_RECOVER'
   if trialResume then g.testSettle=true end
   if (trialResume and trialSettled(s,q)) or (fresh and gaps.ready and stopped(s) and diag and not diag.severe and (vertical or good)) then
@@ -427,11 +498,11 @@ function T.step(m,s,gas,diag,now)
  if s.tilt>=C.hardTilt or (diag and diag.severe) then return abort('TEST_LIMIT') end
  if not fresh or not gaps.ready then
   if s.time-q.stageSince<10 then
-   local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.descentLimit=0;g.rotationBlocked=true;return g
+   local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.descentLimit=0;g.rotationBlocked=true;g.emergencyBrake=measuring or nil;return g
   end
   return abort('TELEMETRY_OR_RESERVE')
  end
- local vertical=q.stage=='UP' or q.stage=='DOWN'
+ local vertical=q.stage=='UP' or q.stage=='DOWN' or (measuring and q.stage=='BAND')
  -- Collective saturation is a useful result of a vertical performance test,
  -- not by itself a reason to cancel the rest of the experiment. Real tilt,
  -- severe controller conditions, missing telemetry and corridor checks remain.
@@ -447,13 +518,28 @@ function T.step(m,s,gas,diag,now)
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
   g.departureSettling=math.abs(s.y-q.y)<=P.departTolerance()
   if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and good then
-   stage(q,s,q.remainingOnly and 'TRIAL_PREP' or 'TURN')
+   if measuring then
+    q.heading=(s.heading+180)%360;q.bandX=s.x;q.bandZ=s.z;stage(q,s,'BAND')
+   else stage(q,s,q.remainingOnly and 'TRIAL_PREP' or 'TURN') end
   end
+ elseif q.stage=='BAND' then
+  m.phase='ALT_HOLD';g.heading=s.heading;g.rotationBlocked=true
+  g.x=q.bandX or s.x;g.z=q.bandZ or s.z;g.brakeOnly=false
+  local delta=q.y-s.y
+  if gaps.up<math.max(0,delta)+20 or gaps.down<math.max(0,-delta)+45 then return abort('BAND_CLEARANCE') end
+  if s.time-q.stageSince>=240 then return abort('BAND_TIMEOUT') end
+  g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
+  if math.abs(delta)<=.75 and stopped(s) and good then
+   q.dwell=q.dwell or s.time
+   if s.time-q.dwell>=3 then q.entry=entry(s,gaps,diag);stage(q,s,'TURN') end
+  else q.dwell=nil end
  elseif q.stage=='TURN' then
-  m.phase='REALIGN';g.alignTurn=true;g.testTurn=true;g.testTurnProfile=method.turn
+  if measuring and gaps.down<45 then return abort('FREE_AIR_CLEARANCE') end
+  m.phase='REALIGN';g.alignTurn=true
+  if measuring then g.departureTurn=true else g.testTurn=true;g.testTurnProfile=method.turn end
   q.turnPeakYaw=math.max(q.turnPeakYaw or 0,math.abs(s.yawRate));q.turnPeakTilt=math.max(q.turnPeakTilt or 0,s.tilt)
   if stopped(s) and math.abs(A.angle(q.heading,s.heading))<=1 then
-   q.turnResult={profile=method.turn,seconds=s.time-q.stageSince,peakYaw=q.turnPeakYaw,peakTilt=q.turnPeakTilt}
+   q.turnResult={profile=method.turn,seconds=s.time-q.stageSince,peakYaw=q.turnPeakYaw,peakTilt=q.turnPeakTilt,startHeading=q.entry and q.entry.heading,targetHeading=q.heading,finalHeading=s.heading}
    stage(q,s,'ACCEL');q.peak=0;q.capSince=nil;q.accelX=s.x;q.accelZ=s.z;q.accelPeakTilt=0;q.accelPeakRPM=0
   end
  elseif q.stage=='ACCEL' then
@@ -464,20 +550,23 @@ function T.step(m,s,gas,diag,now)
   q.peak=math.max(q.peak,s.speed);q.accelPeakTilt=math.max(q.accelPeakTilt or 0,s.tilt)
   q.accelPeakRPM=math.max(q.accelPeakRPM or 0,math.abs(diag.appliedMain or 0))
   local limit=P.stopSpeed(gaps.fore-30,a,C.brakeDelay)
+  if measuring and (gaps.down<45 or math.abs(s.y-q.y)>3) then return abort('FREE_AIR_CLEARANCE') end
   local cap=math.min(targets[q.index],limit)
   if along<-.2 or math.abs(A.angle(q.heading,s.heading))>5 or math.abs(s.y-q.y)>3 then return abort('ACCEL_STABILITY') end
   if cap<1 then return abort('TEST_ROOM') end
   if s.speed>=cap-.25 then q.capSince=q.capSince or s.time else q.capSince=nil end
-  if (q.capSince and s.time-q.capSince>=5) or remaining<=stop+100 or s.time-q.stageSince>=60 then
-   q.accelResult={method=method.accel,seconds=s.time-q.stageSince,distance=A.norm(s.x-(q.accelX or s.x),s.z-(q.accelZ or s.z)),peakTilt=q.accelPeakTilt,peakRPM=q.accelPeakRPM,targetSpeed=cap}
-   stage(q,s,'BRAKE');q.brakeX=s.x;q.brakeZ=s.z;q.brakeSpeed=s.speed;q.brakePeakTilt=0;q.brakeFallback=false
-   g.testStage='BRAKE';g.testBrakeMethod=method.brake;g.emergencyBrake=method.brake=='EMERGENCY';g.brakeOnly=true
+  if measuring then addSteady(q,s,along,gaps,diag,cap) end
+  local steady=measuring and steadyResult(q.steady)
+  if (measuring and steady) or (not measuring and q.capSince and s.time-q.capSince>=5) or remaining<=stop+100 or s.time-q.stageSince>=60 then
+   q.accelResult={method=method.accel,seconds=s.time-q.stageSince,distance=A.norm(s.x-(q.accelX or s.x),s.z-(q.accelZ or s.z)),peakTilt=q.accelPeakTilt,peakRPM=q.accelPeakRPM,targetSpeed=cap,steady=steady or nil,cruiseQualified=measuring and steady~=nil}
+   stage(q,s,'BRAKE');q.brakeX=s.x;q.brakeZ=s.z;q.brakeSpeed=s.speed;q.brakePredicted=P.stopDistance(s.speed,a,C.brakeDelay);q.brakePeakTilt=0;q.brakeFallback=false
+   if measuring then g.measurementStage='BRAKE' else g.testStage='BRAKE';g.testBrakeMethod=method.brake end;g.emergencyBrake=method.brake=='EMERGENCY';g.brakeOnly=true
   else
    g.x=s.x+math.sin(h)*math.min(remaining-30,900);g.z=s.z+math.cos(h)*math.min(remaining-30,900)
-   g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.cruiseAltitudeHold=true;g.speedLimit=cap;g.testAccelMethod=method.accel
+   g.brakeOnly=false;g.travel=true;g.fullCruise=true;g.cruiseAltitudeHold=true;g.speedLimit=cap;if not measuring then g.testAccelMethod=method.accel end
   end
  elseif q.stage=='BRAKE' then
-  m.phase='ALT_HOLD';g.testBrakeMethod=method.brake
+  m.phase='ALT_HOLD';if not measuring then g.testBrakeMethod=method.brake end
   q.brakePeakTilt=math.max(q.brakePeakTilt or 0,s.tilt)
   local elapsed=s.time-q.stageSince;local distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z))
   local stop=P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
@@ -486,7 +575,8 @@ function T.step(m,s,gas,diag,now)
   g.emergencyBrake=method.brake=='EMERGENCY' or q.brakeFallback
   if s.speed<=.15 then
    q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or q.peak,seconds=elapsed,distance=distance,
-    accel=q.accelResult,turn=q.turnResult,brakeMethod=method.brake,peakTilt=q.brakePeakTilt,fallback=q.brakeFallback,measurement=q.brakeMeasured}
+    accel=q.accelResult,turn=q.turnResult,brakeMethod=method.brake,peakTilt=q.brakePeakTilt,fallback=q.brakeFallback,measurement=q.brakeMeasured,
+    targetY=measuring and q.y or nil,entry=measuring and q.entry or nil,predictedBrakeDistance=measuring and q.brakePredicted or nil}
    -- Transfer ownership of the completed measurements to the result.
    q.accelResult=nil;q.turnResult=nil;q.brakeMeasured=nil;stage(q,s,'SETTLE')
   end
@@ -494,7 +584,7 @@ function T.step(m,s,gas,diag,now)
   m.phase='ALT_HOLD'
   if stopped(s) then q.dwell=q.dwell or s.time else q.dwell=nil end
   if q.dwell and s.time-q.dwell>=3 then
-   if q.index<4 then q.index=q.index+1;q.heading=(q.heading+180)%360;q.turnPeakYaw=0;q.turnPeakTilt=0;stage(q,s,'TURN')
+   if q.index<4 then nextLeg(q,s)
    else q.navResults={};q.nav=nil;stage(q,s,'NAV_PREP') end
   end
  elseif q.stage=='NAV_PREP' then
@@ -520,7 +610,7 @@ function T.step(m,s,gas,diag,now)
    if q.stage=='NAV_CRAB' then
     -- Same 6-block displacement relative to the original heading, reverse direction.
     local h=math.rad(n.heading);q.nav={x=s.x-6*math.cos(h),z=s.z+6*math.sin(h),heading=n.heading,started=s.time};stage(q,s,'NAV_TURN')
-   else q.nav=nil;q.heading=s.heading%360;q.verticalX=nil;q.verticalZ=nil;q.y=math.min(C.guardY-15,C.cruiseY+55);stage(q,s,'UP') end
+   else q.nav=nil;q.heading=s.heading%360;q.verticalX=nil;q.verticalZ=nil;q.y=math.min(C.guardY-15,C.cruiseY+(measuring and 20 or 55));stage(q,s,'UP') end
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   end
  elseif q.stage=='UP' or q.stage=='DOWN' then
@@ -529,6 +619,7 @@ function T.step(m,s,gas,diag,now)
   local distance=q.y-s.y;local factor=P.factor(s)
   g.climbLimit=math.min(2.5,math.sqrt(2*C.climbBrake*factor*math.max(0,distance)))
   g.descentLimit=math.min(2.5,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
+  if measuring then g.climbLimit,g.descentLimit=V.limits(s,q.y,false) end
   -- Experimental vertical target remains inside the observed corridor.
   if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
   -- An unreachable altitude is a measured outcome, not a failed mission.
@@ -554,12 +645,16 @@ function T.step(m,s,gas,diag,now)
     targetY=q.y,startY=p.startY,bestY=p.bestY,endY=s.y,seconds=s.time-q.stageSince,peakSpeed=p.peakSpeed,
     gasVolume=gas.volume,gasFull=gas.full,pressure=s.pressure,collective=diag and diag.collective,saturated=diag and diag.saturated}
    if q.stage=='UP' then q.y=C.cruiseY-20;stage(q,s,'DOWN')
+   elseif measuring then T.returnHome(m,s,'COMPLETE');return nil
    else q.y=C.cruiseY;q.trial=1;q.faultResults={};stage(q,s,'TRIAL_PREP') end
    -- Publish the next target, not a stale climb command, in the new generation.
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   elseif expired then return abort('VERTICAL_TIMEOUT_NOT_SETTLED')
   end
 
+ end
+ if measuring and g.measurementStage~=q.stage then
+  g=goal(s,q);g.y=s.y;g.heading=s.heading;g.rotationBlocked=true
  end
  m.message='TEST '..q.stage..' '..(q.trial and (q.trial..'/'..#trials) or (q.index..'/4'))..(q.prepBlocker and (' '..q.prepBlocker) or '')
  return g

@@ -248,7 +248,7 @@ local function stabilize()
    if not ran or not good then fault('Motor stop failed: '..tostring(ran and why or good)) end
   else
    local test=flight:view().testFlight
-   if test then liftState={}
+   if test and not Test.measuring(test) then liftState={}
    else s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock()) end
    sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
@@ -522,7 +522,7 @@ local function executeCommand(cmd)
  elseif cmd.command=='test_flight' then
   if E.health.blockDrive or E.health.gyroFault or E.health.degraded or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'
   elseif E.gas.fault or not E.gas.ready or not E.gas.time or os.clock()-E.gas.time>4 then ok,msg=false,'Burner health not ready'
-  else ok,msg=flight:startTest(sample,cmd.id,testJournal:completed(Test.version,wecruise_program_commit)) end
+  else ok,msg=flight:startTest(sample,cmd.id) end
   if ok then E.controller.holdHeading=sample.heading;E.controller.limit=0;E.controller.stable=0;E.controller.precision=false;E.controller.precisionLimit=0;E.controller.episode=nil;E.controller.stressTime=0 end
  elseif cmd.command=='plan_and_depart' then
   if E.health.blockDrive or E.health.gyroFault or not E.health.time or os.clock()-E.health.time>C.healthTimeout then ok,msg=false,'Motor health not ready'

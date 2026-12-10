@@ -1,4 +1,6 @@
-# Remaining experiments and low-altitude repeats
+# Historical: remaining experiments and low-altitude repeats
+
+This was the previous in-game schedule, not the current Bridge test program. See [the current measurement campaign](../architecture/test-flight.md).
 
 Baseline evidence: [0bfd307](2026-12-09-0bfd307.md) and [163df9c](2026-12-09-163df9c.md). Per operator request, repeat trials 9–15: their start lower radar clearance was below 45 blocks (2.84–37.46 blocks), and their results may be influenced by proximity to water or terrain. Earlier results are preserved, not deleted or reattributed. Trials 1–8 and 16–17 remain completed; trial 18 was interrupted. New campaign climbs to Y185 and starts with trial 9.
 

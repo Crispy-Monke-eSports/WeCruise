@@ -67,15 +67,13 @@ function F:markRecordingStarted()
  if not m.dest or not self:contract().movementAuthorized or m.recordingStarted~=false then return false end
  m.recordingStarted=true;self.store:publish(m);return true
 end
-function F:startTest(pose,id,completedTrials)
+function F:startTest(pose,id)
  local Test=require('domination_test_flight')
  if self.bootResume or self.holdPending or self.faultLatched or self:view().pending or (self:view().dest and self:view().phase~='ARRIVED') then return false,'Test requires idle authorized base' end
  if not Test.eligible(pose) then return false,'Test kräver stillastående skepp och friska sensorer' end
- local campaignPlan=Test.remainingPlan(completedTrials)
- if #campaignPlan==0 then return false,'Inga återstående prov för denna version' end
  local m=self.store:snapshot();local ok,msg=M.plan(m,Test.base(),pose,id);if not ok then return false,msg end
  ok,msg=M.clearance(m,id,pose);if not ok then return false,msg end
- m.testFlight=Test.new(pose,true,campaignPlan)
+ m.testFlight=Test.newMeasurement(pose)
  if Test.atBase(pose) then
   m.localManeuver=nil;m.dynamicCruise=nil;m.effectiveCruiseY=C.cruiseY;m.departY=math.max(pose.y,C.cruiseY)
  else

@@ -66,7 +66,7 @@ En engångsmigrering flyttar äldre checkpoint- och loggfiler och befintliga egn
 
 ## Uppdatering under testflygning
 
-När skeppet befinner sig stabilt i ett vanligt testmoment (exempelvis en höjdplatå i `UP`), avbryt Core-programmet med Ctrl+T och kör `wecruise_boot` igen. Bootloadern hämtar senaste main. Ingen ny testorder eller HÅLL behövs; samma flyg-ID och Recorder behålls och testfasen återvalideras. Uppdateringen är inte en avbrottsfri hot swap: nivåregleringen är pausad medan programmet inte kör. Kör inte detta under en destruktiv motorpuls eller ett kraftbortfallsprov. Ett explicit HÅLL avbryter testet. Vid misslyckad återvalidering återgår testet till normal avbrottshantering.
+När skeppet befinner sig stabilt i ett vanligt testmoment (exempelvis en höjdplatå i `UP`), avbryt Core-programmet med Ctrl+T och kör `wecruise_boot` igen. Bootloadern hämtar senaste main. Ingen ny testorder eller HÅLL behövs; samma flyg-ID och Recorder behålls och testfasen återvalideras. Uppdateringen är inte en avbrottsfri hot swap: nivåregleringen är pausad medan programmet inte kör. Starta inte om mitt i en manöver. Byte från ett äldre testprogram avbryter de gamla försöken i stället för att tolka dem som körbara i den nya kampanjen. Ett explicit HÅLL avbryter testet. Vid misslyckad återvalidering återgår testet till normal avbrottshantering.
 
 ### Blackbox: Cannot serialize table with repeated entries
 
