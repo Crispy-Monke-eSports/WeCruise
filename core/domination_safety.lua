@@ -245,10 +245,12 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
    or not not g.arrivalAligned~=not not safe.arrivalAligned
    or not not g.alignmentHold~=not not safe.alignmentHold then return false end
  end
- if increasing and pose.vyWorld<-.12 and not safe.radarClimbBlocked and (safe.y and safe.y<=pose.y or safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery) then
-  -- Adding lift during an actual sink remains useful after a modest target
-  -- change or descent revocation. Never grant a stale deflation write.
-  return true
+ if increasing==true and pose.vyWorld<-.12 and not safe.radarClimbBlocked then
+  local permitted=math.max(0,-V.goal(pose,safe))
+  -- Only actual arrest, not ordinary authorized sinking, can override
+  -- a changed downward target. Match the slow loop's braking envelope.
+  if safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery or safe.recoveryFillOnly
+   or -pose.vyWorld>math.max(.5,permitted+.15) then return true end
  end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
  -- Revoke a materially changed vertical target before expiry as well.

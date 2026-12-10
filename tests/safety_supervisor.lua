@@ -78,6 +78,9 @@ H.scan(pose,70);pose.radarRevision=101
 local climb={generation=4,validUntil=1.6,goal={x=0,z=0,y=120,heading=0}}
 local sink={generation=4,validUntil=1.7,goal={x=0,z=0,y=90,heading=0}}
 assert(not S.gasValid(pose,climb,sink,S.gasGoal(pose,climb,ctx,1.2),ctx,1.2,true))
+pose.vyWorld=-.2
+assert(not S.gasValid(pose,climb,sink,S.gasGoal(pose,climb,ctx,1.2),ctx,1.2,true),'normal commanded sinking is not an emergency refill exception')
+pose.vyWorld=0
 ctx.recovery={y=120};pose.radar.groups.up.distance=0
 local roof=S.gasGoal(pose,nil,ctx,1.2)
 assert(roof and roof.radarClimbBlocked and not S.gasValid(pose,nil,nil,roof,ctx,1.2,true))
