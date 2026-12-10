@@ -116,7 +116,7 @@ function S:evaluate(pose,intent,ctx,now)
  p.positionHold=not not (drive and safe and not safe.noTranslate and not safe.brakeOnly and not ctx.movementAuthorized)
  p.translate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.brakeOnly and not safe.radarHold)
  p.rotate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.rotationBlocked)
- if p.translate then d.limits.maxHorizontalSpeed=safe.speedLimit end
+ if p.translate then d.limits.maxHorizontalSpeed=safe.speedLimit;d.limits.axisLimits=State.copy(safe.axisLimits) end
  if p.stabilize and safe and safe.y then
   d.limits.maxClimbSpeed=safe.climbLimit or safe.vlimit or C.climbSpeed
   d.limits.maxDescentSpeed=math.min(safe.descentLimit or safe.vlimit or C.descentNear,V.seaSinkLimit(pose))
@@ -141,6 +141,12 @@ function S.valid(d,pose,generation,now,health)
  if d.goal and d.goal.testActuation then return true end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
+  if safe and safe.axisLimits then
+   for n,limit in pairs(safe.axisLimits) do
+    local old=d.goal.axisLimits and d.goal.axisLimits[n]
+    if limit<(old or math.huge)-.01 then return false end
+   end
+  end
   if not safe or (not d.goal.radarHold and safe.radarHold)
    or (not d.goal.rotationBlocked and safe.rotationBlocked)
    or (d.goal.turnSideAuthorized and not safe.turnSideAuthorized)
@@ -151,6 +157,7 @@ function S.valid(d,pose,generation,now,health)
    or (d.goal.reverseAuthorized and not safe.reverseAuthorized)
    or (d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y)
    or (d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking)
+   or (A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge))
    or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01)
    or (A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01)
    or (A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01) then return false end

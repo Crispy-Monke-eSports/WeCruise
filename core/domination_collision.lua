@@ -44,7 +44,7 @@ function K.protect(s,g)
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
- safe.turnSideAuthorized=nil
+ safe.turnSideAuthorized=nil;safe.axisLimits=nil
  local brake=P.stopDistance
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading
@@ -212,6 +212,25 @@ function K.protect(s,g)
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
    if not g.arrivalRecovery and not g.departureTurn then safe.y=s.y end;safe.descentLimit=0
+  end
+ end
+ -- Independent signed translation envelopes only for observed straight motion.
+ -- Keep the global stop for an actual braking-envelope violation or missing
+ -- geometry, and retain swept-turn and final docking authority checks.
+ if not moving and not turn and not g.brakeOnly and not g.noTranslate and not g.testStage
+  and (g.travel or g.localTranslation or reverse or precision) then
+  local a=P.brake(s);local lateralBrake=P.brake(s,false,'side')
+  safe.axisLimits={
+   fore=P.stopSpeed(f-(safe.forwardStoppingMargin or 10),a,C.brakeDelay),
+   aft=P.stopSpeed(b-10,a,C.brakeDelay),
+   port=P.stopSpeed(p-4,lateralBrake,C.brakeDelay),
+   starboard=P.stopSpeed(t-4,lateralBrake,C.brakeDelay)
+  }
+  -- Local translation already proved the full intended displacement and
+  -- uses the matching longitudinal/lateral stopping margins.
+  if g.localTranslation then
+   safe.axisLimits.port=P.stopSpeed(p-10,lateralBrake,C.brakeDelay)
+   safe.axisLimits.starboard=P.stopSpeed(t-10,lateralBrake,C.brakeDelay)
   end
  end
  if not moving and g.departureTurn and g.alignTurn and not g.travel and not g.avoidance and not g.rotationBlocked

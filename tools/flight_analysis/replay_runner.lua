@@ -125,8 +125,8 @@ local function evaluated(kind,row,ref)
  if kind=='navigation' then
   if type(ref.before)~='table' or type(ref.after)~='table' or not A.finite(ref.generation) then skip('missionContextMissing');return end
   local function step(f)
-   local goal=f:step(s,ref.gas,ref.diag,ref.now,function()return ref.searchUtc end)
-   return difference(f:view(),ref.after,'mission') or difference(goal,ref.goal,'goal') or difference(f.generation,ref.afterGeneration,'generation')
+   local goal,_,proposal=f:step(s,ref.gas,ref.diag,ref.now,function()return ref.searchUtc end)
+   return difference(f:view(),ref.after,'mission') or difference(goal,ref.goal,'goal') or (ref.proposal and difference(proposal,ref.proposal,'proposal')) or difference(f.generation,ref.afterGeneration,'generation')
   end
   local f=anchorFlight(ref);delta=step(f)
   -- A second replay follows its own computed mission state across contiguous

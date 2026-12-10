@@ -45,6 +45,11 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    forwardTarget=clamp(forwardTarget,-forwardLimit,forwardLimit)
    sideTarget=clamp(sideTarget,-sideLimit,sideLimit)
   end
+  local axes=g.axisLimits
+  if axes then
+   forwardTarget=clamp(forwardTarget,-axes.aft,axes.fore)
+   sideTarget=clamp(sideTarget,-axes.starboard,axes.port)
+  end
   if g.overlapTurn then
    -- Translation during alignment uses the strict warning thresholds and
    -- can only advance forward, never add lateral or reverse intent.
@@ -129,7 +134,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    local fade=clamp((math.abs(sideTarget)-alongSide)/C.localSideFFBand,0,1)
    sideFF=clamp(sideTarget*gain*correction,-sideCap,sideCap)*fade
   end
-  detail.sideTarget=sideTarget;detail.sideVelocity=sideVelocity;detail.sideFeedforward=sideFF
+  detail.forwardTarget=forwardTarget;detail.forwardVelocity=along;detail.sideTarget=sideTarget;detail.sideVelocity=sideVelocity;detail.sideFeedforward=sideFF
   t=clamp(C.sideSign*(sideGain*sideError+sideFF),-sideCap,sideCap)
   if strongSide and math.abs(sideVelocity)>=math.abs(sideTarget) and t*C.sideSign*sideVelocity>0 then t=0 end
   if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
@@ -163,6 +168,14 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
  if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil;f.previousForwardDemand=nil end
  if g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
  if g and g.overlapTurn and (warning or health.degraded or hardFault) and f.main*C.forwardSign>0 then f.main=0 end
+ if g and g.axisLimits and not emergencyBrake then
+  local a=g.axisLimits;local along=detail.forwardVelocity or 0;local side=detail.sideVelocity or 0
+  -- Do not slew through an already exhausted directional speed envelope.
+  if (f.main*C.forwardSign>0 and along>=a.fore) or (f.main*C.forwardSign<0 and along<=-a.aft) then f.main=0 end
+  if (m*C.forwardSign>0 and along>=a.fore) or (m*C.forwardSign<0 and along<=-a.aft) then m=0 end
+  if (f.side*C.sideSign>0 and side>=a.port) or (f.side*C.sideSign<0 and side<=-a.starboard) then f.side=0 end
+  if (t*C.sideSign>0 and side>=a.port) or (t*C.sideSign<0 and side<=-a.starboard) then t=0 end
+ end
  if g and g.brakeOnly then
   if m*f.main<=0 then f.main=0 end;if t*f.side<=0 then f.side=0 end
  end

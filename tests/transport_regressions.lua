@@ -25,4 +25,14 @@ local rolling=M.new();assert(M.start(rolling,d,s));assert(rolling.departY<C.crui
 local fixed=C.dynamicCruiseRolling;C.dynamicCruiseRolling=false
 local high=M.new();assert(M.start(high,d,s));assert(high.departY==C.cruiseY,'optional fixed long-route policy selects standard altitude')
 C.dynamicCruiseRolling=fixed
-print('PASS: observed cruise re-entry, bounded concurrent climb, rolling altitude and dynamic descent window')
+s.y=185;s.time=5;H.refresh(s)
+local straight={x=0,z=700,y=185,heading=0,travel=true,fullCruise=true}
+s.radar.groups.port.distance=5
+local protected=V.protect(s,straight)
+assert(not protected.radarHold and protected.axisLimits.port<protected.axisLimits.starboard
+ and protected.axisLimits.fore>protected.axisLimits.port,'side clearance limits only the affected axis during straight travel')
+s.vxWorld=2;s.speed=2
+assert(V.protect(s,straight).radarHold,'actual lateral stopping violation still forces a hold')
+s.vxWorld=0;s.speed=0;s.radar.groups.port.ready=false
+assert(V.protect(s,straight).radarHold,'unknown lateral geometry never grants translation')
+print('PASS: cruise re-entry, concurrent climb, rolling altitude, descent window and signed axis limits')
