@@ -11,6 +11,7 @@ local C=require('domination_config')
 local X=require('domination_blackbox');local Events=require('domination_flight_events');local Replay=require('domination_replay_context');local State=require('domination_state')
 local V=require('domination_vertical');local P=require('domination_performance')
 local Rec=require('domination_recorder');local A=require('domination_math')
+local testJournal=require('domination_test_journal').new(fs,textutils,{reserve=C.recorderStorageReserve})
 local Z=require('domination_balloons')
 local function startRecording(m,resume,parked,allowReplace)
  local plan=State.copy(m.dest);plan.departureMode=m.departureMode or 'wait';if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
@@ -24,6 +25,7 @@ assert(type(C.seaLevelY)=='number' and type(C.seaHullOffset)=='number' and C.sea
 assert(C.sensorRecoveryStable>0 and C.sensorRecoveryTimeout>C.sensorRecoveryStable,'Invalid sensor recovery timers')
 local saved,restored,loadError=X.load()
 local flight=Flight.new(restored,loadError,saved and saved.faultReason)
+pcall(testJournal.prime,testJournal,flight:view())
 if loadError then runtime:setMode('FAILED') end
 if flight.bootResume and flight:view().recordingStarted~=false then
  local m=flight:view()
@@ -35,6 +37,19 @@ local audioRevision=0
 local sessionStartedUtc=os.epoch('utc')
 local audioBoot=tostring(os.getComputerID())..'-'..tostring(sessionStartedUtc)
 local gateway=require('domination_communication').new(audioBoot)
+local function testSource(m)
+ return {sessionId=audioBoot,gitCommit=wecruise_program_commit,utc=os.epoch('utc'),recorderSession=Rec.sessionFor(m.flightId)}
+end
+local function journalTest(s,reason)
+ local m=flight:view()
+ if not m.testFlight then return end
+ local ok,err=pcall(function()
+  local source=testSource(m)
+  testJournal:observe(m,s,source)
+  if reason then testJournal:interrupt(m,s,source,reason) end
+ end)
+ if not ok then testJournal.error=tostring(err) end
+end
 local _,audioSlot=pcall(function()return settings.get('wecruise.audio_slot_ms')end)
 local audioSchedule=Events.newAudioSchedule(Events.loadAudioManifest(),audioSlot)
 local statusSequence=0
@@ -48,7 +63,7 @@ local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=B.commandVersion;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.statusUtc=os.epoch('utc');st.coreId=os.getComputerID()
  st.orderRevision=orderRevision;st.orderBusy=orderBusy or flight.holdPending==true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
- st.recorder=Rec.status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
+ st.recorder=Rec.status();st.testJournal=testJournal:status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
  st.announcementsEnabled=announcementsEnabled
  st.audioRevision=audioRevision
@@ -102,6 +117,7 @@ end
 -- All propulsion commands are written from a single loop. Slow I/O is isolated.
 local function fault(reason)
  if not flight.faultLatched then
+  journalTest(sample,reason)
   Rec.event('safety.fault',{reason=reason,generation=flight.generation});Rec.finish('FAULT')
   E.controller.holdHeading=sample and sample.heading or nil;flight:fault(poseFresh(sample) and sample or nil,reason);checkpoint()
  end
@@ -222,6 +238,7 @@ local function stabilize()
    end
    if recovery then recoveryGood(s) end
    if E.health.transientOverstress and not E.gas.fault and flight:interruptTestOverstress(s) then
+    journalTest(s)
     Rec.event('test.kinetic_overstress',{issues=E.health.issues,caps=E.health.stressCaps,time=s.time});persist()
    end
    local intent=flight:intentView(os.clock())
@@ -324,6 +341,7 @@ local function navigate()
      end
      if not passed then report('Drive',tostring(g));fault('Navigation error: '..tostring(g))
      else
+      journalTest(current)
       if flight.faultLatched and g then g.noTranslate=true end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
@@ -463,6 +481,7 @@ local function executeCommand(cmd)
   end
  elseif cmd.command=='hold' then
   -- HOLD always revokes current authority, even when persistence is broken.
+  journalTest(sample,'HOLD')
   E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'HOLD - braking and holding',false)
   ok,msg=true,'Flight cancelled; stabilization remains active'
  elseif cmd.command=='ack_fault' then
@@ -686,7 +705,7 @@ local function bearings()
  end
 end
 local function recorderLoop()
- while true do local started=os.clock();Rec.tick();runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval) end
+ while true do local started=os.clock();Rec.tick();testJournal:tick(started);runtime:heartbeat('Recorder',started);sleep(C.recorderFlushInterval) end
 end
 local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Level',stabilize),retry('Navigation',navigate),
  retry('Gas',gasLoop),retry('Receiver',receive),retry('Command',commandLoop),retry('Reply',replyLoop),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))

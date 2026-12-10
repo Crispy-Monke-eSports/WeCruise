@@ -19,3 +19,22 @@ Baseline evidence: [0bfd307](2026-12-09-0bfd307.md) and [163df9c](2026-12-09-163
 | 13 | 23 TOTAL_LOSS | pending |
 
 Best-effort recovery toward Y185 for up to 180 seconds after altitude loss, rather than 90. No hard altitude gate: if recovery fails, the experiment still proceeds, and actual start height and clearance must be evaluated when classifying its results. Do not treat another low-altitude run as evidence of free-air behavior. Record actual commit hash and initial conditions for all trials. Existing checkpoints preserve the earlier campaign selection. Normal passenger limits unchanged.
+
+## Exportera provresultat
+
+Core sparar nya delresultat som separata JSON-filer i `/data/test_results/`.
+Journalen skrivs av Recorder-arbetaren, inte i regleringsloopen. Den innehåller
+provvariant, flyg-ID, Core-session och inspelningssession om sådan finns,
+programcommit och uppmätta start-/slutvärden. Avbrutna prov och prov nära mark
+eller vatten får inte räknas som godkända friluftsprov. Gör den bedömningen
+mot mätvärdena och hela inspelningen. Gamla resultat från en återläst checkpoint
+får ingen ny commit-etikett.
+
+Kopiera katalogen till analysdatorn och kör
+`python3 tools/flight_analysis/export_test_journal.py test_results > results.jsonl`.
+Journalen ersätter varken checkpoint eller Recorder och ger ingen
+flygbehörighet. Den befintliga kampanjlistan ovan ändras inte automatiskt av
+journalen. En full journal (256 delresultat) måste arkiveras innan nya resultat
+kan skrivas; följ felstatusen i Core-status. Detsamma gäller gamla format som
+inte kan tolkas. Redan bekräftade filer skrivs inte över. Ett strömavbrott kan
+förlora den köade, ännu inte bekräftade posten men inte en tidigare sparad fil.

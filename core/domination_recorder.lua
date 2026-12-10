@@ -180,6 +180,9 @@ function R.cancelFinish(id,details)
   R.event('flight.arrival_reopened',{previouslyClosed=wasClosed,correction=details});return true
  end
 end
+function R.sessionFor(id)
+ if active and active.flightId==id then return session end
+end
 function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
