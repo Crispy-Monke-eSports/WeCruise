@@ -44,6 +44,7 @@ function M.start(m,d,s)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
+ m.arrivalNotSettled=nil;m.departCruising=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -61,7 +62,7 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
- m.testFlight=nil
+ m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
@@ -99,7 +100,7 @@ function M.resume(m,s)
   if m.savedArrived then m.arrivedAt=s.time end
   m.savedElapsed=nil
  end
- m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
+ m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
@@ -127,7 +128,18 @@ function M.resume(m,s)
   m.localManeuver=localY~=nil
   if localY then m.effectiveCruiseY=localY;m.dynamicCruise=nil elseif wasLocal then m.effectiveCruiseY=C.cruiseY end
   if m.dynamicCruise and not localY and not Guidance.dynamicAltitude(s,m.dest) then m.effectiveCruiseY=C.cruiseY;m.dynamicCruise=nil end
-  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,P.cruise(m));m.departBraking=(s.speed or 0)>.3 or nil
+  local routeY=P.cruise(m)
+  local course=dist>.1 and math.deg(math.atan2(m.dest.x-s.x,m.dest.z-s.z)) or s.heading
+  -- A verified en-route restart need not repeat takeoff. Lost evidence
+  -- falls back to the original guarded reacquisition.
+  if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
+   and not m.avoidBlocked and math.abs(s.y-routeY)<=P.departTolerance()
+   and math.abs(s.vyWorld or 0)<=.25 and s.tilt<2 and math.abs(s.yawRate or 0)<=.5
+   and Guidance.resumeCorridor(s,m.dest,course) then
+   m.phase='CRUISE';m.aligned=true;m.liftHold=nil;m.departBraking=nil
+   m.message='Saved cruise corridor revalidated';return
+  end
+  m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,routeY);m.departBraking=(s.speed or 0)>.3 or nil
   m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
  end
 end
@@ -264,7 +276,7 @@ function M.status(m,s,radar)
  if search and search.stage~='SELECTED' and search.stage~='COMPLETE' then effective={x=search.origin.x,z=search.origin.z,label=search.origin.label,heading=search.heading,clearance=search.clearance} end
  local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
  if m.phase=='ARRIVED' then progress=1 end
- return {phase=m.phase,departureMode=m.departureMode,testFlight=m.testFlight,parkedStatus=m.parkedStatus,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=effective,candidateTarget=candidate,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
+ return {phase=m.phase,departureMode=m.departureMode,testFlight=m.testFlight,parkedStatus=m.parkedStatus,arrivalNotSettled=m.arrivalNotSettled,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=effective,candidateTarget=candidate,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=m.dest and not m.pending and m.phase~='FAULT' and m.phase~='HOLD' and m.etaTime and s.time>=m.etaTime
   and s.time-m.etaTime<=C.goalTimeout and radar and radar.ready and finite(radar.time) and s.time>=radar.time and s.time-radar.time<=1
   and m.etaSeconds or nil,

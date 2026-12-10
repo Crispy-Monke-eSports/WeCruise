@@ -155,15 +155,17 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local localGap=m.arrivalAssessment and m.arrivalAssessment.observedHullClearance
  local measuredOK=finite(localGap) and localGap>=C.arrivalHullClearance-1e-6
+ local strictVertical=math.abs(s.vyWorld)<=.06
+ local verticalSettled=strictVertical or m.dwell and math.abs(s.vyWorld)<=C.arrivalHoldLimit
  local settled=atHeight(M.clearanceTolerance) and measuredOK and centerOK
-  and math.abs(s.vyWorld)<=0.06 and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
+  and verticalSettled and dist<=0.35 and s.speed<=0.10 and math.abs(A.angle(m.arrivalHeading,s.heading))<=1.5
   and math.abs(s.yawRate)<=0.25 and s.tilt<=C.arrivalTilt and math.abs(s.pitchRate)<=C.arrivalRate and math.abs(s.rollRate)<=C.arrivalRate
- m.arrivalBlocker=not atHeight(M.clearanceTolerance) and 'HEIGHT' or not measuredOK and 'RADAR_MEASURED' or not centerOK and centerReason or math.abs(s.vyWorld)>.06 and 'VERTICAL_SPEED' or dist>.35 and 'POSITION' or s.speed>.10 and 'HORIZONTAL_SPEED' or math.abs(s.yawRate)>.25 and 'YAW_RATE' or (s.tilt>C.arrivalTilt or math.abs(s.pitchRate)>C.arrivalRate or math.abs(s.rollRate)>C.arrivalRate) and 'ATTITUDE' or 'ARRIVAL_DWELL'
+ m.arrivalBlocker=not atHeight(M.clearanceTolerance) and 'HEIGHT' or not measuredOK and 'RADAR_MEASURED' or not centerOK and centerReason or not verticalSettled and 'VERTICAL_SPEED' or dist>.35 and 'POSITION' or s.speed>.10 and 'HORIZONTAL_SPEED' or math.abs(s.yawRate)>.25 and 'YAW_RATE' or (s.tilt>C.arrivalTilt or math.abs(s.pitchRate)>C.arrivalRate or math.abs(s.rollRate)>C.arrivalRate) and 'ATTITUDE' or 'ARRIVAL_DWELL'
  m.dwell=settled and (m.dwell or s.time) or nil
  if atHeight(M.clearanceTolerance) and not centerOK then
   m.message='Arrival not confirmed - '..tostring(centerReason)
  end
- if m.dwell and s.time-m.dwell>=C.arrivalVerifiedDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position' end
+ if m.dwell and strictVertical and s.time-m.dwell>=C.arrivalVerifiedDwell then m.phase,m.message='ARRIVED',seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position' end
  return g
 end
 return G

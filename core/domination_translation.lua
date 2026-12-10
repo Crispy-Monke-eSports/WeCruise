@@ -63,7 +63,8 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local sideCap=strongSide and C.localSideRPM or math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
   appliedSideCap=sideCap
   local sideGain=strongSide and C.localSideKp or (g.travel and 180 or 110)
-  local demand=(g.travel and 120 or 45)*forwardError
+  local precisionGain=g.arrivalPrecision and (g.precisionDriveLimit or 0)>C.arrivalPrecisionRPM and 120 or 45
+  local demand=(g.travel and 120 or precisionGain)*forwardError
   detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=sideGain*sideError;detail.strongSide=not not strongSide;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
   if cruiseBiasActive then
    local bias=f.cruiseBias or 0

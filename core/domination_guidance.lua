@@ -29,7 +29,7 @@ end
 -- snapshot. Fixed beams are not a terrain map; the live guard remains active.
 function G.dynamicAltitude(s,d)
  local dist=A.norm(d.x-s.x,d.z-s.z)
- if dist<=C.localManeuverDistance or dist>C.dynamicCruiseDistance or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
+ if dist<=C.localManeuverDistance or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
  -- Project the destination onto the currently observed body axes; require
@@ -57,6 +57,12 @@ function G.turnDuringClimb(s,speedLimit)
   if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false end
  end
  return true
+end
+function G.resumeCorridor(s,d,course)
+ if math.abs(A.angle(course,s.heading))>C.alignExit or not G.turnDuringClimb(s,math.huge) then return false end
+ local checked=R.protect(s,{x=d.x,z=d.z,y=s.y,heading=course,travel=true,fullCruise=true})
+ return checked and not checked.radarHold and not checked.radarClimbBlocked and finite(checked.speedLimit)
+  and s.speed<=checked.speedLimit+.1
 end
 function G.terrain(s)
  local r=s.radar
@@ -134,6 +140,16 @@ function G.navigate(M,m,s,gas)
   elseif not gas or not gas.ready then blocker='GAS'
   elseif not m.reserveReady then blocker='LIFT_RESERVE' end
   local settled=not blocker
+  local course=dist>.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
+  local concurrent=not m.localManeuver and not m.testFlight and not m.liftHold
+   and dist>math.max(C.localManeuverDistance,2*P.stopDistance(s.speed,P.brake(s),C.brakeDelay))
+   and m.reserveAvailable and radarOK and canDepart and s.vyWorld>=-.10
+   and G.resumeCorridor(s,d,course) and s.speed<=C.approachDescentSpeed+.1
+  if m.departCruising and concurrent and math.abs(s.y-m.departY)<=P.departTolerance()
+   and math.abs(s.vyWorld)<=.25 then
+   m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
+   return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
+  end
   m.departBlocker=blocker or 'DWELL'
   m.departSettled=settled and (m.departSettled or s.time) or nil
   if m.departSettled and s.time-m.departSettled>=2 then
@@ -154,6 +170,16 @@ function G.navigate(M,m,s,gas)
    elseif m.departTurnHeading then
     -- Do not turn back toward the old heading on a transient lost corridor.
     m.departTurnHeading=s.heading;g.heading=s.heading;g.rotationBlocked=true
+   end
+   if concurrent and s.y<m.departY-P.departTolerance() then
+    m.departCruising=true;m.departTurnHeading=course
+    g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=false
+    g.alignTurn=false;g.brakeOnly=false;g.rotationBlocked=nil;g.departureTurn=nil
+    g.climbTransit=true;g.speedLimit=C.approachDescentSpeed
+    m.message='Climbing and advancing in verified corridor'
+   elseif m.departCruising then
+    m.departCruising=nil;m.depart.x,m.depart.z=s.x,s.z
+    g.x,g.z,g.heading=s.x,s.z,s.heading;g.brakeOnly=true;g.rotationBlocked=true
    end
    g.departureSettling=radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
    g.preferGas500=false;return profile(s,g,false)
@@ -247,9 +273,11 @@ function G.navigate(M,m,s,gas)
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
    -- Begin a conservative transit descent before final docking alignment.
    -- This is never landing authorization: stop above a 30-block buffer.
-   if not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
-    and dist<=C.approachDescentDistance and courseError<=5 and s.speed<=C.approachDescentSpeed+.1 and ground and G.turnDuringClimb(s,C.approachDescentSpeed+.1) then
-    local lowY=math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer)
+   local lowY=ground and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer) or nil
+    local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
+     and lowY and dist<=P.approachWindow(s,s.y-lowY) and courseError<=5 and G.turnDuringClimb(s,math.huge)
+    if approachReady and lowY<approachY-1 then g.speedLimit=C.approachDescentSpeed end
+    if approachReady and s.speed<=C.approachDescentSpeed+.1 then
     if lowY<approachY-1 or m.approachTransitY then
      m.approachTransitY=math.min(P.cruise(m),math.max(lowY,m.approachTransitY or lowY))
      g.y=m.approachTransitY;g.transitDescent=true;g.speedLimit=C.approachDescentSpeed

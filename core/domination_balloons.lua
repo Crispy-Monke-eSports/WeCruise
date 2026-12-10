@@ -164,6 +164,18 @@ function Z.plan(state,s,g,diag,previous,dt)
   filtered=filtered+(effort-filtered)*dt/(4+dt)
   step=A.clamp(C.gasFineCollectiveGain*filtered,-C.gasFineRate,C.gasFineRate)
   if math.abs(filtered)<.5 then step=0 end
+  -- Limit fine-hover target lead while the measured buoyancy catches up.
+  local measured=0
+  for _,key in ipairs(Z.order) do
+   local zone=state.zones[key];local vol=zone and zone.volume
+   if not A.finite(vol) then measured=nil;break end
+   measured=measured+vol
+  end
+  if measured and not state.degraded then
+   local lead=C.gasFineRate*C.gasInterval
+   if step>0 then step=math.min(step,math.max(0,measured+lead-total)/dt)
+   elseif step<0 then step=math.max(step,-math.max(0,total-measured+lead)/dt) end
+  end
   p={};for key,value in pairs(previous or {}) do p[key]=value end
   p.fineEffort=filtered
  end

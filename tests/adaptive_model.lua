@@ -40,7 +40,7 @@ assert(state.mainForward.n==8,'large gap trained a fit')
 assert(not observation(state,60,{}) and not state.mainForward,'stale fit still applied')
 local brake={}
 for i=0,7 do
- out=observation(brake,i*.5,{forward=3-i*.025,main=-150,brake=true})
+ out=observation(brake,i*.5,{forward=3-i*.025,main=-240,brake=true})
 end
 assert(out and out.brake and out.brake>0)
 local s=fixture(4)
@@ -50,6 +50,9 @@ assert(P.brake(s)<baseline,'adaptation must only reduce braking credit')
 assert(not observation(brake,60,{}))
 assert(brake.brakeCeiling==s.braking.coefficient,'expiring estimates must not erase a learned safety limit')
 s.braking={version=1,main=1,side=1,coefficient=100};assert(P.brake(s)==baseline)
+local partial={}
+for i=0,7 do observation(partial,i*.5,{forward=3-i*.025,main=-150,brake=true}) end
+assert(partial.brakeCeiling==nil,'partial service braking cannot teach a global low ceiling')
 local stopped={}
 for i=0,7 do observation(stopped,i*.5,{forward=3,main=-150,brake=true}) end
 assert(stopped.brakeCeiling==0,'no measured braking inhibits further propulsion')

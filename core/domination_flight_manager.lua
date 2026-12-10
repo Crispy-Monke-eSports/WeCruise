@@ -161,7 +161,7 @@ function F:checkpointFailed(reason)
 end
 local function resetDwell(m)
  m.departSettled=nil;m.alignSince=nil;m.arrivalAlignSince=nil
- m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.avoid=nil
+ m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.departCruising=nil;m.avoid=nil
  m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then m.phase='ALIGN';m.arrivalDecisionId=nil;m.waitHoldY=nil end
 end

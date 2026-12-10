@@ -26,6 +26,7 @@ function M.step(f,s,g,health,dt,use,scale)
  local attitudeWarning=math.abs(s.pitch)>pitchSoft or math.abs(s.roll)>rollSoft or s.tilt>math.max(pitchSoft,rollSoft)+0.3 or tiltRate>rateSoft or math.abs(s.yawRate)>(maneuver and C.alignRate+1 or g and g.alignTurn and 4 or C.softRate) or use>0.73
  local warning=attitudeWarning or math.abs(s.vyWorld)>2
  local cruise=policy=='cruise'
+ local climbTransit=g and g.climbTransit and g.travel and not g.brakeOnly and not g.radarHold
  local actualMain=math.abs(f.appliedMain or f.main)
  local severe=s.tilt>C.hardTilt or s.rate>C.hardRate or scale<0.8 or (s.pressure and s.pressure<C.pressureMin)
  local hardFault=health.blockDrive or health.gyroFault or (g and (g.recovery or g.seaRecovery))
@@ -77,7 +78,7 @@ function M.step(f,s,g,health,dt,use,scale)
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end
  local emergencyBrake=g and g.brakeOnly and g.emergencyBrake and not g.noTranslate
- local driveCap=cruise and f.limit or (g and g.brakeOnly and (emergencyBrake and max or math.min(max,64)) or math.min(max,f.precisionLimit))
+ local driveCap=(cruise or climbTransit) and f.limit or (g and g.brakeOnly and (emergencyBrake and max or math.min(max,64)) or math.min(max,f.precisionLimit))
  if g and g.precisionDriveLimit then driveCap=math.min(driveCap,g.precisionDriveLimit) end
  if hardFault or severe then driveCap=0 end
  return pitchSoft,warning,cruise,severe,hardFault,max,stage,accelScale,emergencyBrake,driveCap

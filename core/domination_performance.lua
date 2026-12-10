@@ -212,6 +212,13 @@ local function descentSeconds(fall,factor)
  local open=math.max(0,fall-slow-near)
  return open/(C.descentMax*factor)+near/C.descentNear+slow/C.descentFinal
 end
+function P.approachWindow(s,fall)
+ local descent=descentSeconds(math.max(0,fall),math.sqrt(P.factor(s)))
+ local speed=math.max(C.approachDescentSpeed,s.speed or 0)
+ local slow=C.approachDescentSpeed
+ local approachBrake=math.max(0,speed^2-slow^2)/(2*P.brake(s))+speed*C.brakeDelay
+ return math.max(C.approachDescentDistance,descent*slow+approachBrake)
+end
 function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
  if maximum<=minimum then return maximum end
  local factor=math.sqrt(P.factor(s))
@@ -272,7 +279,7 @@ function P.update(m,s,gas,diag,floor,now)
  local observed=now or s.observedAt or s.time
  local p=P.physics(s,observed);local target=m.arrivalRepositionY or m.approachTransitY or P.cruise(m)
  local flight=m.phase=='DEPART' or m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN'
- if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
+ if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
  local gasFresh=gas and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4))
  local reason
  if not gasFresh then reason='GAS_STALE'
@@ -283,8 +290,10 @@ function P.update(m,s,gas,diag,floor,now)
  elseif diag.saturated then reason='GYRO_SATURATED'
  elseif diag.collective>=C.liftReserveCollective then reason='COLLECTIVE_HIGH'
  elseif P.lift(s) and P.lift(s).headroom<=0 then reason='NO_PROPULSION_RESERVE'
- elseif math.abs(s.vyWorld)>.25 then reason='VERTICAL_SPEED'
  elseif s.tilt>=2 then reason='TILT' end
+ local lift=P.lift(s)
+ m.reserveAvailable=not reason and lift~=nil and lift.headroom>0
+ if not reason and math.abs(s.vyWorld)>.25 then reason='VERTICAL_SPEED' end
  if not reason then m.reserveSince=m.reserveSince or s.time else m.reserveSince=nil end
  m.reserveSeconds=m.reserveSince and math.max(0,s.time-m.reserveSince) or 0
  m.reserveReady=m.reserveSeconds>=C.liftReserveDwell
@@ -396,7 +405,9 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
     if q.main>=48 and q.cruise and q.forward>.5 and df>.02 and q.main<C.mainMax-8 then
      measure(state,'accel',df/(factor*q.main/C.mainMax),now)
     elseif q.braking and q.main<=-32 and q.forward>1 and prev.forward>1 and math.abs(df)<=4 then
-     measure(state,'brake',math.max(0,-df/factor),now)
+     -- Partial service braking cannot calibrate full available braking.
+     -- Actual lack of deceleration remains safety evidence at any meaningful reverse command.
+     if df>=-.01 or q.main<=-.9*C.mainMax then measure(state,'brake',math.max(0,-df/factor),now) end
     elseif q.cruise and q.main*q.forward>0 and math.abs(q.forward)>=1 and math.abs(df)<.10
       and math.abs(q.main)>=24 and math.abs(q.main)<C.mainMax-8 then
      measure(state,q.forward>0 and 'mainForward' or 'mainReverse',
