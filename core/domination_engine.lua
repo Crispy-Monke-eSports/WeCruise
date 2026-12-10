@@ -123,7 +123,7 @@ local function apply(out,refresh,lease,experiment,stop)
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
-    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil,readback=result.readback,verified=result.verified,writeAccepted=result.writeAccepted,verificationUnavailable=result.verificationUnavailable},result.stale or not ok)
+    Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil,readback=result.readback,stopRetried=result.stopRetried,verified=result.verified,writeAccepted=result.writeAccepted,verificationUnavailable=result.verificationUnavailable},result.stale or not ok)
    end
   end
  end
@@ -365,9 +365,10 @@ function E.setGas(g,s,stillValid,refresh)
    local row={name=bn,started=os.clock()};state.rows[bn]=row
    local ok,err=pcall(function()
     local key=assert(Z.lookup[bn],'unexpected burner name');row.zone=key
+    local pending=pendingGas[bn]
+    local function validTarget(value) return A.finite(value) and value>=0 and value<=C.gasMax end
     H.burner(bn,row,function(target)
-     assert(A.finite(target) and target>=0 and target<=C.gasMax,'invalid target')
-     local pending=pendingGas[bn]
+     assert(validTarget(target),'invalid target')
      if pending then
       row.expected=pending.target
       if target==pending.target then pendingGas[bn]=nil
@@ -376,7 +377,7 @@ function E.setGas(g,s,stillValid,refresh)
        if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..target);pendingGas[bn]=nil end
       end
      end
-    end)
+    end,function(target)return validTarget(target) and (not pending or target==pending.target) end)
     assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey')
     assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
@@ -422,10 +423,8 @@ function E.setGas(g,s,stillValid,refresh)
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
      local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
-     -- Survey 163df9c: all 42 burners read back 5 after a successful
-     -- write of 0. Request the observed hardware minimum, not an
-     -- impossible setpoint. Exact readback validation remains active.
-     target=math.max(g.recoveryFillOnly and r.target or 5,target)
+     -- Use the surveyed controller minimum for every path, including fill-only.
+     target=math.max(C.gasMinTarget,g.recoveryFillOnly and r.target or 0,target)
      local lease=stillValid and function()return stillValid(target>r.target)end or nil
      if lease and not lease() then return end
      if target~=r.target and not pendingGas[r.name] then
@@ -434,7 +433,7 @@ function E.setGas(g,s,stillValid,refresh)
       r.writeStarted=result.started;r.writeFinished=result.finished;r.writeOK=result.ok;r.writeStale=result.stale;r.writeAttempted=result.attempted
       if result.stale then Rec.event('actuator.burner_superseded',{burner=r.name,attempted=result.attempted,ok=result.ok,target=target,previous=r.target}) end
       if result.ok then
-       pendingGas[r.name]={target=target,misses=0};r.expected=target;r.changed=true
+       pendingGas[r.name]={target=result.target,misses=0};r.expected=result.target;r.changed=true
        -- The next gas cycle re-reads the real target before computing new work.
       elseif not result.stale or result.attempted then error(result.error or 'burner write failed') end
      end

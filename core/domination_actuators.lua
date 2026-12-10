@@ -46,6 +46,17 @@ function G.stopMotor(name,lease)
  if not result.ok or result.stale then return result end
  result.writeAccepted=true
  local read,actual=pcall(peripheral.call,path,'getTargetSpeed')
+ if (not read or not A.finite(actual) or actual~=0) and permitted(lease) then
+  result.stopRetried=true
+  if read and A.finite(actual) then
+   -- Zero is idempotent and can be retried once. Never accept nonzero RPM.
+   local retry=G.motor(name,0,lease)
+   retry.started=result.started;retry.stopRetried=true;retry.writeAccepted=true
+   if not retry.ok or retry.stale then return retry end
+   result=retry
+  end
+  read,actual=pcall(peripheral.call,path,'getTargetSpeed')
+ end
  if read and A.finite(actual) then
   result.readback=actual;result.verified=actual==0
   if not result.verified then result.ok=false;result.error='Target readback did not confirm zero' end
@@ -56,6 +67,8 @@ function G.stopMotor(name,lease)
 end
 function G.burner(name,target,lease)
  if not burners[name] or not integer(target) or target<0 or target>C.gasMax then return rejected('Invalid burner target') end
+ -- A requested off level maps to this burner controller's measured floor.
+ target=math.max(C.gasMinTarget,target)
  return apply(target,lease,function() local b=assert(peripheral.wrap(name),'missing burner');b.setTargetAmount(target) end)
 end
 return G

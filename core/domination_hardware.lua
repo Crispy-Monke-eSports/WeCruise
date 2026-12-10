@@ -58,8 +58,15 @@ function H.burnerNames()
  local found={};for _,n in ipairs(peripheral.getNames()) do if n:match(C.burnerPrefix) then found[#found+1]=n end end
  table.sort(found);return found
 end
-function H.burner(name,row,onTarget)
- local b=assert(peripheral.wrap(name),'missing');row.target=b.getTargetAmount()
+function H.burner(name,row,onTarget,acceptTarget)
+ local b=assert(peripheral.wrap(name),'missing')
+ local ok,target=pcall(b.getTargetAmount)
+ if not ok or (acceptTarget and not acceptTarget(target)) then
+  row.targetRetried=true
+  ok,target=pcall(b.getTargetAmount)
+ end
+ if not ok then error(target,0) end
+ row.target=target
  -- Preserve the previous validation/readback ordering; onTarget is a pure
  -- caller-side policy callback and receives no peripheral handle.
  if onTarget then onTarget(row.target) end

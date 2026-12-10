@@ -87,7 +87,7 @@ return {
  -- limits
  mainMax=256, sideMax=256, yawMax=40, alignYawMax=192, degradedMax=96,
  liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
- gasMax=500,
+ gasMinTarget=5,gasMax=500, -- surveyed burner controller minimum
  guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
  seaLevelY=63,seaClearance=1,seaBrakeDelay=1,
  takeoffRise=5,takeoffClearance=6, minTravelClearance=3,

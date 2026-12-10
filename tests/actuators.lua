@@ -120,3 +120,32 @@ local resumed,why=coroutine.resume(running);assert(resumed,why)
 assert(success and not stale and actual[m1]==100 and actual[m2]==100,'harmless feasible new health sample should not reset propulsion')
 peripheral.wrap=originalWrap
 print('PASS: actuator hard limits, stale leases, yielding-write correction and motor reconnect')
+-- Burner minimum is not a tolerance for any rotation controller.
+local burnerName='ship_hot_air_burner_6'
+peripheral.wrap=originalWrap
+local result=G.burner(burnerName,0)
+assert(result.ok and result.target==5 and actual[burnerName]==5)
+local direct=peripheral.call
+local mismatchReads=0
+peripheral.call=function(name,method,target)
+ if name==m1 and method=='getTargetSpeed' then
+  mismatchReads=mismatchReads+1
+  if mismatchReads==1 then return 5 end
+ end
+ return direct(name,method,target)
+end
+local before=attempts
+local stop=G.stopMotor('M1')
+assert(stop.ok and stop.verified and stop.readback==0 and stop.stopRetried and attempts==before+2)
+misreported[m1]=5
+stop=G.stopMotor('M1')
+assert(not stop.ok and not stop.verified and stop.readback==5 and stop.stopRetried)
+misreported[m1]=nil
+local live=true
+peripheral.call=function(name,method,target)
+ if name==m1 and method=='getTargetSpeed' then live=false;return 5 end
+ return direct(name,method,target)
+end
+before=attempts
+stop=G.stopMotor('M1',function()return live end)
+assert(stop.stale and not stop.verified and attempts==before+1,'never retry a superseded motor stop')

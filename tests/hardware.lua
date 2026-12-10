@@ -26,3 +26,21 @@ assert(#H.burnerNames()==1 and H.burnerNames()[1]==burner)
 local aborted={};assert(not pcall(H.burner,burner,aborted,function()error('invalid target')end))
 assert(aborted.target==500 and aborted.volume==nil,'target validation precedes slow reads')
 print('PASS: read-only motor, bearing and burner HAL, optional unknowns and readback ordering')
+-- A flaky read gets one extra attempt, before any slow optional values.
+local count=0
+devices[burner].getTargetAmount=function()
+ count=count+1
+ if count==1 then error('transient read failure') end
+ return C.gasMinTarget
+end
+row={};H.burner(burner,row,function(v) assert(v==C.gasMinTarget) end)
+assert(count==2 and row.targetRetried and row.target==C.gasMinTarget)
+count=0
+devices[burner].getTargetAmount=function()
+ count=count+1;return count==1 and 5 or 30
+end
+row={};H.burner(burner,row,function(v) assert(v==30) end,function(v)return v==30 end)
+assert(count==2 and row.targetRetried and row.target==30)
+count=0
+devices[burner].getTargetAmount=function() count=count+1;error('persistent read failure') end
+assert(not pcall(H.burner,burner,{}) and count==2)
