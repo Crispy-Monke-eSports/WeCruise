@@ -111,9 +111,38 @@ checkCorrection(running)
 running=startBatch(base)
 E.health={time=sample.time,availability={M1=false,M2=true,T1=true},commandable=base.commandable}
 checkCorrection(running)
-running=startBatch(base)
-E.health={time=sample.time,availability=base.availability,commandable=base.commandable,motors={M1={network=23}}}
+local t1=C.motorPrefix..C.motors.T1
+local rawWrap=peripheral.wrap
+local t1Network,t1Anchor=23,42
+peripheral.wrap=function(name)
+ local dev=rawWrap(name)
+ if dev and name==t1 then
+  dev.getNetworkId=function()return t1Network end
+  dev.getSubnetworkAnchorId=function()return t1Anchor end
+ end
+ return dev
+end
+local known=E.pollHealth()
+running=startBatch(known)
+t1Network,t1Anchor=nil,nil
+local gap=E.pollHealth()
+assert(not gap.motors.T1.network and gap.topology.T1.network==23 and gap.commandable.T1)
+local resumed,why=coroutine.resume(running);assert(resumed,why)
+assert(success and not stale and actual[m1]==100 and actual[m2]==100,
+ 'T1 optional identity dropping out must not stop the mains')
+running=startBatch(gap)
+t1Network,t1Anchor=23,42
+E.pollHealth()
+resumed,why=coroutine.resume(running);assert(resumed,why)
+assert(success and not stale and actual[m1]==100 and actual[m2]==100,
+ 'same identity returning after an unknown read is not a topology change')
+t1Network,t1Anchor=nil,nil
+gap=E.pollHealth()
+running=startBatch(gap)
+t1Network,t1Anchor=24,43
+E.pollHealth()
 checkCorrection(running)
+peripheral.wrap=rawWrap
 running=startBatch(base)
 E.health={time=sample.time,availability=base.availability,commandable=base.commandable,stressCaps={main=200}}
 local resumed,why=coroutine.resume(running);assert(resumed,why)

@@ -22,6 +22,10 @@ end
 validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
+-- Optional identities disappear on an unloaded RSC. Keep the last definite
+-- observation only for topology-change detection; raw observations still
+-- drive calibration, stress accounting and every measured budget.
+local observedTopology={}
 local zeroSince,discrepancies,stallSince={},{},{}
 -- The cap is learned per actuator group, with symmetric lift/main allocation.
 -- Persist validated stable caps; only slowly probe upward after a quiet minute.
@@ -197,6 +201,13 @@ function E.pollHealth()
  end
  parallelJobs(jobs)
  snapshot.time=os.clock()
+ snapshot.topology={}
+ for n,m in pairs(snapshot.motors) do
+  local known=observedTopology[n] or {}
+  local row={network=m.network~=nil and m.network or known.network,
+             anchor=m.anchor~=nil and m.anchor or known.anchor}
+  observedTopology[n]=row;snapshot.topology[n]=row
+ end
  if calibration:observe(C,snapshot.motors,stressCaps,snapshot.time) then
   for group in pairs(groupMax) do stressLast[group]=snapshot.time;stressProbe[group]=snapshot.time end
  end
@@ -239,8 +250,12 @@ local function allocationLease(initial,out,original)
    local prior=observed.availability and observed.availability[n]~=false
    local current=h.availability and h.availability[n]~=false
    if prior~=current or (observed.commandable and observed.commandable[n])~=(h.commandable and h.commandable[n]) then return false end
-   local prevMotor=observed.motors and observed.motors[n];local motor=h.motors and h.motors[n]
-   if (prevMotor and prevMotor.network)~=(motor and motor.network) or (prevMotor and prevMotor.anchor)~=(motor and motor.anchor) then return false end
+   local prevMotor=(observed.topology or observed.motors or {})[n]
+   local motor=(h.topology or h.motors or {})[n]
+   if prevMotor and motor then
+    if prevMotor.network~=nil and motor.network~=nil and prevMotor.network~=motor.network then return false end
+    if prevMotor.anchor~=nil and motor.anchor~=nil and prevMotor.anchor~=motor.anchor then return false end
+   end
    local old=value(observed.stressCaps,stressGroup(n))
    local cap=value(h.stressCaps,stressGroup(n))
    -- Raw test overrides can exceed normal hard caps, never evade a
