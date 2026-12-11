@@ -51,5 +51,12 @@ H.refresh(s);s.time=1;s.liftReserve.estimatedAt=1;s.y=165;s.speed=4;s.vzWorld=4;
 local level=M.new();assert(M.start(level,{x=0,z=360,heading=-142,clearance=10},s));level.phase='ALT_HOLD';level.effectiveCruiseY=165
 local entry=M.step(level,s,{ready=true,time=1},{collective=48,saturated=false},1)
 assert(entry.travel and entry.curvedApproach and level.approachCurve,'plan turn at cruise speed rather than repeatedly triggering braking')
-assert(entry.speedLimit>C.approachDescentSpeed,'broad early path retains useful entry speed')
+assert(entry.approachSpeedTarget>C.approachDescentSpeed,'broad early path retains useful entry speed')
+assert(level.approachCurve.blends and #level.approachCurve.blends>0 and level.approachCurve.geometryRadius>32)
+for _,v in ipairs(level.approachCurve.blends) do
+ for _,x in ipairs({v.first,v.last}) do
+  local a,b=Path.sample(level.approachCurve,x-.00001),Path.sample(level.approachCurve,x+.00001)
+  assert(A.norm(a.x-b.x,a.z-b.z)<.001 and math.abs(A.angle(a.heading,b.heading))<.001 and math.abs(a.curvature-b.curvature)<.001,'geometric transitions match tangent and curvature')
+ end
+end
 print('PASS: forward-only terminal path, tangent heading, bounded curvature and live corridor revocation')

@@ -147,7 +147,7 @@ function P.approachMainRPM(s)
  return C.mainMax*(A.finite(main) and A.clamp(main,0,1)^(1/C.thrustExponent) or 1)
 end
 function P.approachSpeed(s)
- return math.min(C.approachStraightMax,math.max(s.speed or 0,C.referenceSpeed*math.sqrt(P.factor(s))))
+ return math.min(C.approachStraightMax,C.referenceSpeed*math.sqrt(P.factor(s))+2)
 end
 function P.approachYawRate(s)
  local available=s.braking and s.braking.main

@@ -205,6 +205,11 @@ function E.pollHealth()
    end
   end
  end
+ -- Sample the meter concurrently with the RSC reads. This shortens
+ -- the revision fence without delaying the fast control coroutine.
+ local meters={}
+ local meterRevisions=State.copy(revisions);local meterWriting=State.copy(writing)
+ jobs[#jobs+1]=function() snapshot.meterStarted=os.clock();meters=H.kineticMeters();snapshot.meterFinished=os.clock() end
  parallelJobs(jobs)
  snapshot.time=os.clock()
  snapshot.topology={}
@@ -221,11 +226,11 @@ function E.pollHealth()
  derate(snapshot,snapshot.time)
  calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
  snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups,networkUnverified=calibration.networkUnverified or nil}
- local meters=H.kineticMeters();snapshot.meters=meters
+ snapshot.meters=meters
  -- A meter and its charged targets must describe the same command
  -- revision. Do not mix a pre-write target with a post-write stress value.
  local coherent=true
- for n,m in pairs(snapshot.motors) do if m.inFlight or writing[n] or m.observedRevision~=revisions[n] then coherent=false;break end end
+ for n,m in pairs(snapshot.motors) do if m.inFlight or writing[n] or meterWriting[n] or m.observedRevision~=revisions[n] or meterRevisions[n]~=revisions[n] then coherent=false;break end end
  local measured=coherent and K.budgets(snapshot.motors,meters,snapshot.topology) or {}
  snapshot.publishedAt=os.clock()
  if next(measured) then

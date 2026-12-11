@@ -222,11 +222,12 @@ function K.protect(s,g)
   if A.finite(safe.y) and safe.y>s.y+.5 then
    safe.descentLimit=0
    if not u or u<safe.y-s.y+10 then curveBlocked=true;safe.approachAbortReason='ROOF_FOR_ALTITUDE_CORRECTION' end
-   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
+   safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or math.huge,math.max(C.approachDescentSpeed,speed))
   end
   local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),P.approachSpeed(s),P.approachMainRPM(s)) or P.approachSpeed(s)
-  safe.speedLimit=math.min(safe.speedLimit or math.huge,arc)
+  safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or safe.speedLimit or math.huge,arc)
   if P.lift(s) and P.lift(s).headroom<P.reserveRequired(s,true) then
+   safe.approachSpeedTarget=math.min(safe.approachSpeedTarget,math.max(C.approachDescentSpeed,speed))
    safe.descentLimit=math.min(safe.descentLimit or C.transitSinkMax,math.max(.18,-vy))
   end
  end

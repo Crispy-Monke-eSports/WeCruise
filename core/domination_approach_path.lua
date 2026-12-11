@@ -42,7 +42,7 @@ function B.candidates(s,d,r)
  return valid
 end
 function B.plan(s,d,r) local paths=B.candidates(s,d,r);return paths and paths[1] end
-function B.sample(p,distance)
+local function rawSample(p,distance)
  local x,z=p.x,p.z;local theta=pi/2-math.rad(p.heading)
  local left=A.clamp(distance,0,p.length);local curvature=0
  for i=1,#p.segments do
@@ -50,15 +50,66 @@ function B.sample(p,distance)
   local sign=k=='L' and 1 or k=='R' and -1 or 0
   if sign==0 then x=x+n*math.cos(theta);z=z+n*math.sin(theta)
   else
-   local r=sign*p.radius;local nextTheta=theta+n/r
+   local r=sign*(p.geometryRadius or p.radius);local nextTheta=theta+n/r
    x=x+r*(math.sin(nextTheta)-math.sin(theta));z=z+r*(math.cos(theta)-math.cos(nextTheta));theta=nextTheta
   end
   left=left-n
-  curvature=-sign/p.radius
+  curvature=-sign/(p.geometryRadius or p.radius)
   if left<1e-8 and n<length-1e-8 then break end
  end
  if distance>=p.length-1e-6 then curvature=0 end
  return {x=x,z=z,heading=math.deg(pi/2-theta),curvature=curvature}
+end
+-- Quintic Hermite transitions match position, tangent AND curvature
+-- at both ends. The parameter is nominal arc length; a sampled lower
+-- metric bound is retained for conservative stopping distances.
+local function coefficients(p0,p1,d0,d1,a0,a1)
+ local a=a0/2;local u=p1-p0-d0-a;local v=d1-d0-2*a;local w=a1-2*a
+ return {p0,d0,a,10*u-4*v+.5*w,-15*u+7*v-w,6*u-3*v+.5*w}
+end
+local function evaluate(c,t)
+ local x=c[1]+t*(c[2]+t*(c[3]+t*(c[4]+t*(c[5]+t*c[6]))))
+ local d=c[2]+t*(2*c[3]+t*(3*c[4]+t*(4*c[5]+t*5*c[6])))
+ local a=2*c[3]+t*(6*c[4]+t*(12*c[5]+t*20*c[6]))
+ return x,d,a
+end
+local function blended(v,distance)
+ local t=A.clamp((distance-v.first)/(v.last-v.first),0,1)
+ local x,dx,ax=evaluate(v.x,t);local z,dz,az=evaluate(v.z,t)
+ local speed=norm(dx,dz)
+ return {x=x,z=z,heading=math.deg(atan(dx,dz)),curvature=(dz*ax-dx*az)/math.max(1e-9,speed^3),metric=speed/(v.last-v.first)}
+end
+function B.sample(p,distance)
+ for _,v in ipairs(p.blends or {}) do if distance>=v.first and distance<=v.last then return blended(v,distance) end end
+ return rawSample(p,distance)
+end
+function B.smooth(p)
+ local blends={};local at=0;local maxCurvature=1/p.radius;local metric=1
+ for i=1,#p.segments-1 do
+  at=at+p.segments[i]
+  local left,right=p.kinds:sub(i,i),p.kinds:sub(i+1,i+1)
+  if left~=right then
+   local span=math.min(12,p.segments[i]/3,p.segments[i+1]/3)
+   if span<.15 then return nil end
+   local first,last=at-span,at+span
+   local a,b=rawSample(p,first),rawSample(p,last)
+   local h,j=math.rad(a.heading),math.rad(b.heading);local w=last-first
+   local v={first=first,last=last,
+    x=coefficients(a.x,b.x,w*math.sin(h),w*math.sin(j),w*w*a.curvature*math.cos(h),w*w*b.curvature*math.cos(j)),
+    z=coefficients(a.z,b.z,w*math.cos(h),w*math.cos(j),-w*w*a.curvature*math.sin(h),-w*w*b.curvature*math.sin(j))}
+   for n=0,32 do
+    local q=blended(v,first+w*n/32)
+    if not A.finite(q.curvature) or q.metric<.85 or q.metric>1.15 then return nil end
+    maxCurvature=math.max(maxCurvature,math.abs(q.curvature)*1.03)
+    metric=math.min(metric,q.metric*.99)
+   end
+   blends[#blends+1]=v
+  end
+ end
+ local radius=1/maxCurvature
+ if radius<C.approachCurveRadius-1e-6 then return nil end
+ p.geometryRadius=p.radius;p.radius=radius;p.blends=blends;p.distanceScale=metric
+ return p
 end
 -- Speed planning shares the live yaw and horizontal braking envelope.
 function B.arcSpeed(radius,yawRate,maximum,mainRPM)
@@ -74,15 +125,19 @@ end
 function B.speedAt(p,distance,maximum,yawRate,brake,delay,mainRPM)
  local arc=B.arcSpeed(p.radius,yawRate,maximum,mainRPM)
  local comfort=math.min(brake,C.approachComfortDecel)
- local cap=math.min(maximum,limitAt(p.length-distance,0,comfort,delay))
+ local metric=p.distanceScale or 1
+ local cap=math.min(maximum,limitAt((p.length-distance)*metric,0,comfort,delay))
  local start=0
  for i=1,#p.segments do
   local finish=start+p.segments[i]
   if finish>distance+1e-8 and p.segments[i]>1e-8 then
    local target=p.kinds:sub(i,i)=='S' and maximum or arc
-   cap=math.min(cap,limitAt(start-distance,target,comfort,delay))
+   cap=math.min(cap,limitAt((start-distance)*metric,target,comfort,delay))
   end
   start=finish
+ end
+ for _,v in ipairs(p.blends or {}) do
+  if distance<v.last then cap=math.min(cap,limitAt((v.first-distance)*metric,arc,comfort,delay)) end
  end
  return math.max(0,cap)
 end
@@ -101,20 +156,29 @@ end
 -- Finish the turn before the destination. A straight final leg provides
 -- time to unwind yaw and correct cross-track drift before capture.
 function B.terminalCandidates(s,d,r,straight,lead)
- lead=lead or 0
+ lead=math.max(8,lead or 0)
  local startHeading=math.rad(s.heading)
  local start={x=s.x+lead*math.sin(startHeading),z=s.z+lead*math.cos(startHeading),heading=s.heading}
  local h=math.rad(d.heading)
  local entry={x=d.x-straight*math.sin(h),z=d.z-straight*math.cos(h),heading=d.heading}
- local paths=B.candidates(start,entry,r) or {}
+ local paths=B.candidates(start,entry,r) or {};local valid={}
  for _,p in ipairs(paths) do
   p.turnEnd=p.length;p.finalStraight=straight;p.kinds=p.kinds..'S';p.segments[4]=straight;p.length=p.length+straight
   p.endX,p.endZ=d.x,d.z
   if lead>0 then
    p.kinds='S'..p.kinds;table.insert(p.segments,1,lead);p.length=p.length+lead;p.turnEnd=p.turnEnd+lead;p.x,p.z=s.x,s.z;p.entryStraight=lead
   end
+  -- Remove zero-length words and merge adjacent straights before smoothing.
+  local kinds,segments='',{}
+  for i,len in ipairs(p.segments) do if len>1e-6 then
+   local kind=p.kinds:sub(i,i)
+   if kinds:sub(-1)==kind then segments[#segments]=segments[#segments]+len else kinds=kinds..kind;segments[#segments+1]=len end
+  end end
+  p.kinds,p.segments=kinds,segments
+  local smooth=B.smooth(p)
+  if smooth then valid[#valid+1]=smooth end
  end
- return paths
+ return valid
 end
 function B.choose(s,d,options)
  local distance=norm(d.x-s.x,d.z-s.z);local best
@@ -128,8 +192,8 @@ function B.choose(s,d,options)
     -- prolonged high yaw demand and short transitions rather than assuming
     -- independent longitudinal and rotational actuators.
     local arc=0;for i,k in ipairs(p.segments) do if p.kinds:sub(i,i)~='S' then arc=arc+k end end
-    local turnSpeed=B.arcSpeed(radius,options.yawRate,options.maximum,options.mainRPM)
-    local share=math.min(1,math.deg(turnSpeed/radius)*C.yawKd/C.mainMax)
+    local turnSpeed=B.arcSpeed(p.radius,options.yawRate,options.maximum,options.mainRPM)
+    local share=math.min(1,math.deg(turnSpeed/p.radius)*C.yawKd/C.mainMax)
     local coupling=arc/math.max(.1,turnSpeed)*share*.7
     local estimate=math.max(horizontal+coupling,options.verticalSeconds or 0)+options.finalSeconds
     local entryCap=B.speedAt(p,0,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
@@ -176,9 +240,11 @@ function B.track(p,s)
  if p.finalStraight and p.progress>=p.turnEnd then heading=p.endHeading+A.angle(heading,p.endHeading)*weight end
  -- Blend the rate feedforward across each geometric junction. The path
  -- itself remains exact Dubins geometry; this is a bounded command blend.
- local span=math.max(3,(s.speed or 0)*3);local curvature=0
- for i=-2,2 do curvature=curvature+B.sample(p,p.progress+i*span/2).curvature/5 end
+ local span=math.max(3,(s.speed or 0)*3);local curvature=here.curvature
+ if not p.blends then
+  curvature=0;for i=-2,2 do curvature=curvature+B.sample(p,p.progress+i*span/2).curvature/5 end
+ end
  if p.turnEnd and p.progress>=p.turnEnd+span then curvature=0 end
- return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain,crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
+ return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain*(p.distanceScale or 1),crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
 end
 return B

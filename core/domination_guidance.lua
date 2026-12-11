@@ -186,7 +186,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local lowReserve=lift.headroom<P.reserveRequired(s,true)
  if rising or lowReserve then speed=math.min(speed,math.max(C.approachDescentSpeed,s.speed)) end
  local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
-  transitDescent=s.y>y+.05 or nil,curveClimb=rising or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=speed,
+  transitDescent=s.y>y+.05 or nil,curveClimb=rising or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=maximum,approachSpeedTarget=speed,
   approachRemaining=q.remaining,approachEndX=d.x,approachEndZ=d.z,approachEndHeading=m.arrivalHeading,
   approachCurvature=q.curvature,approachRadius=active.radius,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachEstimatedSeconds=active.estimatedSeconds,

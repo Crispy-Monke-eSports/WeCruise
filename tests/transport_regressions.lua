@@ -14,6 +14,9 @@ s.vzWorld=0;s.speed=0;s.y=130;s.time=2;H.refresh(s)
 local climb=M.new();assert(M.start(climb,d,s))
 climb.effectiveCruiseY=C.cruiseY;climb.departY=C.cruiseY
 s.vyWorld=.5;s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=5}
+local entry=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(not entry.climbTransit,'do not switch on a single qualified sample')
+s.time=s.time+C.approachEntryDwell+.05;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local goal=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(goal.climbTransit and goal.travel and goal.speedLimit<=C.approachDescentSpeed and climb.reserveAvailable)
 s.radar.groups.up.ready=false
@@ -69,6 +72,10 @@ test.radar.groups.up.ready=false
 local escalated=V.liftRecovery(rec,test,intent,ctx,10)
 assert(escalated and not escalated.transit,'missing corridor forces ordinary recovery')
 H.refresh(test)
+local clear=H.pose({x=0,z=0,y=165,time=12,heading=0,vyWorld=-.84,tilt=.13,rollRate=1.38,pitchRate=0});H.scan(clear,70)
+local _,sinkLimit=V.limits(clear,120,false)
+assert(sinkLimit>=C.transitSinkMax,'isolated roll-rate spike high above terrain does not force near-ground sink limit')
+local _,landingLimit=V.limits(clear,120,true);assert(landingLimit<=C.descentNear,'final landing retains strict rate gate')
 local v,a=V.reference(0,0,-.8,.1,true)
 assert(v<0 and math.abs(v)<=C.verticalJerk*.01+1e-8)
 assert(V.reference(v,a,0,.1,true)==0,'hard descent limit must bypass comfort ramp')

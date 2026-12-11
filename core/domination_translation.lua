@@ -4,7 +4,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
  local detail={};local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
- local appliedSideCap=0;local strongSide=false
+ local appliedSideCap=0;local strongSide=false;local hardSpeed
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local model=health.flightModel
@@ -24,6 +24,14 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local nominal=fullPowerCruise and math.huge or (g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or .35)
   speedGoal=math.min(nominal,0.32*pathDistance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
+  hardSpeed=speedGoal
+  if g.curvedApproach then
+   local desired=math.min(hardSpeed,g.approachSpeedTarget or hardSpeed)
+   local old=f.approachSpeedRef or s.speed
+   local rate=desired<old and C.approachComfortDecel or C.approachComfortAccel
+   f.approachSpeedRef=math.min(hardSpeed,slew(old,desired,rate,dt))
+   speedGoal=f.approachSpeedRef;detail.approachSpeedTarget=desired;detail.approachHardSpeed=hardSpeed
+  else f.approachSpeedRef=nil end
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
   -- Seek the maximum currently permitted RPM whenever there is sufficient
@@ -80,6 +88,13 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local sideGain=strongSide and C.localSideKp or (g.travel and 180 or 110)
   local precisionGain=g.arrivalPrecision and (g.precisionDriveLimit or 0)>C.arrivalPrecisionRPM and 120 or 45
   local demand=(g.travel and 120 or precisionGain)*forwardError
+  if g.curvedApproach and not emergencyBrake then
+   -- Ordinary drag compensation preserves speed without demanding a large
+   -- steady error. Safety caps below still dominate this nominal reference.
+   local gain=model and model.mainForward
+   gain=A.finite(gain) and math.min(gain,C.approachForwardRPMPerSpeed) or C.approachForwardRPMPerSpeed
+   demand=demand+clamp(gain*forwardTarget,0,cap)
+  end
   detail.forwardError=forwardError;detail.sideError=sideError;detail.forwardP=demand;detail.sideP=sideGain*sideError;detail.strongSide=not not strongSide;detail.turnScale=turnScale;detail.forwardCap=cap;detail.sideCap=sideCap;detail.nominalSpeed=A.finite(nominal) and nominal or nil;detail.distanceSpeed=.32*distance;detail.protectedSpeed=g.speedLimit;detail.radarSpeed=g.radarSpeedLimit;detail.stoppingMargin=g.forwardStoppingMargin;detail.physicsFactor=P.factor(s)
   if cruiseBiasActive then
    local bias=f.cruiseBias or 0
@@ -122,13 +137,13 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
   -- demand immediately if already at/above the available envelope.
-  if g.travel and s.speed>=speedGoal then m=C.forwardSign*math.min(0,m*C.forwardSign) end
+  if g.travel and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) then m=C.forwardSign*math.min(0,m*C.forwardSign) end
   -- Controlled service counter-thrust for a shrinking destination envelope;
   -- actual force is still limited by stability and the live motor allocation.
   -- No reverse acceleration is introduced at rest.
-  if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
-   local width=g.curvedApproach and 2.5 or 1.2
-   m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/width,0,1)))
+  local brakeGoal=g.curvedApproach and hardSpeed or speedGoal
+  if g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0 then
+   m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-brakeGoal)/1.2,0,1)))
   end
   local sideFF=0
   if strongSide and math.abs(sideTarget)>.001 then
@@ -177,7 +192,8 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
  end
  if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil;f.previousForwardDemand=nil end
- if g and g.travel and speedGoal and s.speed>=speedGoal and f.main*C.forwardSign>0 then f.main=0 end
+ if g and g.travel and speedGoal and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) and f.main*C.forwardSign>0 then f.main=0 end
+ if not g or not g.curvedApproach then f.approachSpeedRef=nil end
  if g and g.overlapTurn and (warning or health.degraded or hardFault) and f.main*C.forwardSign>0 then f.main=0 end
  if g and g.axisLimits and not emergencyBrake then
   local a=g.axisLimits;local along=detail.forwardVelocity or 0;local side=detail.sideVelocity or 0
