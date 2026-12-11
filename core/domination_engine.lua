@@ -369,6 +369,7 @@ function E.performanceStatus(now,generation,s,ctx)
 end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}
+local chamberValidation={}
 function E.pollBearings()
  local started=os.clock();local commands=State.copy(E.cmd);local rev=State.copy(revisions)
  local rows=H.bearingRows()
@@ -393,6 +394,12 @@ end
 function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
+ -- Per-device health/target every cycle; shared chamber values once per
+ -- validated zone. Reconciliation and periodic topology checks read all.
+ local full=not chamberValidation.time or state.time-chamberValidation.time>=10 or reconcile~=nil
+  or chamberValidation.signature~=table.concat(list,'|')
+ local representatives={};for _,key in ipairs(Z.order) do representatives[Z.zones[key].names[1]]=true end
+ state.fullChamberPoll=full and true or false
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
  if #list~=C.burnerCount then issue('Burners',#list..'/'..C.burnerCount..' connected') end
  for _,key in ipairs(Z.order) do state.zones[key]={commanded=0,count=0,capacity=Z.zones[key].capacity} end
@@ -413,16 +420,46 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
        if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..target);pendingGas[bn]=nil end
       end
      end
-    end,function(target)return validTarget(target) and (not pending or target==pending.target) end)
-    assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey')
+    end,function(target)return validTarget(target) and (not pending or target==pending.target) end,full or representatives[bn])
+    if row.sharedStarted then assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey') end
     assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
-    if row.signal~=15 or type(row.attached)~='boolean' or type(row.active)~='boolean' or not A.finite(row.volume) or not A.finite(row.volumeTarget) then state.degraded=true end
+    if row.signal~=15 or type(row.attached)~='boolean' or type(row.active)~='boolean' or (row.sharedStarted and (not A.finite(row.volume) or not A.finite(row.volumeTarget))) then state.degraded=true end
    end)
    row.finished=os.clock();if not ok then row.error=tostring(err);issue(bn,row.error) end
   end
  end
  parallelJobs(jobs)
+ -- A failed/missing representative does not fabricate chamber data. Try
+ -- another healthy mapped burner; revalidate membership on the next cycle.
+ for _,key in ipairs(Z.order) do
+  local spec=Z.zones[key];local shared
+  local function valid(r) return r and not r.error and r.capacity==spec.capacity and A.finite(r.volume) and A.finite(r.volumeTarget) end
+  for _,n in ipairs(spec.names) do local r=state.rows[n];if valid(r) then shared=r;break end end
+  if not shared and not full then
+   chamberValidation={}
+   for _,n in ipairs(spec.names) do local r=state.rows[n]
+    if r and not r.error and not r.sharedStarted then
+     local ok=pcall(H.burnerChamber,n,r);if ok and valid(r) then shared=r;break end
+    end
+   end
+  end
+  if shared then
+   for _,n in ipairs(spec.names) do local r=state.rows[n]
+    if r and not r.error then
+     if not r.sharedStarted then
+      r.sharedFrom=shared.name;r.sharedStarted=shared.sharedStarted;r.sharedFinished=shared.sharedFinished
+      for _,f in ipairs({'volume','volumeTarget','capacity','lift','change'}) do r[f]=shared[f] end
+     elseif full and valid(r) and (math.abs(r.volume-shared.volume)>math.max(10,spec.capacity*.05) or math.abs(r.volumeTarget-shared.volumeTarget)>math.max(10,spec.capacity*.05)) then
+      state.degraded=true;chamberValidation={}
+     end
+    end
+   end
+  else state.degraded=true;chamberValidation={} end
+ end
+ if full and not state.fault and not state.degraded then chamberValidation={time=state.time,signature=table.concat(list,'|')} end
+ if state.fault or state.degraded then chamberValidation={} end
+ state.measuredFinished=os.clock()
  -- Validate exact mapped burner names and surveyed chamber capacities.
  local total=0
  for _,key in ipairs(Z.order) do

@@ -58,7 +58,19 @@ function H.burnerNames()
  local found={};for _,n in ipairs(peripheral.getNames()) do if n:match(C.burnerPrefix) then found[#found+1]=n end end
  table.sort(found);return found
 end
-function H.burner(name,row,onTarget,acceptTarget)
+local function chamber(b,row)
+ row.sharedStarted=os.clock()
+ parallelJobs({function() row.volume=optional(b,'getBalloonFilledVolume') end,
+  function() row.volumeTarget=optional(b,'getBalloonTargetVolume') end,
+  function() row.capacity=optional(b,'getBalloonCapacity') end,
+  function() row.lift=optional(b,'getBalloonLift') end,
+  function() row.change=optional(b,'getBalloonVolumeChange') end})
+ row.sharedFinished=os.clock()
+end
+function H.burnerChamber(name,row)
+ local b=assert(peripheral.wrap(name),'missing');chamber(b,row)
+end
+function H.burner(name,row,onTarget,acceptTarget,shared)
  local b=assert(peripheral.wrap(name),'missing')
  local ok,target=pcall(b.getTargetAmount)
  if not ok or (acceptTarget and not acceptTarget(target)) then
@@ -70,8 +82,10 @@ function H.burner(name,row,onTarget,acceptTarget)
  -- Preserve the previous validation/readback ordering; onTarget is a pure
  -- caller-side policy callback and receives no peripheral handle.
  if onTarget then onTarget(row.target) end
- row.active=optional(b,'isActive');row.attached=optional(b,'hasBalloon');row.signal=optional(b,'getSignalStrength')
- row.volume=optional(b,'getBalloonFilledVolume');row.volumeTarget=optional(b,'getBalloonTargetVolume');row.capacity=optional(b,'getBalloonCapacity')
- row.output=optional(b,'getGasOutput');row.lift=optional(b,'getBalloonLift');row.change=optional(b,'getBalloonVolumeChange')
+ parallelJobs({function() row.active=optional(b,'isActive') end,
+  function() row.attached=optional(b,'hasBalloon') end,
+  function() row.signal=optional(b,'getSignalStrength') end,
+  function() row.output=optional(b,'getGasOutput') end,
+  function() if shared~=false then chamber(b,row) end end})
 end
 return H

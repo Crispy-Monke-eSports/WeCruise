@@ -41,12 +41,20 @@ end
 function G.offset(s,x,y,z)
  return A.rot(s.q,x+G.origin[1]-s.pivot[1],y+G.origin[2]-s.pivot[2],z+G.origin[3]-s.pivot[3])
 end
+-- Geometry is independent of route authority and time. Cache only the
+-- pure numerical envelope, keyed by every mutable input, even in replay.
+local lastEnvelope
 function G.envelope(s)
  if not G.validPose(s) then return nil end
+ local p,q=s.pivot,s.q;local old=lastEnvelope
+ if old and old[1]==p[1] and old[2]==p[2] and old[3]==p[3] and old[4]==q.w and old[5]==q.x and old[6]==q.y and old[7]==q.z then
+  return old[8],old[9],old[10]
+ end
  local low,high,radius=math.huge,-math.huge,0
  for _,x in ipairs({G.bounds[1][1],G.bounds[2][1]}) do for _,y in ipairs({G.bounds[1][2],G.bounds[2][2]}) do for _,z in ipairs({G.bounds[1][3],G.bounds[2][3]}) do
   local dx,dy,dz=G.offset(s,x,y,z);low=math.min(low,dy);high=math.max(high,dy);radius=math.max(radius,A.norm(dx,dy,dz))
  end end end
+ lastEnvelope={p[1],p[2],p[3],q.w,q.x,q.y,q.z,low,high,radius}
  return low,high,radius
 end
 function G.lowest(s) local low=G.envelope(s);return low end

@@ -292,7 +292,7 @@ local function stabilize()
    local ran,good,why,h,stale=pcall(E.update,s,g,function(out)return Safety.valid(decision,freshBrakePose(sample),flight.generation,os.clock(),E.healthForFlight(os.clock(),g),out)end,decision,motorGen)
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
-   Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt})
+   Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
    elseif stale then
@@ -387,7 +387,7 @@ local function navigate()
     end
    end
   end
-  runtime:heartbeat('Navigation',cycleStarted);sleep(0.1)
+  runtime:heartbeat('Navigation',cycleStarted);sleep(math.max(0,0.1-(os.clock()-cycleStarted)))
  end
 end
 local function monitorHealth()
@@ -396,7 +396,7 @@ local function monitorHealth()
   local ok,h=pcall(E.pollHealth)
   if ok then Rec.record('motor_health',h);report('Hardware',#h.issues>0 and table.concat(h.issues,'; ') or h.degraded and 'Kinetic telemetry incomplete - limited cruise' or nil)
   else report('Hardware',tostring(h)) end
-  runtime:heartbeat('Health',cycleStarted);sleep(C.healthInterval)
+  runtime:heartbeat('Health',cycleStarted);sleep(math.max(0,C.healthInterval-(os.clock()-cycleStarted)))
  end
 end
 local function gasCycle(reconcile)
@@ -428,7 +428,7 @@ local function gasLoop()
   -- Once, without sleeping or reusing the revoked intent. A second
   -- supersession is left to ordinary sampling, not an unbounded retry.
   if staleVent then gasCycle(staleVent) end
-  runtime:heartbeat('Gas',cycleStarted);sleep(C.gasInterval)
+  runtime:heartbeat('Gas',cycleStarted);sleep(math.max(0,C.gasInterval-(os.clock()-cycleStarted)))
  end
 end
 
@@ -719,7 +719,7 @@ local function pressure()
   if ok==true then report('Pressure',nil) elseif ok==false then report('Pressure',why or 'Pressure read failed') end
   local okPhysics=S.pollPhysics();report('Physics',not okPhysics and 'Mass/inertia unavailable' or nil)
   Rec.record('physics',{physics=S.physics,pressure=S.pressure,pressureTime=S.pressureTime,braking=E.brakingEnvelope(os.clock()),flightModel=E.flightModel})
-  runtime:heartbeat('Pressure',cycleStarted);sleep(C.pressureInterval)
+  runtime:heartbeat('Pressure',cycleStarted);sleep(math.max(0,C.pressureInterval-(os.clock()-cycleStarted)))
  end
 end
 local function bearings()
@@ -727,7 +727,7 @@ local function bearings()
   local cycleStarted=os.clock()
   local b=E.pollBearings();Rec.record('bearings',b)
   report('Bearings',b.limited and ('Sustained propeller stop - limited cruise: '..table.concat(b.stalled,', ')) or nil)
-  runtime:heartbeat('Bearings',cycleStarted);sleep(1)
+  runtime:heartbeat('Bearings',cycleStarted);sleep(math.max(0,1-(os.clock()-cycleStarted)))
  end
 end
 local function recorderLoop()

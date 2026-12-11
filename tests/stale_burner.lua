@@ -96,4 +96,13 @@ end)
 assert(not deniedBefore.fault and #writes==writesBefore and E.gasPlan==before,'pre-write revocation cannot commit outer integrator')
 local rejected=0;for _,r in pairs(deniedBefore.rows) do if r.writeRejected then rejected=rejected+1 end end
 assert(rejected>0,'fixture exercises pre-write rejection')
+-- Full survey pass and the ordinary four-representative poll retain per-burner targets.
+local calls=0
+for _,dev in pairs(devices) do local f=dev.getBalloonCapacity;dev.getBalloonCapacity=function() calls=calls+1;return f() end end
+pose.time=pose.time+11;F.scan(pose,70)
+local firstPoll=E.setGas(nil,pose);assert(firstPoll.fullChamberPoll and calls==42 and firstPoll.ready)
+calls=0;pose.time=pose.time+.75
+local fastPoll=E.setGas(nil,pose);assert(not fastPoll.fullChamberPoll and calls==4 and fastPoll.ready)
+for _,row in pairs(fastPoll.rows) do assert(row.capacity and row.target and row.sharedStarted) end
+assert(fastPoll.measuredAt<=fastPoll.publishedAt)
 print('PASS: late vent readback, HOLD/roof fencing and one authorized corrective fill')
