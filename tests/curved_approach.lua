@@ -27,7 +27,7 @@ local endpoint=Path.sample(m.approachCurve,m.approachCurve.length)
 assert(A.norm(endpoint.x,endpoint.z-300)<.001 and math.abs(A.angle(endpoint.heading,-142))<.001 and endpoint.curvature==0)
 assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)
 -- Terrain rises four blocks while the ship is still tracking the curve.
-local original=m.approachCurve;s.y=g.y-.7;s.time=1.1;H.scan(s,99);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
+local original=m.approachCurve;local routeId=m.routeV2.id;local legRevision=m.routeV2.legRevision;s.y=g.y-.7;s.time=1.1;H.scan(s,99);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
 local raised=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(raised.curvedApproach and raised.curveClimb and raised.y>g.y+2 and raised.descentLimit==0 and m.approachCurve==original and not m.approachCurveFailed,'terrain correction preserves horizontal plan')
 g=raised
@@ -35,7 +35,7 @@ s.radar.groups.port.ready=false
 local safe=V.protect(s,g)
 assert(safe.radarHold and not safe.curvedApproach and not safe.transitDescent and safe.descentLimit==0)
 local paused=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
-assert(paused.brakeOnly and paused.approachAbortReason and m.approachCurvePause and not m.approachCurveFailed)
+assert(paused.brakeOnly and paused.approachAbortReason and m.approachExecution and m.approachExecution.mode=='BRAKE' and m.approachCurve==original and not m.approachCurveFailed)
 assert(m.approachCurveCommitted and (m.approachCurveAttempts or 0)==0,'missing radar is not a failed geometric plan')
 s.y=165;s.speed=0;s.vzWorld=0;s.yawRate=0;s.time=2;H.refresh(s);s.liftReserve.estimatedAt=s.time
 M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
@@ -45,7 +45,7 @@ s.time=2+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.t
 local originalWindow=C.approachPlanningMax;C.approachPlanningMax=250
 local retry=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 C.approachPlanningMax=originalWindow
-assert(retry.curvedApproach and m.approachCurve and m.approachCurve~=original,'replan from a newly verified stopped pose')
+assert(retry.curvedApproach and m.approachCurve and m.approachCurve==original,'resume existing geometry from a newly verified pose')
 for i=1,3 do
  s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time;s.radar.groups.port.ready=false
  local p=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
@@ -54,7 +54,7 @@ for i=1,3 do
  M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
  s.time=s.time+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
  local resumed=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
- assert(resumed.curvedApproach and m.approachCurve and m.approachCurveCommitted,'reacquire committed approach '..i)
+ assert(resumed.curvedApproach and m.approachCurve==original and m.approachCurveCommitted and m.routeV2.id==routeId and m.routeV2.legRevision==legRevision,'reacquire committed approach without changing route '..i)
 end
 -- A revision-qualified retained reserve is allowed only on this already
 -- active curve; do not lower altitude or request a new acceleration.

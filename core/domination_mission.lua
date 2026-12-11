@@ -3,7 +3,7 @@ local M={guard=C.guardY,minY=C.minY,minClearance=1,maxClearance=255,clearanceTol
 local finite,clamp=A.finite,A.clamp
 local V=require('domination_vertical');local P=require('domination_performance');local D=require('domination_avoidance');local R=require('domination_radar')
 local Landing=require('domination_arrival')
-local Search=require('domination_site_search');local Guidance=require('domination_guidance');local Test=require('domination_test_flight')
+local Search=require('domination_site_search');local Guidance=require('domination_guidance');local Test=require('domination_test_flight');local Path=require('domination_approach_path')
 local headings={north=180,south=0,west=270,east=90}
 function M.new() return {phase='STANDBY',message='Attitude hold - awaiting destination'} end
 function M.validate(d)
@@ -54,7 +54,7 @@ function M.start(m,d,s)
  if localY then m.effectiveCruiseY=localY
  else local dynamic=Guidance.dynamicAltitude(s,dest);if dynamic then m.effectiveCruiseY=dynamic;m.dynamicCruise=true end end
  m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
- m.siteSearch=nil;m.recordingStarted=false
+ m.siteSearch=nil;m.recordingStarted=false;m.routeV2=nil;Path.route(m,s)
  if m.distanceTotal<=1 and Guidance.terrain(s) and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable then
   m.phase,m.message='ALIGN','Direct arrival - assessing local clearance'
   m.effectiveCruiseY=s.y
@@ -62,6 +62,7 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
+ m.routeV2=nil
  m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.departCurve=nil;m.departCurveStatus=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveRetryAt=nil;m.departCurveComplete=nil;m.departCurveLevel=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachCurveCommitted=nil;m.approachExecution=nil;m.approachCurveRecoveryPending=nil;m.realignEscape=nil;m.realignEscapeAttempts=nil;m.realignBlockedSince=nil;m.approachCurveComplete=nil;m.approachPauseHard=nil;m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil;m.approachHeightTime=nil;m.approachCurvePause=nil;m.approachPauseY=nil;m.approachCurveReadySince=nil;m.approachCurveAttempts=nil;m.approachCurveAbortReason=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
@@ -92,6 +93,7 @@ end
 -- Never restore stale descent permission or rotate during a renewed climb.
 function M.resume(m,s)
  if not m.dest then return end
+ m.routeV2=nil;Path.route(m,s)
  local resumeTest=m.testFlight and m.testFlight.stage~='RETURN' and Test.resume(m,s)
  D.reset(m)
  local prior=m.phase;local wasReturning=m.returning==true
@@ -233,9 +235,11 @@ function M.step(m,s,gas,diag,now,searchClock)
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN' or m.phase=='DESCEND') then
   g.verticalCoordinated=true
  end
+ Path.describeRoute(m,s,g)
  local proposal=g
  local proposalPhase=m.phase
  g=V.protect(s,g)
+ Path.describeRoute(m,s,g)
  if m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
  -- Only commit completion after the final actuator safety guard has accepted
  -- the goal; otherwise the blackbox could record arrived without its event.
@@ -301,7 +305,7 @@ function M.status(m,s,radar)
  if search and search.stage~='SELECTED' and search.stage~='COMPLETE' then effective={x=search.origin.x,z=search.origin.z,label=search.origin.label,heading=search.heading,clearance=search.clearance} end
  local progress=m.distanceTotal and m.distanceTotal>0 and rem and clamp(1-rem/m.distanceTotal,0,1) or 0
  if m.phase=='ARRIVED' then progress=1 end
- return {phase=m.phase,departureMode=m.departureMode,testFlight=m.testFlight,parkedStatus=m.parkedStatus,arrivalNotSettled=m.arrivalNotSettled,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=effective,candidateTarget=candidate,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,departureCurveStatus=m.phase=='DEPART' and m.departCurveStatus or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
+ return {phase=m.phase,route=m.routeV2,departureMode=m.departureMode,testFlight=m.testFlight,parkedStatus=m.parkedStatus,arrivalNotSettled=m.arrivalNotSettled,message=m.message,destination=d,originalTarget=m.originalTarget,effectiveTarget=effective,candidateTarget=candidate,arrivalAssessment=m.arrivalAssessment,arrivalDecisionId=m.arrivalDecisionId,siteSearch=m.siteSearch,searchLimits=Search.limits(),nextDestination=m.pending,departurePending=m.pending~=nil,flightId=m.flightId,announcements=events,cruiseY=P.cruise(m),requestedCruiseY=C.cruiseY,performance=m.performance,safetyStatus=m.safetyStatus,avoidanceStage=m.avoid and m.avoid.stage,avoidanceAttempt=m.avoidAttempts,avoidanceSide=m.avoid and (m.avoid.side==1 and 'port' or m.avoid.side==-1 and 'starboard' or nil),avoidanceWaypoint=m.avoid and m.avoid.waypoint,departureY=m.phase=='DEPART' and m.departY or nil,departureCurveStatus=m.phase=='DEPART' and m.departCurveStatus or nil,distanceRemaining=rem,totalDistance=m.pending and rem or m.distanceTotal,progress=progress,
  etaSeconds=m.dest and not m.pending and m.phase~='FAULT' and m.phase~='HOLD' and m.etaTime and s.time>=m.etaTime
   and s.time-m.etaTime<=C.goalTimeout and radar and radar.ready and finite(radar.time) and s.time>=radar.time and s.time-radar.time<=1
   and m.etaSeconds or nil,

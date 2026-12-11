@@ -247,4 +247,72 @@ function B.track(p,s)
  if p.turnEnd and p.progress>=p.turnEnd+span then curvature=0 end
  return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain*(p.distanceScale or 1),crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
 end
+-- Persistent route contract. Geometry lives in the two compatibility slots
+-- (never duplicate a spline in the recorder). This is their sole owner
+-- for ordinary planned legs. Phases become a projection, not plan identity.
+local slot={DEPARTURE='departCurve',TERMINAL='approachCurve'}
+function B.route(m,s)
+ if not m.dest then m.routeV2=nil;return nil end
+ local d=m.dest;local route=m.routeV2
+ if not route or route.destination.x~=d.x or route.destination.z~=d.z
+  or route.destination.heading~=m.arrivalHeading or route.destination.clearance~=d.clearance then
+  local dx,dz=d.x-s.x,d.z-s.z
+  local length=norm(dx,dz);local bearing=length>.1 and math.deg(atan(dx,dz)) or s.heading
+  local leg=math.min(length*.75,400,math.max(240,length*.4))
+  local h=math.rad(bearing)
+  local revision=route and route.revision+1 or 1
+  route={version=2,id=tostring(m.flightId or m.started or s.time)..':'..revision,revision=revision,legRevision=0,
+   origin={x=s.x,y=s.y,z=s.z},destination={x=d.x,z=d.z,heading=m.arrivalHeading,clearance=d.clearance},
+   bearing=bearing,directLength=length,joining={x=s.x+leg*math.sin(h),z=s.z+leg*math.cos(h),heading=bearing},
+   stage='CLEARANCE',execution='PLANNED'}
+  m.routeV2=route
+ end
+ return route
+end
+function B.joinTarget(m,s,course,dist)
+ local route=B.route(m,s)
+ local join=route.joining;local remaining=norm(join.x-s.x,join.z-s.z)
+ if remaining>=C.approachFinalStraight+20 and math.abs(A.angle(course,join.heading))<=5
+  and math.abs(A.angle(math.deg(atan(join.x-s.x,join.z-s.z)),course))<=20 then return join end
+ local h=math.rad(course);local leg=math.min(dist*.75,400,math.max(240,dist*.4))
+ route.joining={x=s.x+leg*math.sin(h),z=s.z+leg*math.cos(h),heading=course}
+ return route.joining
+end
+function B.installLeg(m,s,kind,plan)
+ local route=B.route(m,s)
+ assert(slot[kind] and route and plan,'Invalid route leg')
+ for k,n in pairs(slot) do if k~=kind then m[n]=nil end end
+ route.legRevision=route.legRevision+1;route.legKind=kind;route.execution='PLANNED';route.legReason=nil
+ plan.routeLegRevision=route.legRevision;plan.routeId=route.id
+ m[slot[kind]]=plan
+ return plan
+end
+function B.releaseLeg(m,kind,reason)
+ m[slot[kind]]=nil
+ local route=m.routeV2
+ if route and route.legKind==kind then route.legKind=nil;route.legReason=reason;route.execution='TRANSITION' end
+end
+function B.reference(p,q,s,cap,yaw,brake,delay,main)
+ local speed=B.speedAt(p,p.progress,cap,yaw,brake,delay,main)
+ speed=speed*A.clamp(1-math.max(0,q.crossTrack-2)/C.approachCurveMaxError,.4,1)
+ return {speed=speed,heading=q.heading,yawRate=math.deg(q.curvature*speed),remaining=q.remaining,progress=p.progress}
+end
+function B.describeRoute(m,s,g)
+ local route=B.route(m,s);if not route then return nil end
+ local active=m.departCurve or m.approachCurve
+ if active and active.routeId==route.id then
+  route.legKind=m.departCurve and 'DEPARTURE' or 'TERMINAL'
+  route.legProgress=active.progress;route.legLength=active.length
+  route.remaining=math.max(0,active.length-active.progress)+norm(active.endX-m.dest.x,active.endZ-m.dest.z)
+ else
+  route.legKind=nil;route.legProgress=nil;route.legLength=nil
+  route.remaining=norm(m.dest.x-s.x,m.dest.z-s.z)
+ end
+ route.stage=route.legKind or (m.phase=='DEPART' and 'CLEARANCE' or m.phase=='ALIGN' and 'CAPTURE'
+  or m.phase=='DESCEND' and 'LANDING' or m.phase=='ARRIVED' and 'ARRIVED' or 'TRANSIT')
+ route.execution=g and (g.radarHold and 'SAFETY_RESTRICTED' or g.brakeOnly and 'SERVICE_STOP' or g.travel and 'TRACKING' or 'SETTLING') or 'IDLE'
+ if g then g.routeId=route.id;g.routeLegRevision=route.legRevision;g.routeStage=route.stage end
+ return route
+end
+
 return B

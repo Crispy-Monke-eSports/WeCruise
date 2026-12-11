@@ -35,9 +35,10 @@ H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7}
 local m=M.new();assert(M.start(m,{x=0,z=700,heading=90,clearance=10},s));m.departY=185
 M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(m.departCurve)
+local routeId=m.routeV2.id;local legRevision=m.routeV2.legRevision
 local plan=m.departCurve;plan.progress=plan.turnEnd+10;local q=Path.sample(plan,plan.progress)
 s.x,s.z,s.heading,s.y,s.vyWorld,s.speed=q.x,q.z,q.heading,185,0,1.5
 s.time=s.time+1;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local joined=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
-assert(m.phase=='CRUISE' and not m.departCurve and joined.travel and joined.fullCruise,'exit hands off to cruise')
+assert(m.phase=='CRUISE' and not m.departCurve and joined.travel and joined.fullCruise and m.routeV2.id==routeId and m.routeV2.legRevision==legRevision,'exit hands off to cruise without changing route identity')
 print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve, level cap, handoff and HOLD')

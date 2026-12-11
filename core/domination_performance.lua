@@ -681,7 +681,9 @@ function M.advance(previous,s,capability,geometryOK)
  state.last=now;state.interruptions=state.interruptions or 0;state.totalPaused=state.totalPaused or 0
  if capability.mode=='BRAKE' then
   if not state.pauseSince then
-   state.pauseSince=now;state.interruptions=state.interruptions+1;state.holdY=s.y
+   state.pauseSince=now;state.holdY=s.y
+   state.evidenceGap=capability.evidenceGap or nil
+   if not capability.evidenceGap then state.interruptions=state.interruptions+1 end
   end
   state.reason=capability.reason
  end
@@ -696,7 +698,7 @@ function M.advance(previous,s,capability,geometryOK)
      state.mode='FALLBACK';return state
     end
    else
-    state.totalPaused=state.totalPaused+elapsed;state.pauseSince=nil;state.holdY=nil;state.reason=nil
+    state.totalPaused=state.totalPaused+elapsed;state.pauseSince=nil;state.holdY=nil;state.reason=nil;state.evidenceGap=nil
    end
   end
   if state.pauseSince then state.mode='BRAKE';return state end
