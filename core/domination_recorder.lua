@@ -11,6 +11,12 @@ local captureReserve=reserve+C.recorderStartHeadroom
 local minAllocation=500 -- CC:Tweaked writable mounts charge at least this per file/directory.
 local maxNormal,maxCritical=C.recorderNormalQueue,C.recorderCriticalQueue
 local batchSize=C.recorderBatchSize
+local segmentBytes=C.recorderSegmentBytes or 16*1024*1024
+local segmentLimit=C.recorderSegmentLimit or 8
+local function detailName(name,index)
+ if name=='events' or index==0 then return name..'.jsonl' end
+ return name..'-detail-'..index..'.jsonl'
+end
 local session
 local active,lastStatus
 local streams={'pose','control','motors','motor_health','balloons','burners','radar','physics','navigation','arrival','safety','timing','events','bearings'}
@@ -219,7 +225,7 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace)
  session=session or tostring(os.getComputerID and os.getComputerID() or 0)..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
  active={flightId=id,plan=snapshot(plan),config=snapshot(config),hardware=snapshot(hardware),
   resume=resume,allowReplace=allowReplace==true and not parked,normal=queue(),critical=queue(),lifecycle=queue(),sequence=0,dropped={},droppedEvents={},queuePeak={},written={},status='STARTING',
-  startedUtc=utc(),started=os.clock(),bytes=0}
+  startedUtc=utc(),started=os.clock(),bytes=0,detailSegments={{index=0,bytes=0,written={}}},evicted={},evictedBytes=0,evictedSegments=0}
  active.gitCommit=bootCommit
  if resume then
   R.event('core.restart',{previousGitCommit='unknown',newGitCommit=bootCommit,newSessionId=session,bootUtc=bootUtc})
@@ -255,6 +261,7 @@ function R.status()
  local a=active
  if not a then return lastStatus or {status='IDLE'} end
  return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
+  evicted=snapshot(a.evicted),evictedBytes=a.evictedBytes,evictedSegments=a.evictedSegments,
   dropped=snapshot(a.dropped),droppedEvents=snapshot(a.droppedEvents),queuePeak=snapshot(a.queuePeak),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
 local function readJSON(path)
@@ -277,6 +284,7 @@ local function manifest(a)
  local m={formatVersion=1,format='jsonl',buildId=C.buildId,gitCommit=a.gitCommit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,testOutcome=a.testOutcome,
+  detailSegments=a.detailSegments,evicted=a.evicted,evictedBytes=a.evictedBytes,evictedSegments=a.evictedSegments,summary=a.summary,
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end
@@ -409,6 +417,361 @@ local function setup(a)
  if a.resume and m and m.flightId==a.flightId then
   assert(m.formatVersion==1,'Unsupported recorder format')
   a.startedUtc=m.startedUtc;a.segments=m.segments or {};a.bytes=m.bytes or 0;a.written=m.written or {}
+  a.evicted=m.evicted or {};a.evictedBytes=m.evictedBytes or 0;a.evictedSegments=m.evictedSegments or 0;a.summary=m.summary
+  if type(m.detailSegments)=='table' and #m.detailSegments>0 then a.detailSegments=m.detailSegments
+  else
+   local base={index=0,bytes=0,written={}}
+   for _,name in ipairs(streams) do if name~='events' then
+    local path=latest..'/'..name..'.jsonl';if fs.exists(path) then base.bytes=base.bytes+fs.getSize(path) end
+    base.written[name]=a.written[name]
+   end end
+   a.detailSegments={base}
+  end
+  -- A committed manifest is authoritative. Remove only unreferenced detail
+  -- files left by a crash after the manifest switch, never lifecycle events.
+  if fs.list then
+   local keep={};for _,seg in ipairs(a.detailSegments) do keep[seg.index]=true end
+   for _,name in ipairs(fs.list(latest)) do
+    local stream,idx=name:match('^([%w_]+)%-detail%-(%d+)%.jsonl
+  if a.parkedBoot then a.endedUtc=m.endedUtc end
+  for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
+  for k,v in pairs(m.droppedEvents or {}) do a.droppedEvents[k]=(a.droppedEvents[k] or 0)+v end
+  appendSegment(a,m)
+  if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
+  -- A new segment begins on a fresh line even after a truncated last write.
+  for _,name in ipairs(streams) do
+   local p=latest..'/'..detailName(name,a.detailSegments[#a.detailSegments].index)
+   if fs.exists(p) then local h=assert(fs.open(p,'a'));h.writeLine('');h.close() end
+  end
+  writeSegmentMetadata(a,latest,false)
+  assert(saveManifest(a,latest),'Not enough space to save resumed Recorder metadata')
+ else
+  -- Never destroy an unrelated latest recording simply because a checkpoint
+  -- cannot be matched. A genuine new clearance is the only replacement trigger.
+  assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
+  if fs.exists(staging) then fs.delete(staging) end
+  requireSpace(a,root,'stage_directory',reserve+minAllocation)
+  fs.makeDir(staging)
+  local function stageWrite(path,data)
+   requireSpace(a,root,'stage_metadata',reserve+math.max(#data,minAllocation))
+   write(path,data)
+  end
+  a.segments={};appendSegment(a,nil)
+  if a.resume then drop(a,a.allowReplace and 'recording_start_interrupted' or 'unrecorded_before_migration') end
+  if a.status=='STARTING' then a.status='ACTIVE' end
+  stageWrite(staging..'/flight_plan.json',json(a.plan or {}))
+  writeSegmentMetadata(a,staging,true,stageWrite)
+  -- A complete candidate must exist before we touch the sole good recording.
+  saveManifest(a,staging,stageWrite);promote()
+ end
+ a.ready=true
+end
+-- Reserve-check failures are retryable, unlike ambiguous partial writes.
+-- Keep at most one encoded batch in addition to the bounded producer queues.
+local function hasSpace(a,stage,required)
+ local _,enough=freeSpace(a,latest,stage,required)
+ if enough then return true end
+ local first=not a.storagePaused
+ a.storagePaused=true;a.status='DEGRADED'
+ if first then
+  a.storage.pauseCount=(a.storage.pauseCount or 0)+1
+  a.storage.pausedAt=utc()
+  a.error='Recorder storage reserve reached; retrying'
+  -- Best effort once per pause, not a write on every low-space tick.
+  pcall(saveManifest,a,latest)
+ end
+ return false
+end
+-- Rotate only between complete encoded batches. The next batch starts with
+-- independent keyframes. Commit the new index/counts before deleting files;
+-- a restart can remove orphaned files without losing referenced evidence.
+local function rotate(a)
+ local old=a.detailSegments;local current=old[#old]
+ if current.bytes<segmentBytes then return true end
+ local segments=snapshot(old)
+ local nextSegment={index=current.index+1,bytes=0,written={},pinned=current.pinNext or nil}
+ segments[#segments+1]=nextSegment
+ local removed
+ if #segments>segmentLimit then
+  local victim=1
+  for i=1,#segments-1 do if not segments[i].pinned then victim=i;break end end
+  removed=table.remove(segments,victim)
+ end
+ local oldWritten,oldEvicted,oldBytes,oldCount=a.written,a.evicted,a.evictedBytes,a.evictedSegments
+ a.detailSegments=segments
+ if removed then
+  a.written=snapshot(a.written);a.evicted=snapshot(a.evicted)
+  for n,count in pairs(removed.written) do
+   a.written[n]=math.max(0,(a.written[n] or 0)-count)
+   a.evicted[n]=(a.evicted[n] or 0)+count
+  end
+  a.evictedBytes=a.evictedBytes+removed.bytes;a.evictedSegments=a.evictedSegments+1
+ end
+ if not saveManifest(a,latest) then
+  a.detailSegments=old;a.written=oldWritten;a.evicted=oldEvicted;a.evictedBytes=oldBytes;a.evictedSegments=oldCount
+  return false
+ end
+ if removed then for _,n in ipairs(streams) do if n~='events' then
+  local path=latest..'/'..detailName(n,removed.index);if fs.exists(path) then fs.delete(path) end
+ end end end
+ a.revisions={}
+ return true
+end
+local function flush(a)
+ if not a.pending and count(a.normal)+count(a.critical)+count(a.lifecycle)>0 and not rotate(a) then return false end
+ if not hasSpace(a,'flush_reserve',captureReserve+1) then return false end
+ local groups=a.pending
+ if not groups then
+  groups={};a.pending=groups
+  for i=1,batchSize do
+   local q,first
+   for _,candidate in ipairs({a.normal,a.critical,a.lifecycle}) do
+    local row=candidate.items[candidate.first]
+    if row and (not first or row.sequence<first.sequence) then q,first=candidate,row end
+   end
+   if not q then break end
+   local row=pop(q)
+   local seg=a.detailSegments[#a.detailSegments]
+   if row.stream=='events' then
+    local event=row.data.event or ''
+    if type(event)=='string' and (event:match('^safety%.') or event=='runtime.worker_failed' or event=='flight.no_progress') then
+     seg.pinned=true;seg.pinNext=true
+     local prev=a.detailSegments[#a.detailSegments-1];if prev then prev.pinned=true end
+    end
+   elseif row.stream=='pose' then
+    local d=row.data;local summary=a.summary or {poseSamples=0,distance=0}
+    summary.poseSamples=summary.poseSamples+1
+    if type(d.speed)=='number' then summary.maxSpeed=math.max(summary.maxSpeed or 0,d.speed) end
+    if type(d.x)=='number' and type(d.y)=='number' and type(d.z)=='number' then
+     summary.minY=math.min(summary.minY or d.y,d.y);summary.maxY=math.max(summary.maxY or d.y,d.y)
+     local prior=summary.lastPose
+     if prior and prior.session==session and row.time>prior.time and row.time-prior.time<=1 then
+      summary.distance=summary.distance+math.sqrt((d.x-prior.x)^2+(d.y-prior.y)^2+(d.z-prior.z)^2)
+     end
+     summary.lastPose={x=d.x,y=d.y,z=d.z,time=row.time,session=session}
+    end
+    a.summary=summary
+   end
+   local revision=revisionRow(a,row)
+   local ok,line=pcall(json,row)
+   if ok then
+    if revision then a.revisions[row.stream]=revision end
+    local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
+   else drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
+  end
+ end
+ -- Events are written first; storage failure in a later stream cannot lose them.
+ for _,name in ipairs({'events','safety','pose','control','motors','radar','navigation','arrival','motor_health','balloons','burners','physics','timing','bearings'}) do
+  local g=groups[name]
+  if g then
+   local data=table.concat(g,'\n')..'\n'
+   local seg=a.detailSegments[#a.detailSegments]
+   local path=latest..'/'..detailName(name,seg.index)
+   local bytes=fs.exists(path) and #data or math.max(#data,minAllocation)
+   if not hasSpace(a,'append:'..name,bytes+captureReserve) then return false end
+   local ok,err=pcall(function()
+    local h=assert(fs.open(path,'a'))
+    local written,why=pcall(h.write,data);local closed,closeWhy=pcall(h.close)
+    assert(written,why);assert(closed,closeWhy)
+   end)
+   if not ok then error(err) end
+   a.bytes=a.bytes+#data;a.written[name]=(a.written[name] or 0)+#g;groups[name]=nil
+   if name~='events' then seg.bytes=seg.bytes+#data;seg.written[name]=(seg.written[name] or 0)+#g end
+  end
+ end
+ a.pending=nil
+ if a.storagePaused then
+  a.storagePaused=false;a.storage.resumedAt=utc();a.error=nil
+  a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE'
+ end
+ return true
+end
+local function tick()
+ local a=active
+ if not a then
+  if not lastStatus then
+   -- If the previous process stopped during promotion, a complete staged
+   -- recording represents the newest accepted clearance, even after HOLD.
+   local staged=manifestAt(staging)
+   if staged and staged.flightId and staged.formatVersion==1 then promote() end
+   if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
+   local m=manifestAt(latest)
+   if m and fs.exists(previous) then fs.delete(previous) end
+   lastStatus=m and {status=m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped} or {status='IDLE'}
+  end
+  return
+ end
+ if a.closed or a.status=='FAILED' then return end
+ local ok,err=pcall(function()
+  if not a.ready then setup(a) end
+  if a.finishAt and os.clock()>=a.finishAt and not a.finishing then
+   R.event('flight.recording_ended',{reason=a.finishReason});a.finishing=true
+  end
+  -- Stop accepting samples once post-flight capture ends, but drain the queue.
+  if not flush(a) then return end
+  if a.finishing and count(a.normal)+count(a.critical)+count(a.lifecycle)==0 then
+   local prior=a.status
+   a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true;a.endedUtc=a.endedUtc or utc()
+   if not saveManifest(a,latest) then a.status=prior;a.closed=false end
+  else
+   saveManifest(a,latest)
+  end
+ end)
+ if not ok then
+  a.status='FAILED';a.error=tostring(err);a.storagePaused=false
+  for k,v in pairs(a.pending or {}) do drop(a,k,#v) end;a.pending=nil
+  for _,q in ipairs({a.normal,a.critical,a.lifecycle}) do
+   while count(q)>0 do local row=pop(q);drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
+  end
+  if a.ready then pcall(saveManifest,a,latest) end
+ end
+end
+function R.tick() local ok,err=pcall(tick);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
+function R.run() while true do R.tick();sleep(C.recorderFlushInterval) end end
+return R
+)
+    if not stream then stream=name:match('^([%w_]+)%.jsonl
+  if a.parkedBoot then a.endedUtc=m.endedUtc end
+  for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
+  for k,v in pairs(m.droppedEvents or {}) do a.droppedEvents[k]=(a.droppedEvents[k] or 0)+v end
+  appendSegment(a,m)
+  if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
+  -- A new segment begins on a fresh line even after a truncated last write.
+  for _,name in ipairs(streams) do
+   local p=latest..'/'..name..'.jsonl'
+   if fs.exists(p) then local h=assert(fs.open(p,'a'));h.writeLine('');h.close() end
+  end
+  writeSegmentMetadata(a,latest,false)
+  assert(saveManifest(a,latest),'Not enough space to save resumed Recorder metadata')
+ else
+  -- Never destroy an unrelated latest recording simply because a checkpoint
+  -- cannot be matched. A genuine new clearance is the only replacement trigger.
+  assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
+  if fs.exists(staging) then fs.delete(staging) end
+  requireSpace(a,root,'stage_directory',reserve+minAllocation)
+  fs.makeDir(staging)
+  local function stageWrite(path,data)
+   requireSpace(a,root,'stage_metadata',reserve+math.max(#data,minAllocation))
+   write(path,data)
+  end
+  a.segments={};appendSegment(a,nil)
+  if a.resume then drop(a,a.allowReplace and 'recording_start_interrupted' or 'unrecorded_before_migration') end
+  if a.status=='STARTING' then a.status='ACTIVE' end
+  stageWrite(staging..'/flight_plan.json',json(a.plan or {}))
+  writeSegmentMetadata(a,staging,true,stageWrite)
+  -- A complete candidate must exist before we touch the sole good recording.
+  saveManifest(a,staging,stageWrite);promote()
+ end
+ a.ready=true
+end
+-- Reserve-check failures are retryable, unlike ambiguous partial writes.
+-- Keep at most one encoded batch in addition to the bounded producer queues.
+local function hasSpace(a,stage,required)
+ local _,enough=freeSpace(a,latest,stage,required)
+ if enough then return true end
+ local first=not a.storagePaused
+ a.storagePaused=true;a.status='DEGRADED'
+ if first then
+  a.storage.pauseCount=(a.storage.pauseCount or 0)+1
+  a.storage.pausedAt=utc()
+  a.error='Recorder storage reserve reached; retrying'
+  -- Best effort once per pause, not a write on every low-space tick.
+  pcall(saveManifest,a,latest)
+ end
+ return false
+end
+local function flush(a)
+ if not hasSpace(a,'flush_reserve',captureReserve+1) then return false end
+ local groups=a.pending
+ if not groups then
+  groups={};a.pending=groups
+  for i=1,batchSize do
+   local q,first
+   for _,candidate in ipairs({a.normal,a.critical,a.lifecycle}) do
+    local row=candidate.items[candidate.first]
+    if row and (not first or row.sequence<first.sequence) then q,first=candidate,row end
+   end
+   if not q then break end
+   local row=pop(q)
+   local revision=revisionRow(a,row)
+   local ok,line=pcall(json,row)
+   if ok then
+    if revision then a.revisions[row.stream]=revision end
+    local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
+   else drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
+  end
+ end
+ -- Events are written first; storage failure in a later stream cannot lose them.
+ for _,name in ipairs({'events','safety','pose','control','motors','radar','navigation','arrival','motor_health','balloons','burners','physics','timing','bearings'}) do
+  local g=groups[name]
+  if g then
+   local data=table.concat(g,'\n')..'\n'
+   local path=latest..'/'..name..'.jsonl'
+   local bytes=fs.exists(path) and #data or math.max(#data,minAllocation)
+   if not hasSpace(a,'append:'..name,bytes+captureReserve) then return false end
+   local ok,err=pcall(function()
+    local h=assert(fs.open(path,'a'))
+    local written,why=pcall(h.write,data);local closed,closeWhy=pcall(h.close)
+    assert(written,why);assert(closed,closeWhy)
+   end)
+   if not ok then error(err) end
+   a.bytes=a.bytes+#data;a.written[name]=(a.written[name] or 0)+#g;groups[name]=nil
+  end
+ end
+ a.pending=nil
+ if a.storagePaused then
+  a.storagePaused=false;a.storage.resumedAt=utc();a.error=nil
+  a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE'
+ end
+ return true
+end
+local function tick()
+ local a=active
+ if not a then
+  if not lastStatus then
+   -- If the previous process stopped during promotion, a complete staged
+   -- recording represents the newest accepted clearance, even after HOLD.
+   local staged=manifestAt(staging)
+   if staged and staged.flightId and staged.formatVersion==1 then promote() end
+   if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
+   local m=manifestAt(latest)
+   if m and fs.exists(previous) then fs.delete(previous) end
+   lastStatus=m and {status=m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped} or {status='IDLE'}
+  end
+  return
+ end
+ if a.closed or a.status=='FAILED' then return end
+ local ok,err=pcall(function()
+  if not a.ready then setup(a) end
+  if a.finishAt and os.clock()>=a.finishAt and not a.finishing then
+   R.event('flight.recording_ended',{reason=a.finishReason});a.finishing=true
+  end
+  -- Stop accepting samples once post-flight capture ends, but drain the queue.
+  if not flush(a) then return end
+  if a.finishing and count(a.normal)+count(a.critical)+count(a.lifecycle)==0 then
+   local prior=a.status
+   a.status=next(a.dropped) and 'DEGRADED' or 'COMPLETED';a.closed=true;a.endedUtc=a.endedUtc or utc()
+   if not saveManifest(a,latest) then a.status=prior;a.closed=false end
+  else
+   saveManifest(a,latest)
+  end
+ end)
+ if not ok then
+  a.status='FAILED';a.error=tostring(err);a.storagePaused=false
+  for k,v in pairs(a.pending or {}) do drop(a,k,#v) end;a.pending=nil
+  for _,q in ipairs({a.normal,a.critical,a.lifecycle}) do
+   while count(q)>0 do local row=pop(q);drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
+  end
+  if a.ready then pcall(saveManifest,a,latest) end
+ end
+end
+function R.tick() local ok,err=pcall(tick);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
+function R.run() while true do R.tick();sleep(C.recorderFlushInterval) end end
+return R
+);idx=0 end
+    if stream and known[stream] and stream~='events' and not keep[tonumber(idx)] then fs.delete(latest..'/'..name) end
+   end
+  end
   if a.parkedBoot then a.endedUtc=m.endedUtc end
   for k,v in pairs(m.dropped or {}) do a.dropped[k]=(a.dropped[k] or 0)+v end
   for k,v in pairs(m.droppedEvents or {}) do a.droppedEvents[k]=(a.droppedEvents[k] or 0)+v end

@@ -156,6 +156,7 @@ return {
  rotorForcePerDegree={lift=513.24847,main=279.37708,side=15.08494},sideBrakeRatio=.05,
  balloonCentroids={FORE={.5,27.079949485,31.019331650},AFT={.5,27.079949485,-30.019331650},MID_A={.5,30.916718653,7.116968185},MID_B={.5,30.916718653,-6.116968185}},
  -- Initial recorder resource policy; validate actual server capacity and throughput.
+ recorderSegmentBytes=16*1024*1024,recorderSegmentLimit=8,
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
  buildId='passenger-performance-20261209',

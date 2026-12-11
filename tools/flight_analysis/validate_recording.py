@@ -50,6 +50,8 @@ def validate(rec: Recording) -> dict:
             "counts": counts, "countMismatches": mismatches,
             "observableSequenceGaps": missing, "duplicateSequences": duplicates,
             "declaredDrops": rec.manifest.get("dropped", {}),
+            "evictedDetails": rec.manifest.get("evicted", {}),
+            "evictedBytes": rec.manifest.get("evictedBytes", 0),
             "invalidRows": rec.bad_rows, "issues": list(rec.issues),
             "manifestSource": rec.manifest_name,
             "segmentMetadata": metadata, "metadataErrors": metadata_errors,

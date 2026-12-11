@@ -225,3 +225,31 @@ assert(#rows==36 and rows[1].data.mission.testFlight and rows[2].revisionRefs['m
 assert(rows[2].data.mission.testFlight==nil and rows[33].data.mission.testFlight and rows[34].revisionRefs['mission.testFlight']==rows[33].sequence)
 assert(rows[36].data.mission.testFlight and not rows[36].revisionRefs,'critical record must be independently decodable')
 print('recorder lifecycle/queue/failure tests passed')
+
+-- Tiny segments force the same writer path used on an expedition.
+C.recorderSegmentBytes=1;C.recorderSegmentLimit=3
+package.loaded.domination_recorder=nil;R=require('domination_recorder')
+now=82;R.begin('ring',{x=1},{},{},false)
+for i=1,12 do
+ now=now+.25;R.record('pose',{x=i,y=185,z=0,speed=4})
+ R.record('navigation',{mission={testFlight={results={1,2,3}}}})
+ if i==3 then R.event('safety.fault',{reason='fixture'}) end
+ R.tick()
+end
+local ring=manifest()
+assert(#ring.detailSegments==3 and ring.evicted.pose==9 and ring.written.pose==3)
+assert(ring.summary.poseSamples==12 and ring.summary.distance==11 and ring.summary.maxSpeed==4)
+assert(ring.evictedSegments==9 and ring.evictedBytes>0)
+assert(not fs.exists(path..'pose.jsonl'))
+for _,seg in ipairs(ring.detailSegments) do
+ local first=textutils.unserializeJSON(files[path..'navigation-detail-'..seg.index..'.jsonl']:match('token%d+'))
+ assert(first.data.mission.testFlight and not first.revisionRefs,'segment starts with keyframe')
+end
+local fault=false
+for token in files[path..'events.jsonl']:gmatch('token%d+') do if textutils.unserializeJSON(token).data.event=='safety.fault' then fault=true end end
+assert(fault,'critical event remains available after detail eviction')
+package.loaded.domination_recorder=nil;R=require('domination_recorder')
+now=90;R.begin('ring',{x=1},{},{},true)
+R.record('pose',{x=13,y=185,z=0,speed=3});R.tick()
+ring=manifest();assert(#ring.detailSegments==3 and ring.summary.poseSamples==13 and ring.written.pose==3 and ring.evicted.pose==10)
+print('Rolling recorder: bounded detail retention, keyframes, fault event, resume')

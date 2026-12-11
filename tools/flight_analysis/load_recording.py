@@ -239,35 +239,53 @@ class Recording:
     def rows(self, stream: str, *, track_issues=True) -> Iterator[dict]:
         if stream not in self.streams:
             raise ValueError(f"Unknown stream: {stream}")
-        name = f"{stream}.jsonl"
-        if not self.exists(name):
-            return
-        sources = {}
-        session = None
-        with self.open(name) as f:
-            for index, line in enumerate(f, 1):
-                if not line.strip():
-                    continue
-                try:
-                    row = strict_json(line)
-                    if not isinstance(row, dict):
-                        raise ValueError("not an object")
-                    if row.get("flightId") != self.flight_id or row.get("stream") != stream:
-                        raise ValueError("flight or stream mismatch")
-                    if not isinstance(row.get("sessionId"), str) or type(row.get("sequence")) is not int or row["sequence"] < 1:
-                        raise ValueError("invalid session or sequence")
-                    time = row.get("time")
-                    if type(time) not in (float, int) or not math.isfinite(time) or time < 0 or not isinstance(row.get("data"), (dict, list)):
-                        raise ValueError("invalid timestamp or data")
-                    if row["sessionId"] != session:
-                        session, sources = row["sessionId"], {}
-                    sources = expand_revision_refs(stream, row, sources)
-                    expand_exact_aliases(stream, row["data"])
-                except (ValueError, UnicodeError, OverflowError, KeyError, TypeError, AttributeError) as exc:
+        segments = self.manifest.get("detailSegments")
+        if stream == "events" or segments is None:
+            names = [f"{stream}.jsonl"]
+        else:
+            if not isinstance(segments, list):
+                raise ValueError("Invalid detail segment list")
+            names = []
+            prior = -1
+            for segment in segments:
+                index = segment.get("index")
+                if type(index) is not int or index <= prior:
+                    raise ValueError("Invalid detail segment index")
+                prior = index
+                name = f"{stream}.jsonl" if index == 0 else f"{stream}-detail-{index}.jsonl"
+                if not self.exists(name) and (segment.get("written") or {}).get(stream, 0):
                     if track_issues:
-                        self.issue(f"{stream}:{index}: {exc}")
-                    continue
-                yield row
+                        self.issue(f"{name}: declared detail segment missing")
+                names.append(name)
+        for name in names:
+            if not self.exists(name):
+                continue
+            sources = {}
+            session = None
+            with self.open(name) as f:
+                for index, line in enumerate(f, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        row = strict_json(line)
+                        if not isinstance(row, dict):
+                            raise ValueError("not an object")
+                        if row.get("flightId") != self.flight_id or row.get("stream") != stream:
+                            raise ValueError("flight or stream mismatch")
+                        if not isinstance(row.get("sessionId"), str) or type(row.get("sequence")) is not int or row["sequence"] < 1:
+                            raise ValueError("invalid session or sequence")
+                        time = row.get("time")
+                        if type(time) not in (float, int) or not math.isfinite(time) or time < 0 or not isinstance(row.get("data"), (dict, list)):
+                            raise ValueError("invalid timestamp or data")
+                        if row["sessionId"] != session:
+                            session, sources = row["sessionId"], {}
+                        sources = expand_revision_refs(stream, row, sources)
+                        expand_exact_aliases(stream, row["data"])
+                    except (ValueError, UnicodeError, OverflowError, KeyError, TypeError, AttributeError) as exc:
+                        if track_issues:
+                            self.issue(f"{stream}:{index}: {exc}")
+                        continue
+                    yield row
 
     def timeline(self, streams=None) -> Iterator[dict]:
         """Merge by recorded session order and global sequence, not UTC or

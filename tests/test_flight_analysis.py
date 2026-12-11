@@ -36,6 +36,22 @@ class TestRecording(unittest.TestCase):
                 f.write(json.dumps({"stream": stream, "flightId": "f", "sessionId": "s",
                                     "sequence": seq, "time": time, "data": data}) + "\n")
 
+    def test_rolling_detail_segments(self):
+        self.manifest["detailSegments"] = [{"index": 2, "written": {"pose": 1}},
+                                           {"index": 4, "written": {"pose": 1}}]
+        self.manifest["evicted"] = {"pose": 10}
+        for index, seq in [(2, 5), (4, 9)]:
+            row = {"stream": "pose", "flightId": "f", "sessionId": "s",
+                   "sequence": seq, "time": seq, "data": {"x": seq}}
+            (self.path / f"pose-detail-{index}.jsonl").write_text(json.dumps(row) + "\n")
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest))
+        rec = Recording(self.path)
+        self.assertEqual([r["sequence"] for r in rec.rows("pose")], [5, 9])
+        self.assertEqual([r["sequence"] for r in rec.timeline()], [2, 5, 9])
+        result = validate(rec)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["evictedDetails"], {"pose": 10})
+
     def test_exact_aliases(self):
         group = {"ready": True, "distance": 8}
         original = {"snapshot": {"groups": {"fore": group, "down": group},
