@@ -36,11 +36,26 @@ local safe=V.protect(s,g)
 assert(safe.radarHold and not safe.curvedApproach and not safe.transitDescent and safe.descentLimit==0)
 local paused=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(paused.brakeOnly and paused.approachAbortReason and m.approachCurvePause and not m.approachCurveFailed)
+assert(m.approachCurveCommitted and (m.approachCurveAttempts or 0)==0,'missing radar is not a failed geometric plan')
 s.y=165;s.speed=0;s.vzWorld=0;s.yawRate=0;s.time=2;H.refresh(s);s.liftReserve.estimatedAt=s.time
 M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 s.time=2+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+-- A lower speed can shrink the planning window behind the current ship.
+-- An already committed mission must not requalify against that entry gate.
+local originalWindow=C.approachPlanningMax;C.approachPlanningMax=250
 local retry=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+C.approachPlanningMax=originalWindow
 assert(retry.curvedApproach and m.approachCurve and m.approachCurve~=original,'replan from a newly verified stopped pose')
+for i=1,3 do
+ s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time;s.radar.groups.port.ready=false
+ local p=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+ assert(p.brakeOnly and m.approachCurvePause and not m.approachCurveFailed and (m.approachCurveAttempts or 0)==0,'temporary qualification pause '..i)
+ s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+ M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+ s.time=s.time+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+ local resumed=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+ assert(resumed.curvedApproach and m.approachCurve and m.approachCurveCommitted,'reacquire committed approach '..i)
+end
 local oldHeight=m.approachTransitY
 assert(oldHeight<165,'temporary pause altitude is not a permanent transit goal')
 local faster=Path.arcSpeed(40,math.rad(5),C.approachCurveMaxSpeed)

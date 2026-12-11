@@ -123,12 +123,14 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.message='Curved approach paused: '..reason
   return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,emergencyBrake=m.approachPauseHard or nil,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason}
  end
- local function abort(reason,soft)
+ local function abort(reason,soft,qualificationPause)
   m.approachCurve=nil;m.approachCurveReadySince=nil
   -- Pause altitude is independent of the planned transit height.
-  m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
+  -- Losing evidence is not proof that the geometry failed. Keep the
+  -- terminal commitment and consume retries only for failed plans.
+  if not qualificationPause then m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1 end
   local g=hold(reason,soft)
-  if m.approachCurveAttempts>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
+  if (m.approachCurveAttempts or 0)>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
    m.approachCurveFailed=true;m.approachCurvePause=nil;m.phase='REALIGN';m.aligned=false;m.alignSince=nil
   end
   return g
@@ -165,14 +167,14 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   return plan
  end
  if not active then
-  if not qualified or dist<C.approachCurveMinDistance or dist>window
-   or (not m.approachCurveAttempts and courseError>10) or math.abs(A.angle(m.arrivalHeading,s.heading))<30 then return nil end
+  if not qualified or dist<C.approachCurveMinDistance or (not m.approachCurveCommitted and (dist>window
+   or courseError>10 or math.abs(A.angle(m.arrivalHeading,s.heading))<30)) then return nil end
   if m.approachRejectedAt and (s.time-m.approachRejectedAt<8 or math.abs(dist-m.approachRejectedDistance)<8) then return nil end
   local plan,reason=candidate()
   if not plan then m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=reason;return nil end
-  m.approachCurve=plan;active=plan;m.approachCurveAbortReason=nil
+  m.approachCurve=plan;active=plan;m.approachCurveCommitted=true;m.approachCurveAbortReason=nil
  end
- if not qualified then return abort(qualificationReason) end
+ if not qualified then return abort(qualificationReason,false,true) end
  local q=Path.track(active,s)
  local mismatch=q.crossTrack>C.approachCurveMaxError and 'CROSS_TRACK' or math.abs(A.angle(q.heading,s.heading))>35 and 'HEADING_TRACK' or nil
  local replanned=false
