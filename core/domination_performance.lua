@@ -144,7 +144,7 @@ end
 -- weakened. It can never raise the established yaw limit.
 function P.approachYawRate(s)
  local available=s.braking and s.braking.main
- return math.rad(.65*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
+ return math.rad(C.approachYawShare*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
 end
 -- Shared route accounting. Estimates rank local choices, not permissions.
 -- Use calibrated upper bounds conservatively; no altitude speed bonus until

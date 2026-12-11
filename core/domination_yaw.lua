@@ -49,7 +49,10 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
   -- Moving reference: tangent rate feedforward plus ordinary error feedback.
   -- The stationary heading stopping law would otherwise force stop/turn.
   rateBound=rateCap
-  local wanted=clamp(C.yawKp*err+math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed)),-rateBound,rateBound)
+  local feed=math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed))
+  -- Do not keep turning into an opposite heading error near capture.
+  if err*feed<0 then feed=feed*clamp(1-math.abs(err)/8,0,1) end
+  local wanted=clamp(C.yawKp*err+feed,-rateBound,rateBound)
   f.approachRate=clamp(slew(f.approachRate or s.yawRate,wanted,C.alignAccel*P.turn(s)^2,dt),-rateBound,rateBound)
   rateGoal=f.approachRate
  else f.approachRate=nil end

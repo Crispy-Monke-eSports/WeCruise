@@ -116,7 +116,12 @@ function V.limits(s,y,arrival)
   sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,braking))
  else local _,_,_,braking=V.stopping(s,gap,false,0);sink=math.min(sink,braking) end
  if not agl then sink=math.min(sink,C.descentNear) end
- if s.tilt>2 or math.abs(s.pitchRate or 0)>1 or math.abs(s.rollRate or 0)>1 then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
+ local angular=math.max(math.abs(s.pitchRate or 0),math.abs(s.rollRate or 0))
+ -- A brief rate excursion with near-level attitude and abundant observed
+ -- vertical stopping room is a regulation disturbance, not a landing risk.
+ local gaps=R.clearances(s);local _,_,stop=V.stopping(s,math.huge,false,C.seaBrakeDelay+C.gasInterval)
+ local clear=not arrival and s.tilt<1 and angular<3 and gaps.ready and A.finite(gaps.down) and gaps.down>C.maneuverMinClearance+stop and s.y-V.floorY(s)>stop+C.descentCushion
+ if s.tilt>2 or angular>1 and not clear then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
 end
 -- Use the ordinary regulator for reacquisition, not a second controller.
@@ -143,6 +148,7 @@ function V.liftRecoveryGoal(s,recovery,intentGoal)
   local g={};for k,v in pairs(intentGoal) do g[k]=v end
   g.climbLimit=0;g.descentLimit=0;g.recoveryArrestOnly=true;g.recoveryFillOnly=true;g.transitArrest=true
   g.speedLimit=math.min(g.speedLimit or C.approachDescentSpeed,recovery.speedLimit or s.speed)
+  g.cruiseAltitudeHold=true
   return g
  end
  local g=V.recoveryGoal(s,recovery.y,true)

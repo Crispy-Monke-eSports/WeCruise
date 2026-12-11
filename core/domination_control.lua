@@ -40,7 +40,7 @@ function F.step(f,s,g,health)
  local caps=health.stressCaps or {}
  local wantYaw=math.abs(A.round(f.yaw))
  local strongSide=translationDetail.strongSide
- local room=strongSide and driveCap+wantYaw or math.max(driveCap,wantYaw)
+ local room=(strongSide or g and g.curvedApproach) and driveCap+wantYaw or math.max(driveCap,wantYaw)
  if g and g.precisionDriveLimit then
   room=math.min(room,g.precisionDriveLimit+(strongSide and wantYaw or 0))
  end

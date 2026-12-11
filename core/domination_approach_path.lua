@@ -45,7 +45,7 @@ function B.plan(s,d,r) local paths=B.candidates(s,d,r);return paths and paths[1]
 function B.sample(p,distance)
  local x,z=p.x,p.z;local theta=pi/2-math.rad(p.heading)
  local left=A.clamp(distance,0,p.length);local curvature=0
- for i=1,3 do
+ for i=1,#p.segments do
   local k=p.kinds:sub(i,i);local length=p.segments[i];local n=math.min(left,length)
   local sign=k=='L' and 1 or k=='R' and -1 or 0
   if sign==0 then x=x+n*math.cos(theta);z=z+n*math.sin(theta)
@@ -69,13 +69,14 @@ local function limitAt(distance,target,brake,delay)
 end
 function B.speedAt(p,distance,maximum,yawRate,brake,delay)
  local arc=B.arcSpeed(p.radius,yawRate,maximum)
- local cap=math.min(maximum,limitAt(p.length-distance,0,brake,delay))
+ local comfort=math.min(brake,C.approachComfortDecel)
+ local cap=math.min(maximum,limitAt(p.length-distance,0,comfort,delay))
  local start=0
- for i=1,3 do
+ for i=1,#p.segments do
   local finish=start+p.segments[i]
   if finish>distance+1e-8 and p.segments[i]>1e-8 then
    local target=p.kinds:sub(i,i)=='S' and maximum or arc
-   cap=math.min(cap,limitAt(start-distance,target,brake,delay))
+   cap=math.min(cap,limitAt(start-distance,target,comfort,delay))
   end
   start=finish
  end
@@ -93,14 +94,34 @@ function B.seconds(p,distance,speed,maximum,yawRate,brake,delay)
  end
  return seconds+v/brake
 end
+-- Finish the turn before the destination. A straight final leg provides
+-- time to unwind yaw and correct cross-track drift before capture.
+function B.terminalCandidates(s,d,r,straight)
+ local h=math.rad(d.heading)
+ local entry={x=d.x-straight*math.sin(h),z=d.z-straight*math.cos(h),heading=d.heading}
+ local paths=B.candidates(s,entry,r) or {}
+ for _,p in ipairs(paths) do
+  p.turnEnd=p.length;p.finalStraight=straight;p.kinds=p.kinds..'S';p.segments[4]=straight;p.length=p.length+straight
+  p.endX,p.endZ=d.x,d.z
+ end
+ return paths
+end
 function B.choose(s,d,options)
  local distance=norm(d.x-s.x,d.z-s.z);local best
  if options.brake<=.01 or options.yawRate<=.005 then return nil end
  for _,radius in ipairs(options.radii) do
-  for _,p in ipairs(B.candidates(s,d,radius) or {}) do
+  for _,p in ipairs(B.terminalCandidates(s,d,radius,options.finalStraight or C.approachFinalStraight)) do
    if p.length<=distance*C.approachCurveMaxRatio then
     local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay)
-    local score=math.max(horizontal,options.verticalSeconds or 0)+options.finalSeconds
+    -- A tight arc spends shared main motor authority on yaw. Penalize
+    -- prolonged high yaw demand and short transitions rather than assuming
+    -- independent longitudinal and rotational actuators.
+    local arc=0;for i,k in ipairs(p.segments) do if p.kinds:sub(i,i)~='S' then arc=arc+k end end
+    local turnSpeed=B.arcSpeed(radius,options.yawRate,options.maximum)
+    local share=math.min(1,math.deg(turnSpeed/radius)*C.yawKd/C.mainMax)
+    local coupling=arc/math.max(.1,turnSpeed)*share*.7
+    local score=math.max(horizontal+coupling,options.verticalSeconds or 0)+options.finalSeconds
+    p.couplingSeconds=coupling
     if not best or score<best.estimatedSeconds-1e-6 or math.abs(score-best.estimatedSeconds)<=1e-6 and horizontal<best.horizontalSeconds then
      p.estimatedSeconds=score;p.horizontalSeconds=horizontal;p.directSeconds=options.directSeconds;best=p
     end
@@ -122,15 +143,25 @@ function B.track(p,s)
  for v=first,last,.5 do consider(v) end;consider(last)
  p.progress=math.max(p.progress,closest)
  local here=B.sample(p,p.progress);local remain=p.length-p.progress
- local ahead=B.sample(p,math.min(p.length,p.progress+C.approachCurveLookahead))
+ local lookahead=math.max(C.approachCurveLookahead,(s.speed or 0)*5)
+ local ahead=B.sample(p,math.min(p.length,p.progress+lookahead))
  local dx,dz=ahead.x-s.x,ahead.z-s.z
  local chordX,chordZ=ahead.x-here.x,ahead.z-here.z
  local heading=here.heading
  if norm(dx,dz)>.1 and norm(chordX,chordZ)>.1 then
-  local correction=A.angle(math.deg(atan(dx,dz)),math.deg(atan(chordX,chordZ)))
-  heading=heading+A.clamp(correction,-20,20)
+  -- Fixed spatial denominator avoids singular bearing near the endpoint.
+  local h=math.rad(here.heading)
+  local cross=(here.x-s.x)*math.cos(h)-(here.z-s.z)*math.sin(h)
+  local correction=math.deg(atan(cross,lookahead))
+  heading=heading+A.clamp(correction,-12,12)
  end
- if remain<2 then heading=p.endHeading end
- return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain,crossTrack=score,curvature=here.curvature}
+ local weight=A.clamp(remain/math.max(8,lookahead),0,1)
+ if p.finalStraight and p.progress>=p.turnEnd then heading=p.endHeading+A.angle(heading,p.endHeading)*weight end
+ -- Blend the rate feedforward across each geometric junction. The path
+ -- itself remains exact Dubins geometry; this is a bounded command blend.
+ local span=math.max(3,(s.speed or 0)*3);local curvature=0
+ for i=-2,2 do curvature=curvature+B.sample(p,p.progress+i*span/2).curvature/5 end
+ if p.turnEnd and p.progress>=p.turnEnd+span then curvature=0 end
+ return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain,crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
 end
 return B
