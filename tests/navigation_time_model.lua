@@ -71,4 +71,18 @@ M.step(route,s,{ready=true},{collective=48,saturated=false},s.time)
 assert(M.status(route,s).etaSeconds and math.abs(M.status(route,s).etaSeconds-eta)<1e-6,'deterministic recalculation after resume')
 M.hold(route,s)
 assert(not M.status(route,s).etaSeconds,'hold invalidates any cached estimate')
+-- B19: do not advertise a normal cruise ETA during a paused maneuver.
+local model={dest={x=0,z=339,heading=0,clearance=10},phase='ALT_HOLD',arrivalHeading=0}
+local level={y=s.y,travel=true}
+local unrestricted=assert(P.remaining(model,s,level,100))
+level.speedLimit=2
+assert(P.remaining(model,s,level,100)>unrestricted,'live transit cap increases ETA')
+level.speedLimit=nil
+assert(P.remaining(model,s,level,100)==unrestricted,'settled transit removes cap from ETA')
+model.approachCurvePause=s.time
+assert(not P.remaining(model,s,level,100),'paused approach has unknown ETA')
+model.approachCurvePause=nil;level.realignEscapeStatus='waiting'
+assert(not P.remaining(model,s,level,100),'blocked realignment has unknown ETA')
+level.realignEscapeStatus=nil;level.speedLimit=0
+assert(not P.remaining(model,s,level,100),'no forward authority means unknown ETA')
 print('PASS: navigation time model, reverse/diagonal corridor, overlapping turn and ETA freshness')

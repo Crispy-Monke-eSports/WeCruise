@@ -288,7 +288,8 @@ function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
 end
 function P.remaining(m,s,g,target)
  if not m.dest or not g or g.radarHold or g.radarClimbBlocked or g.radarDescentBlocked or m.testFlight or m.avoid or m.avoidBlocked
-  or m.siteSearch or m.liftHold or s.brakeUnavailable or not P.physics(s)
+  or m.siteSearch or m.liftHold or m.approachCurvePause or g.approachStatus=='PAUSED' or g.realignEscapeStatus
+  or s.brakeUnavailable or not P.physics(s)
   or not s.radar or not s.radar.ready or not A.finite(s.radar.time) or s.radar.time>s.time or s.time-s.radar.time>1 then return nil end
  local phase=m.phase
  if phase~='DEPART' and phase~='REALIGN' and phase~='CRUISE' and phase~='ALT_HOLD' and phase~='ALIGN' and phase~='DESCEND' then return nil end
@@ -304,6 +305,12 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
+  -- A live explicit speed envelope is part of the current route cost.
+  -- Do not extrapolate a fast cruise through a known limited leg.
+  if mode=='forward' and g.travel and not g.curvedApproach and A.finite(g.speedLimit) then
+   if g.speedLimit<=0 then return nil end
+   forwardCap=math.min(forwardCap or C.referenceSpeed*math.sqrt(P.factor(s)),g.speedLimit)
+  end
   if g.curvedApproach and m.approachCurve then
    local path=m.approachCurve;local cache=path.eta
    if not cache or s.time-cache.time>=2 or math.abs(s.speed-cache.speed)>.5 or math.abs(P.brake(s)-cache.brake)>.02 then
