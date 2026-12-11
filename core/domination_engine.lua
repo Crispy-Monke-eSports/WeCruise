@@ -22,8 +22,8 @@ end
 validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
--- Monotonic, bounded write journal for the v2 shadow command envelope.
-local commandJournal={}
+-- Sole V2 command journal; invalidate cached intervals on both write edges.
+local commandJournal={};local commandEpoch=0;local capabilityCache
 -- Optional identities disappear on an unloaded RSC. Keep the last definite
 local observedTopology={}
 local zeroSince,discrepancies,stallSince={},{},{}
@@ -102,12 +102,12 @@ local function apply(out,refresh,lease,experiment,stop)
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
     local rows=commandJournal[motor] or {};commandJournal[motor]=rows
     local entry={revision=revisions[motor],target=target,prior=prior,started=os.clock(),pending=true}
-    rows[entry.revision%C.capabilityJournalSize]=entry
+    rows[entry.revision%C.capabilityJournalSize]=entry;commandEpoch=commandEpoch+1
     local result
     if safeZero then result=Gateway.stopMotor(motor,lease)
     else result=Gateway.motor(motor,target,lease,experiment) end
     local ok,err=result.ok,result.error;writing[motor]=nil
-    if entry then entry.pending=false;entry.ok=ok;entry.attempted=result.attempted;entry.stale=result.stale;entry.finished=result.finished or os.clock() end
+    if entry then entry.pending=false;entry.ok=ok;entry.attempted=result.attempted;entry.stale=result.stale;entry.finished=result.finished or os.clock();commandEpoch=commandEpoch+1 end
     if result.stale then stale=true end
     if safeZero and not result.stale then
      E.driveStop[motor]={health=health,commanded=result.writeAccepted==true,verified=result.verified==true,
@@ -258,7 +258,11 @@ function E.pollHealth(preferQuiet)
 end
 -- Recalculate against the live journal, not just the published revision.
 function E.capabilityObservation(now)
- return K.intervalBudget(E.health,commandJournal,revisions,now)
+ local cached=capabilityCache
+ if cached and cached.health==E.health and cached.epoch==commandEpoch and cached.now==now then return cached.interval,cached.reason end
+ local interval,why=K.intervalBudget(E.health,commandJournal,revisions,now)
+ capabilityCache={health=E.health,epoch=commandEpoch,now=now,interval=interval,reason=why}
+ return interval,why
 end
 function E.healthForFlight(now,g)
  local h=E.health
@@ -361,6 +365,7 @@ function E.update(s,g,lease,decision,generation)
  h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
+ h.bearing=nil -- raw bearing rows are already recorded by the bearing worker
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local leaseReason

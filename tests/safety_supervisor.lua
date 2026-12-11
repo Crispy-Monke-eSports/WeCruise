@@ -107,5 +107,8 @@ ctx.health={capabilityAvailable=false}
 assert(not S.valid(qualified,pose,4,2.1,ctx.health))
 local stopped,restricted=s:evaluate(pose,straight,ctx,2)
 assert(stopped.brakeOnly and stopped.rotationBlocked and not restricted.permissions.translate and restricted.permissions.stabilize and restricted.permissions.brake)
+local gasHold=S.gasGoal(pose,straight,ctx,2)
+assert(gasHold and gasHold.motionConstraint=='CAPABILITY_INTERVAL' and gasHold.descentLimit==0)
+assert(not S.gasValid(pose,straight,straight,gasHold,ctx,2,false),'resource hold cannot deflate on the old trajectory')
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

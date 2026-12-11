@@ -31,6 +31,16 @@ function S.new() return setmetatable({revision=0},S) end
 local function stopGoal(p)
  return {x=p.x,y=p.y,z=p.z,heading=p.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
 end
+local function capabilityRestricted(safe,ctx)
+ return ctx.movementAuthorized and safe and ctx.health and ctx.health.capabilityAvailable==false
+  and not safe.testActuation and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
+  and (safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned)
+end
+local function capabilityHold(pose,safe)
+ local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
+ hold.motionConstraint='CAPABILITY_INTERVAL';hold.emergencyBrake=safe.emergencyBrake
+ return V.protect(pose,hold)
+end
 local function recoveryGoal(p,ctx)
  local y=ctx.recovery and ctx.recovery.y or ctx.resumeAltitude or p.y
  -- The first sample has no verified velocity; never command counterthrust
@@ -92,15 +102,8 @@ function S:evaluate(pose,intent,ctx,now)
  -- An unavailable V2 interval removes ordinary movement authority. Keep
  -- the independent stabilization/recovery and braking path; this is not
  -- a switch to an older controller.
- if usingIntent and ctx.movementAuthorized and safe and h.capabilityAvailable==false and not mode
-  and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
-  and (safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned) then
-  reason('CAPABILITY_INTERVAL_UNAVAILABLE')
-  local hold=stopGoal(pose)
-  hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
-  hold.motionConstraint='CAPABILITY_INTERVAL'
-  hold.emergencyBrake=safe.emergencyBrake
-  safe=V.protect(pose,hold)
+ if usingIntent and capabilityRestricted(safe,ctx) then
+  reason('CAPABILITY_INTERVAL_UNAVAILABLE');safe=capabilityHold(pose,safe)
  end
  if g and g.arrivalAligned and safe and not safe.arrivalAligned then lost=true end
  if lost then
@@ -215,6 +218,10 @@ function S.gasGoal(pose,intent,ctx,now)
  if g.arrivalAligned and not V.arrivalSafe(pose,g) then return nil end
  local safe=V.protect(pose,g)
  experimental(safe,ctx,ctx.health,now,intent)
+ if capabilityRestricted(safe,ctx) then
+  if g.arrivalAligned then return nil end
+  safe=capabilityHold(pose,safe)
+ end
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
  return safe
 end
@@ -251,6 +258,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if not safe or not g then return false end
  if safe.testActuation~=g.testActuation then return false end
  if g.testActuation then return true end
+ if increasing==false and safe.motionConstraint=='CAPABILITY_INTERVAL' then return false end
  if increasing==false and V.liftDeficit(pose,safe,V.controlDiag(ctx.liftDiagnostic,pose,safe,ctx.generation,now)) then return false end
  -- Recheck after each yield: a fill plan from just before the threshold
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end

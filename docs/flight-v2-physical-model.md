@@ -1,34 +1,25 @@
-# Flight v2 physical model
+# Flight V2 physical model
 
-Private mod archives and decompiled implementations are excluded from this
-repository. This document contains derived engineering assumptions and original
-WeCruise implementation only.
+Main contains a single active V2 controller. The previous flight code is archived on `legacy/flight-v1`; the last transitional version is on `legacy/flight-v1-v2-transition`. No alternative legacy allocator, shadow allocation path or old lift/stress estimator remains in the current runtime.
 
-The installed Aeronautics version uses a first-order tick-based rotor response.
-For Domination the surveyed lift/main/side sail counts are 84/56/8. The raw
-API force is linear in actual rotor angle rate; the existing force coefficient
-is independently supported by recorded bearing samples. The response is
-not the same as a target RPM readback. A fixed-command prediction over N
-simulation ticks is now available in the mixer and recorded at bearing polls.
-It does not include applied pressure/airflow forces, contact, drag or the
-kinetic transmission delay; it grants no new motion authority.
+## Evidence and rotor response
 
-CFC 0.8.5 supplies independent physics-handle velocity through
-createfc.getBodyState(). The sensor reads it with an independent acquisition
-interval and validates finite vectors, mass and skew. The world/body angular
-vectors and pose-derived motion remain distinct. The reference point, signs
-and unit scaling must be verified with actual mixed-axis motion before
-promotion; no direct CFC force/impulse methods are used.
+Private mod archives and decompiled implementations are excluded. The code implements independently derived engineering relationships. The installed Aeronautics version uses a first-order tick-based rotor response. Domination's surveyed lift/main/side sail counts are 84/56/8. The raw API force is linear in actual rotor angle rate; the gain and lift-bearing signs are supported by all 2,024 retained lift-bearing observations from the private recording. Raw thrust is not applied aerodynamic force or acceleration.
 
-Next: coherent source/command/kinetic envelope, unified route and continuous
-reference, independent local swept safety, and physical plant/allocator.
+The sole signed six-axis allocation uses surveyed moment arms and a conservative joint kinetic budget. Its lift preview is the same projection used for the final command. Priorities distinguish stabilization, emergency braking, ordinary yaw and qualified curve-forward reserve. With a fresh coherent bearing observation and COM, the active solver may adjust a feasible command against a 20-tick raw-force prediction. This provisional correction is bounded to 2 lift RPM / 4 drive RPM per allocation, cannot create a new command direction, and is only enabled in qualified level curve tracking far from the live speed cap. When evidence is incomplete, the same V2 model uses its steady projection. It does not call another flight controller.
 
-## Capability interval and allocation integration
+## Independent state estimate
 
-A separate validation of 326 coherent motor-health records from the supplied flight log found measured stress exceeding the sum of the configured target-magnitude contributions by 960–1408 SU (median 1408 SU). This supports conservative use of these coefficients for the recorded configuration; it is not proof of capacity under every network topology or operating load. The live interval uses measured stress, charges the worst possible increase over the observation window and retains a reserve. Incomplete history, unknown sources, external commands and stale evidence cannot qualify a new interval. The older shadow-only command envelope has been removed in favour of this shared interval implementation.
+CFC 0.8.5 supplies independent physics-handle velocity through `createfc.getBodyState()`. Linear and angular channels qualify separately using current finite data, mass, time skew, verified point/frame conversion and three consecutive moving agreements with the pose history. COM velocity is transformed to the pose reference point when that position is verified. Incompatible, stale or absent CFC observations do not replace the independently qualified pose/native channels. No CFC impulse methods are used.
 
-The predictive wrench optimizer compares candidates with the existing allocation over a 20-tick horizon. It uses signed per-rotor response, observed raw thrust, COM-relative force application and hard command/kinetic limits. It remains shadow-only pending applied-force and closed-loop flight verification; a lower model cost does not constitute authority to fly.
+## Kinetic capability and safety
 
-## Active V2 controller
+The observed meter, immutable command intervals and signed lift bearings qualify ordinary resource authority. The model charges possible increases and does not credit pending decreases. The command journal and its completion edges invalidate the interval cache. A surveyed idle T1 start is accounted for without assuming the rotor is producing thrust. Actual source loss, overload, invalid topology, expiry or unknown write outcomes cannot renew previous authority. The only retention is a previously qualified interval inside its original deadline on bounded journal gaps.
 
-The previous allocation comparison has been replaced by one active solver (version 2). The controller uses signed surveyed force/moment projection, hard actuator and network limits, and bounded predictive rotor correction when fresh, compatible evidence is available. The static part of the same model supplies conservative control under incomplete rotor feedback; the old allocator is not a fallback. CFC linear/angular observations are eligible for active selection only with live point/frame/time qualification and consecutive pose agreement. Calibration and physical flight acceptance are still required.
+Offline reconstruction of 507 private health observations found 473 qualified by the initial interval rules, 31 with missing retained historical journal entries, and three idle-source transitions. These results are not a new game flight. A separate 326-record coherent stress check found a measured residual of 960–1408 SU over the configured target-magnitude contributions.
+
+Ordinary translation/rotation/descent loses authority when the capability interval is unavailable. The same safety supervisor retains independent stabilization, braking, recovery and emergency response, and the gas worker shares the restricted altitude reference. The existing actuator gateway remains the only writer.
+
+## Remaining verification
+
+Automated tests cover signed force, constraints, timing/point qualification, source loss, resource expiry, route and safety transitions. Applied-force/airflow/drag calibration, full gas dynamics, real CFC coordinate/time validation, and closed-loop flight in Minecraft remain outstanding. Model agreement is not a guarantee of physical flight performance.

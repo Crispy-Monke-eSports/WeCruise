@@ -54,8 +54,7 @@ return {
  -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
- -- CFC 0.8.5 body-state observations are independent of pose differencing.
- -- Shadow until reference-point/frame/units are validated in Minecraft.
+ -- CFC 0.8.5 physics observations qualify independently against pose/time.
  bodyStateMode='qualified',bodyStateMaxSkew=.10,bodyStateQualifyingSamples=3,
  capabilityMaxAge=1.0,capabilityJournalSize=64,
  radarCacheTicks=10,simulationTicksPerSecond=20,
