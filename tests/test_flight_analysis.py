@@ -86,6 +86,23 @@ class TestRecording(unittest.TestCase):
         expand_exact_aliases("control", old)
         self.assertNotIn("allocation", old["diagnostics"])
 
+    def test_revision_references_and_recovery(self):
+        rows = [
+            {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":1, "time":1, "data":{"mission":{"testFlight":{"results":[1,2]}, "phase":"ALIGN"}}},
+            {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":2, "time":2, "revisionRefs":{"mission.testFlight":1}, "data":{"mission":{"phase":"DESCEND"}}},
+            {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":3, "time":3, "revisionRefs":{"mission.testFlight":2}, "data":{"mission":{}}},
+            {"stream":"navigation", "flightId":"f", "sessionId":"next", "sequence":1, "time":1, "revisionRefs":{"mission.testFlight":1}, "data":{"mission":{}}},
+            {"stream":"navigation", "flightId":"f", "sessionId":"next", "sequence":2, "time":2, "data":{"mission":{"testFlight":{"results":[3]}}}},
+        ]
+        (self.path / "navigation.jsonl").write_text("\n".join(json.dumps(r) for r in rows)+"\n")
+        rec=Recording(self.path)
+        got=list(rec.rows("navigation"))
+        self.assertEqual(len(got),3)
+        self.assertEqual(got[1]["data"]["mission"]["testFlight"],{"results":[1,2]})
+        self.assertIsNot(got[0]["data"]["mission"]["testFlight"],got[1]["data"]["mission"]["testFlight"])
+        self.assertEqual(got[2]["data"]["mission"]["testFlight"],{"results":[3]})
+        self.assertEqual(rec.bad_rows,2)
+
     def test_valid(self):
         report = analyze(Recording(self.path))
         self.assertTrue(report["validation"]["valid"])

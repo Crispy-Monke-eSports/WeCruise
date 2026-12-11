@@ -423,7 +423,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
        if pending.misses>=3 then issue(bn,'target readback mismatch: expected '..pending.target..', got '..target);pendingGas[bn]=nil end
       end
      end
-    end,function(target)return validTarget(target) and (not pending or target==pending.target) end,full or representatives[bn])
+    end,function(target)return validTarget(target) and (not pending or target==pending.target) end,full or representatives[bn]==true)
     if row.sharedStarted then assert(row.capacity==Z.zones[key].capacity,'balloon capacity differs from survey') end
     assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')

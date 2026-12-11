@@ -68,6 +68,49 @@ def expand_exact_aliases(stream, data):
             decision["requestedGoal"] = deepcopy(data["replay"]["intent"]["goal"])
 
 
+REVISION_PATHS = {
+    "control": ("goal", "health", "braking", "diagnostics.allocation.observedPhysical"),
+    "navigation": ("mission.dest", "mission.originalTarget", "mission.depart", "mission.testFlight",
+                   "mission.arrivalAssessment", "replay.pose.physics", "replay.before.testFlight"),
+    "safety": ("decision.goal", "replay.intent.goal", "replay.pose.physics", "replay.context.health", "health"),
+    "radar": ("snapshot.groups", "snapshot.hits", "snapshot.downReadings", "snapshot.downSource"),
+    "balloons": ("replay.pose.physics", "replay.goal"),
+    "arrival": ("target", "originalTarget", "assessment", "siteSearch"),
+    "motors": ("requested", "commanded"),
+}
+
+
+def expand_revision_refs(stream, row, sources):
+    """Expand same-stream, same-session direct references; never invent evidence.
+
+    Sources are bounded to one full value per whitelisted field. A corrupt or
+    missing source invalidates the dependent row, not subsequent keyframes.
+    """
+    refs = row.pop("revisionRefs", {})
+    paths = REVISION_PATHS.get(stream, ())
+    if not isinstance(refs, dict) or set(refs) - set(paths):
+        raise ValueError("invalid revision reference path")
+    seq = row["sequence"]
+    new = {}
+    for path in paths:
+        parts = path.split(".")
+        parent = row["data"]
+        for part in parts[:-1]:
+            parent = parent.get(part) if isinstance(parent, dict) else None
+        key = parts[-1]
+        if path in refs:
+            prior = sources.get(path)
+            ref = refs[path]
+            if (not isinstance(parent, dict) or key in parent or type(ref) is not int
+                    or ref >= seq or prior is None or prior[0] != ref):
+                raise ValueError(f"missing or invalid revision source {path}:{ref}")
+            parent[key] = deepcopy(prior[1])
+            new[path] = prior
+        elif isinstance(parent, dict) and isinstance(parent.get(key), (dict, list)) and parent[key]:
+            new[path] = (seq, deepcopy(parent[key]))
+    return new
+
+
 class Recording:
     """Never extracts an archive or writes to the original recording."""
     def __init__(self, path: str | Path):
@@ -190,6 +233,8 @@ class Recording:
         name = f"{stream}.jsonl"
         if not self.exists(name):
             return
+        sources = {}
+        session = None
         with self.open(name) as f:
             for index, line in enumerate(f, 1):
                 if not line.strip():
@@ -205,6 +250,9 @@ class Recording:
                     time = row.get("time")
                     if type(time) not in (float, int) or not math.isfinite(time) or time < 0 or not isinstance(row.get("data"), (dict, list)):
                         raise ValueError("invalid timestamp or data")
+                    if row["sessionId"] != session:
+                        session, sources = row["sessionId"], {}
+                    sources = expand_revision_refs(stream, row, sources)
                     expand_exact_aliases(stream, row["data"])
                 except (ValueError, UnicodeError, OverflowError, KeyError, TypeError, AttributeError) as exc:
                     if track_issues:

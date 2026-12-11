@@ -216,4 +216,12 @@ local oldIndex=files[path..'manifest.json']
 R.finish('HOLD');now=80;R.tick()
 assert(files[path..'manifest.json']==oldIndex and R.status().status~='COMPLETED','manifest growth preserves staging headroom and completion remains pending')
 space=100000000;R.tick();assert(manifest().completed,'lifecycle queue drains and final manifest retries when there is room')
+now=81;R.begin('revision-test',{x=1},{},{},false)
+for i=1,35 do R.record('navigation',{mission={testFlight={results={1,2,3}},phase='ALIGN'},index=i}) end
+R.record('navigation',{mission={testFlight={results={1,2,3}}}},true)
+R.tick();R.tick()
+local rows={};for token in files[path..'navigation.jsonl']:gmatch('token%d+') do rows[#rows+1]=textutils.unserializeJSON(token) end
+assert(#rows==36 and rows[1].data.mission.testFlight and rows[2].revisionRefs['mission.testFlight']==rows[1].sequence)
+assert(rows[2].data.mission.testFlight==nil and rows[33].data.mission.testFlight and rows[34].revisionRefs['mission.testFlight']==rows[33].sequence)
+assert(rows[36].data.mission.testFlight and not rows[36].revisionRefs,'critical record must be independently decodable')
 print('recorder lifecycle/queue/failure tests passed')

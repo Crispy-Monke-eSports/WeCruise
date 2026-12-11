@@ -85,6 +85,50 @@ local function compactRadar(scan)
   end
  end
 end
+-- Same-stream revision references are created ONLY by the writer, after
+-- dequeue. A dropped producer row can therefore never become a source.
+-- One full source per path, no chains, bounded keyframe distance; critical
+-- events/rows remain self-contained. New sessions always start from full rows.
+local revisionPaths={
+ control={'goal','health','braking','diagnostics.allocation.observedPhysical'},
+ navigation={'mission.dest','mission.originalTarget','mission.depart','mission.testFlight','mission.arrivalAssessment','replay.pose.physics','replay.before.testFlight'},
+ safety={'decision.goal','replay.intent.goal','replay.pose.physics','replay.context.health','health'},
+ radar={'snapshot.groups','snapshot.hits','snapshot.downReadings','snapshot.downSource'},
+ balloons={'replay.pose.physics','replay.goal'},
+ arrival={'target','originalTarget','assessment','siteSearch'},
+ motors={'requested','commanded'}
+}
+local function pathParent(data,path)
+ local parts={};for part in path:gmatch('[^.]+') do parts[#parts+1]=part end
+ local parent=data
+ for i=1,#parts-1 do
+  if type(parent)~='table' then return end
+  parent=parent[parts[i]]
+ end
+ if type(parent)=='table' then return parent,parts[#parts] end
+end
+local function revisionRow(a,row)
+ local paths=revisionPaths[row.stream]
+ local independent=row.independent;row.independent=nil
+ if not paths then return nil end
+ local stores=a.revisions or {};a.revisions=stores
+ local old=stores[row.stream] or {count=0,fields={}}
+ local nextState={count=old.count+1,fields={}}
+ local keyframe=independent or old.count%32==0
+ local refs={}
+ for _,path in ipairs(paths) do
+  local parent,key=pathParent(row.data,path)
+  local value=parent and parent[key]
+  if type(value)=='table' and next(value) then
+   local prior=old.fields[path]
+   if not keyframe and prior and equal(prior.value,value) then
+    refs[path]=prior.sequence;parent[key]=nil;nextState.fields[path]=prior
+   else nextState.fields[path]={sequence=row.sequence,value=value} end
+  end
+ end
+ if next(refs) then row.revisionRefs=refs end
+ return nextState
+end
 local function queue() return {first=1,last=0,items={}} end
 local function count(q) return q.last-q.first+1 end
 local function pendingCount(a)
@@ -166,7 +210,7 @@ function R.record(name,data,critical)
    d.requestedGoal=nil;d.requestedGoalFromIntent=true
   end
  end
- push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row})
+ push(q,{stream=name,flightId=a.flightId,sessionId=session,sequence=a.sequence,time=os.clock(),utc=utc(),data=row,independent=key~='normal' or nil})
  a.queuePeak[key]=math.max(a.queuePeak[key] or 0,count(q))
 end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
@@ -299,7 +343,7 @@ local function requireSpace(a,path,stage,required)
  return free
 end
 local function schema()
- return {version=1,replayContextVersion=1,exactAliasesVersion=3,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
+ return {version=1,replayContextVersion=1,exactAliasesVersion=3,revisionRefsVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
 -- JSON object key order is not a property of the recorded values.
 local function sameMetadata(a,b)
@@ -422,8 +466,11 @@ local function flush(a)
    end
    if not q then break end
    local row=pop(q)
+   local revision=revisionRow(a,row)
    local ok,line=pcall(json,row)
-   if ok then local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
+   if ok then
+    if revision then a.revisions[row.stream]=revision end
+    local g=groups[row.stream] or {};groups[row.stream]=g;g[#g+1]=line
    else drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
   end
  end

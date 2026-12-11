@@ -69,6 +69,7 @@ def frames(rec):
             data["radarRevision"] = snap.get("radarRevision")
             data["referenceClearance"] = snap.get("clearance")
             data["referenceKind"] = snap.get("kind")
+            data["downSource"] = snap.get("downSource")
         elif stream == "navigation":
             mission = data.get("mission") or {}
             context = data.get("replay")

@@ -188,6 +188,21 @@ local function process(row)
   if not p or p.time~=d.poseTime then radar=nil;inc(counts,'radarSourcePoseMissing');return end
   if not next(d.rows or {}) then radar=nil;inc(counts,'radarRowsMissing');return end
   radar=E.project(p,d.rows);radar.generation=d.generation;radar.poseRevision=d.poseRevision;radar.time=d.poseTime
+  if d.downSource then
+   local src=poses[d.downSource.poseRevision]
+   if not src then for _,q in pairs(poses) do if q.time==d.downSource.time then src=q;break end end end
+   if src and src.time==d.downSource.time then
+    local down=E.project(src,d.rows)
+    radar.downSource={time=src.time,x=src.x,y=src.y,z=src.z,q=src.q,lowest=down.lowest,poseRevision=src.poseRevision}
+    for _,k in ipairs({'ready','kind','surfaceRefY','surfaceWorldY','clearance','measured','range','localClearance','hullProfileId','limitingRadar','localLimitingRadar','down0Distance','downReadings'}) do radar[k]=down[k] end
+    if radar.groups and down.groups then radar.groups.down=down.groups.down end
+    for n in pairs(G.layout) do if n:match('^down_') then radar.readings[n]=down.readings and down.readings[n];radar.hits[n]=down.hits and down.hits[n] end end
+    if p.time-src.time>1 then radar.ready=false;radar.kind='DOWN RADAR STALE';radar.clearance=nil;radar.surfaceRefY=nil;radar.localClearance=nil end
+   else
+    radar.downSource=d.downSource;radar.ready=false;radar.kind='DOWN RADAR STALE';radar.clearance=nil;radar.surfaceRefY=nil;radar.localClearance=nil;radar.groups.down=nil
+    inc(counts,'downSourcePoseMissing')
+   end
+  end
   radar.radarRevision=d.radarRevision;radar.measurementStarted=d.measurementStarted;radar.measurementFinished=d.measurementFinished
   if A.finite(d.radarRevision) then
    radars[d.radarRevision]=radar;radarOrder[#radarOrder+1]=d.radarRevision

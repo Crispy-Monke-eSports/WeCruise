@@ -60,7 +60,7 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  if repeated then
   -- Retain the original downward source; fresh side and roof contacts
   -- must never be discarded just because the ground readings repeated.
-  r.downSource={time=prior.time,x=prior.x,y=prior.y,z=prior.z,q=State.copy(prior.q),lowest=prior.lowest}
+  r.downSource={time=prior.time,x=prior.x,y=prior.y,z=prior.z,q=State.copy(prior.q),lowest=prior.lowest,poseRevision=prior.poseRevision}
   for _,k in ipairs({'ready','kind','surfaceRefY','surfaceWorldY','clearance','measured','range','localClearance','hullProfileId','limitingRadar','localLimitingRadar','down0Distance','downReadings'}) do
    r[k]=State.copy(prior[k])
   end
