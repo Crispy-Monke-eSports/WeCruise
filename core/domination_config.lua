@@ -13,7 +13,9 @@ return {
  -- Optional surveyed stressometers keyed by the exact read-back network ID.
  -- A row needs name and measured impact (stress units/target RPM) per motor.
  -- The RSC alone does not provide verified stress/capacity numbers.
- kineticMeters={},kineticHeadroom=.10,
+ -- Surveyed main network. Live meter identity/values are required; provisional
+ -- impact bounds can only restrict existing caps, never grant new power.
+ kineticMeters={['4e21019389419076']={name='ship_Create_Stressometer_1',impact={S1=336,S2=336,S3=336,S4=336,M1=224,M2=224,T1=64},idle={T1=true},provisional=true}},kineticHeadroom=.10,
  burnerPrefix='^ship_hot_air_burner_',burnerCount=42,
  burnerZoneOrder={'FORE','MID_A','MID_B','AFT'},burnerCapacity=13500,
  burnerZones={
@@ -142,7 +144,7 @@ return {
  departAltitudeTolerance=1.5, -- cruise settling only; terrain and all rate/reserve limits unchanged
  requireRadarDeparture=true,
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,
- bearingMaxAge=4,
+ bearingMaxAge=4,bearingRotationPerRPM=.3,bearingMinimumFraction=.5,
  -- Initial recorder resource policy; validate actual server capacity and throughput.
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,

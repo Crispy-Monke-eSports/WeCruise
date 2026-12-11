@@ -31,7 +31,7 @@ function H.kineticMeters()
    if ok and dev and optional(dev,'getNetworkId')==net then
     local used=optional(dev,'getStress')
     local capacity=optional(dev,'getStressCapacity')
-    rows[net]={used=used,capacity=capacity,impact=meter.impact}
+    rows[net]={used=used,capacity=capacity,impact=meter.impact,idle=meter.idle,provisional=meter.provisional}
    end
   end
  end

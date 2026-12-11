@@ -28,7 +28,7 @@ function R.navigation(flight,s,gas,diag,now,utc)
   before=flight:view(),progressWatch=State.copy(flight.progressWatch),generation=flight.generation,bootResume=flight.bootResume,holdPending=flight.holdPending,
   faultLatched=flight.faultLatched,faultReason=flight.faultReason,
   gas=gas and {ready=gas.ready,full=gas.full,time=gas.time,volume=gas.volume} or nil,
-  diag=diag and {collective=diag.collective,saturated=diag.saturated,severe=diag.severe,appliedMain=diag.appliedMain,emergencyBrake=diag.emergencyBrake,transientOverstress=diag.transientOverstress} or nil}
+  diag=diag and {controlTime=diag.controlTime,generation=diag.generation,collective=diag.collective,saturated=diag.saturated,severe=diag.severe,appliedMain=diag.appliedMain,emergencyBrake=diag.emergencyBrake,transientOverstress=diag.transientOverstress} or nil}
 end
 function R.safety(s,intent,ctx,now)
  return {version=R.version,pose=R.pose(s),intent=State.copy(intent),context=State.copy(ctx),now=now}

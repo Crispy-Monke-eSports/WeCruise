@@ -10,30 +10,32 @@ function K.budgets(motors,meters)
   if A.finite(r.used) and A.finite(r.capacity) and r.used>=0 and r.capacity>0 then
    local rows,complete={},true
    for n,m in pairs(motors) do
-    if m.network==id then
+    local idle=r.idle and r.idle[n] and m.network==nil and m.target==0
+     and m.speed==0 and m.hasSource==false and m.overstress==false and not m.error
+    if m.network==id or idle then
      local coeff=r.impact and r.impact[n]
      if not A.finite(m.target) or m.error or not A.finite(coeff) or coeff<=0 then complete=false
      else rows[n]={prior=math.abs(m.target),cost=coeff} end
     elseif r.impact and r.impact[n]~=nil then complete=false end
    end
    if complete and next(rows) then
-    out[type(id)..':'..tostring(id)]={room=math.max(0,r.capacity*(1-C.kineticHeadroom)-r.used),motors=rows}
+    out[type(id)..':'..tostring(id)]={room=math.max(0,r.capacity*(1-C.kineticHeadroom)-r.used),motors=rows,provisional=r.provisional or nil}
    end
   end
  end
  return out
 end
 function K.summary(budgets,motors)
- local room,known
+ local room,known,provisional
  for _,group in pairs(budgets) do
-  room=math.min(room or math.huge,group.room)
+  room=math.min(room or math.huge,group.room);provisional=provisional or group.provisional
   known=known or {}
   for n in pairs(group.motors) do known[n]=true end
  end
  if not known then return nil end
  local complete=true
  for n in pairs(motors) do if not known[n] then complete=false end end
- return {room=room,complete=complete}
+ return {room=room,complete=complete,provisional=provisional or nil}
 end
 -- Build a reservation view for candidate targets. A motor slowing down
 -- cannot fund a concurrent acceleration; only observed target RPM counts.

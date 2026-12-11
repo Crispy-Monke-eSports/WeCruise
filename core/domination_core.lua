@@ -249,7 +249,7 @@ local function stabilize()
   else
    local test=flight:view().testFlight
    if test and not Test.measuring(test) then liftState={}
-   else s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock()) end
+   else s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock(),E.bearingState or {}) end
    sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)
@@ -348,6 +348,7 @@ local function navigate()
       local q=flight:view().siteSearch
       if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
       local navDiag=E.diag
+      if navDiag and (navDiag.generation~=flight.generation or not A.finite(navDiag.controlTime) or now<navDiag.controlTime or now-navDiag.controlTime>C.gasControlMaxAge) then navDiag=nil end
       if E.health.transientOverstress then navDiag=State.copy(navDiag or {});navDiag.transientOverstress=true end
       navigationInput=Replay.navigation(flight,current,E.gas,navDiag,now,searchUtc)
       navigationOrdinal=navigationOrdinal+1;navigationInput.ordinal=navigationOrdinal

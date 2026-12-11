@@ -15,7 +15,7 @@ end
 -- Estimate only spare propeller command authority, not total buoyancy or
 -- measured thrust. Gas/pressure/mass qualify it; observed acceleration is
 -- independently derived from consecutive fresh kinematic samples.
-function P.observeLift(state,s,gas,health,diag,now)
+function P.observeLift(state,s,gas,health,diag,now,bearings)
  local last=state.last
  local dt=last and s.time-last.time
  local acceleration
@@ -35,6 +35,11 @@ function P.observeLift(state,s,gas,health,diag,now)
  result.gasVolume=gas.volume
  if not p or not A.finite(s.pressure) or s.pressure<C.pressureMin or not up or not health or health.gyroFault
   or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return result end
+ -- In live operation every paired lift group must have fresh rotor evidence.
+ if bearings~=nil then
+  if not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge then return result end
+  for _,n in ipairs({'S1','S2','S3','S4'}) do if bearings.groups and bearings.groups[n] then return result end end
+ end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
  local headroom=0
@@ -289,6 +294,7 @@ function P.update(m,s,gas,diag,floor,now)
  elseif not diag or not A.finite(diag.collective) then reason='NO_COLLECTIVE'
  elseif diag.saturated then reason='GYRO_SATURATED'
  elseif diag.collective>=C.liftReserveCollective then reason='COLLECTIVE_HIGH'
+ elseif not P.lift(s) and s.poseRevision~=nil then reason='LIFT_RESERVE_UNKNOWN'
  elseif P.lift(s) and P.lift(s).headroom<=0 then reason='NO_PROPULSION_RESERVE'
  elseif s.tilt>=2 then reason='TILT' end
  local lift=P.lift(s)

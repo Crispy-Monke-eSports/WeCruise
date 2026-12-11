@@ -119,6 +119,11 @@ local _,recovered=F.step(unwinding,pose,{x=0,z=0,y=185,heading=0,brakeOnly=true}
  {kinetic={all={room=0,motors={S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},S4={prior=0,cost=1}}}}})
 assert(not recovered.components.attitude.pitchTrimConstrained and math.abs(unwinding.pTrim)<math.abs(oldTrim),
  'a saturated axis still allows an integrator to unwind')
+local idle={M1={network=9,target=30},T1={target=0,speed=0,hasSource=false,overstress=false}}
+local meter={[9]={used=50,capacity=100,impact={M1=1,T1=2},idle={T1=true}}}
+local idleBudget=K.budgets(idle,meter)
+assert(idleBudget['number:9'].motors.T1.prior==0 and not K.feasible({T1=21},idleBudget))
+idle.T1.target=1;assert(next(K.budgets(idle,meter))==nil,'active unidentified RSC cannot qualify a budget')
 meters[12].capacity=0
 motors.M2.network=14
 assert(next(K.budgets(motors,meters))==nil,'topology changes and invalid capacity disable prediction')

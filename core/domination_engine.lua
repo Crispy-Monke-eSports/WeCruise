@@ -57,6 +57,11 @@ local function derate(snapshot,now)
    peaks[group]=math.max(peaks[group] or 0,math.abs(m.target))
   end
  end
+ -- Shared-network overload: shed nonessential propulsion before lift.
+ -- If the propulsion target has reached zero, the next poll can reduce lift.
+ if groups.lift and ((groups.main and (peaks.main or 0)>5) or (groups.side and (peaks.side or 0)>5)) then
+  groups.lift=nil;stressLast.lift=now
+ end
  for group,max in pairs(groupMax) do
   if groups[group] then
    local prior=stressCaps[group] or max
@@ -227,7 +232,7 @@ function E.healthForFlight(now,g)
  local stale=not h.time or now-h.time>C.healthTimeout
  local gas=E.gas
  local bearing=E.bearingState
- local bearingLimited=bearing and now-bearing.time<C.bearingMaxAge and bearing.limited
+ local bearingLimited=not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
@@ -281,7 +286,7 @@ function E.brakingEnvelope(now)
  local h=E.health
  local stale=not A.finite(h.time) or now<h.time or now-h.time>C.healthTimeout
  local bearing=E.bearingState
- local degraded=not not (h.degraded or (bearing and now-bearing.time<C.bearingMaxAge and bearing.limited))
+ local degraded=not not (h.degraded or not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited)
  local coefficient=flightModel.brakeCeiling
  local p=publishedBrake
  if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient then
@@ -365,20 +370,24 @@ end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}
 function E.pollBearings()
- local started=os.clock();local rows=H.bearingRows()
- local now=os.clock();local stalled,missing={},{}
+ local started=os.clock();local commands=State.copy(E.cmd);local rev=State.copy(revisions)
+ local rows=H.bearingRows()
+ local now=os.clock();local stalled,missing,groups={},{},{}
  for _,motor in ipairs(names) do
   for _,suffix in ipairs(C.bearingGroups[motor] or {}) do
    local bn='ship_propeller_bearing_'..suffix;local r=rows[bn];local active=bearingSince[motor]
-   if not r or not A.finite(r.rotation) then missing[#missing+1]=bn;stallSince[bn]=nil
-   elseif active and active<=started-C.bearingGrace and math.abs(r.rotation)<C.bearingStopDegPerTick then
+   local target=commands[motor]
+   local expected=target and math.abs(target)*C.bearingRotationPerRPM or 0
+   local stable=rev[motor]==revisions[motor] and not writing[motor] and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
+   if not r or not A.finite(r.rotation) then missing[#missing+1]=bn;groups[motor]='UNKNOWN';stallSince[bn]=nil
+   elseif active and active<=started-C.bearingGrace and stable and math.abs(r.rotation)<math.max(C.bearingStopDegPerTick,expected*C.bearingMinimumFraction) then
     local prior=stallSince[bn]
     if not prior or prior.active~=active then prior={active=active,since=now};stallSince[bn]=prior end
-    if now-prior.since>=C.bearingStallDwell then stalled[#stalled+1]=motor..'/'..suffix end
+    if now-prior.since>=C.bearingStallDwell then stalled[#stalled+1]=motor..'/'..suffix;groups[motor]='LIMITED' end
    else stallSince[bn]=nil end
   end
  end
- E.bearingState={time=now,rows=rows,stalled=stalled,missing=missing,limited=#stalled>0}
+ E.bearingState={time=started,publishedAt=now,rows=rows,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
  return E.bearingState
 end
 function E.setGas(g,s,stillValid,refresh,reconcile,generation)
