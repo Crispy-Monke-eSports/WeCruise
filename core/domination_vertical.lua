@@ -14,7 +14,8 @@ function V.stopping(s,gap,climbing,delay)
   -- Command headroom can constrain the old model but can never strengthen it.
   a=a*A.clamp(reserve.headroom/2,.5,1)
  end
- local speed=math.max(0,(s.vyWorld or 0)*(climbing and 1 or -1))
+ local bounds=s.motionBounds or {}
+ local speed=math.max(0,(s.vyWorld or 0)*(climbing and 1 or -1),(climbing and bounds.up or bounds.down) or 0)
  local distance=speed*delay+speed*speed/(2*a)
  local limiting=speed>0 and gap<=distance
  local cap=math.max(0,math.sqrt((a*delay)^2+2*a*math.max(0,gap))-a*delay)
@@ -209,8 +210,8 @@ function V.arrivalSafe(s,g)
  if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end
  -- A radar hold may rewrite the actuator target to the present position.
  -- Descent authorization must still refer to the real destination.
- return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
-  and A.norm((g.arrivalX or g.x)-s.x,(g.arrivalZ or g.z)-s.z)<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
+ return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.max(math.abs(s.yawRate),s.motionBounds and s.motionBounds.yaw or 0)<=C.arrivalYawRate
+  and A.norm((g.arrivalX or g.x)-s.x,(g.arrivalZ or g.z)-s.z)<=1 and math.max(s.speed,s.motionBounds and s.motionBounds.speed or 0)<=C.arrivalAlignSpeed and s.tilt<=2
 end
 function V.goal(s,g)
  g=V.protect(s,g)

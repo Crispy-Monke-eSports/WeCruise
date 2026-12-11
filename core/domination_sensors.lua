@@ -30,13 +30,13 @@ local function choose(key,mode,raw,reference,angular,valid)
  local v={raw[1]*k,raw[2]*k,raw[3]*k}
  -- Ignore implausible native disagreement; pose remains independent fallback.
  if mode=='auto' and valid and A.norm(v[1]-reference[1],v[2]-reference[2],v[3]-reference[3])>math.max(angular and 0.35 or 0.12,A.norm(reference[1],reference[2],reference[3])*0.8) then
-  return reference,'pose (native mismatch)'
+  return reference,'pose (native mismatch)',v
  end
  if angular and valid and mode=='auto' then
-  for i=1,3 do v[i]=C.rateBlend*v[i]+(1-C.rateBlend)*reference[i] end
-  return v,'blend x'..k
+  local blend={};for i=1,3 do blend[i]=C.rateBlend*v[i]+(1-C.rateBlend)*reference[i] end
+  return blend,'blend x'..k,v
  end
- return v,'native x'..k
+ return v,'native x'..k,v
 end
 -- Pressure is sampled by its own slow worker, not by the attitude loop.
 function S.pollPressure(s)
@@ -69,15 +69,43 @@ function S.pollPhysics()
  end
  S.physics={time=started,mass=m,center={x,y,z},inertia=tensor};return true
 end
+-- Only bridge one short, aligned, lower derivative disagreement after a
+-- verified stable native observation. A real stop/reversal or repeated
+-- disagreement must use the independent pose fallback. Never extend the
+-- original evidence timestamp.
+local function continuity(key,mode,chosen,source,native,reference,window,stamp,poseTime,valid)
+ local state=S[key] or {}
+ local old=state.lastNative
+ if not valid or not native or not stamp or math.abs(stamp-poseTime)>.15 then
+  state.lastNative=nil;state.agreementAt=nil;return chosen,source,'UNQUALIFIED'
+ end
+ local mag=A.norm(native[1],native[2],native[3]);local pmag=A.norm(reference[1],reference[2],reference[3])
+ local diff=A.norm(native[1]-reference[1],native[2]-reference[2],native[3]-reference[3])
+ local dot=native[1]*reference[1]+native[2]*reference[2]+native[3]*reference[3]
+ local agree=diff<=math.max(key=='angular' and .35 or .12,mag*.2)
+ local elapsed=state.agreementAt and stamp-state.agreementAt
+ if mode=='auto' and source=='pose (native mismatch)' and old and elapsed and elapsed>=0 and elapsed<=.3
+  and mag>.1 and pmag>mag*.2 and pmag<mag*.75 and dot>=mag*pmag*.95
+  and A.norm(native[1]-old[1],native[2]-old[2],native[3]-old[3])<=math.max(.15,mag*.15)
+  and (not window or A.norm(window[1]-native[1],window[2]-native[2],window[3]-native[3])<=math.max(.3,mag*.65)) then
+  return native,'native (bounded timing mismatch)','TIMING_MISMATCH'
+ end
+ if agree then state.lastNative=native;state.agreementAt=stamp end
+ return chosen,source,agree and 'AGREEMENT' or 'DISAGREEMENT'
+end
 -- Never derive a rate across a failed pose read. Native unit calibration is retained.
-function S.resetPose() S.previous=nil end
+function S.resetPose()
+ S.previous=nil;S.poseWindow=nil
+ for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil end end
+end
 function S.sample()
- local pose,poseTime,ax,ay,az,vx,vy,vz
- local function readPose() pose=sublevel.getLogicalPose();poseTime=os.clock() end
- local function angular() if C.nativeAngular~='pose' then ax,ay,az=vectorCall(sublevel.getAngularVelocity) end end
- local function linear() if C.nativeLinear~='pose' then vx,vy,vz=vectorCall(sublevel.getLinearVelocity) end end
+ local pose,poseTime,ax,ay,az,vx,vy,vz,angularTime,linearTime
+ local acquisition={}
+ local function readPose() acquisition.poseStarted=os.clock();pose=sublevel.getLogicalPose();poseTime=os.clock();acquisition.poseFinished=poseTime end
+ local function angular() if C.nativeAngular~='pose' then acquisition.angularStarted=os.clock();ax,ay,az=vectorCall(sublevel.getAngularVelocity);angularTime=os.clock();acquisition.angularFinished=angularTime end end
+ local function linear() if C.nativeLinear~='pose' then acquisition.linearStarted=os.clock();vx,vy,vz=vectorCall(sublevel.getLinearVelocity);linearTime=os.clock();acquisition.linearFinished=linearTime end end
  if parallel then parallel.waitForAll(readPose,angular,linear) else readPose();angular();linear() end
- local s={time=poseTime,nativePosition=pose.position}
+ local s={time=poseTime,nativePosition=pose.position,acquisition=acquisition}
  s.x,s.y,s.z=A.xyz(pose.position);s.q=A.quat(pose.orientation)
  if pose.rotationPoint then local ok,x,y,z=pcall(A.xyz,pose.rotationPoint);if ok then s.pivot={x,y,z} end end
  if pose.scale then local ok,x,y,z=pcall(A.xyz,pose.scale);s.unitScale=ok and x==1 and y==1 and z==1 end
@@ -97,9 +125,42 @@ function S.sample()
  s.nativeLinearX,s.nativeLinearY,s.nativeLinearZ=vx,vy,vz
  s.poseAngularX,s.poseAngularY,s.poseAngularZ=pr[1],pr[2],pr[3]
  s.poseLinearX,s.poseLinearY,s.poseLinearZ=vr[1],vr[2],vr[3]
- local ar,lr
- ar,s.angularSource=choose('angular',C.nativeAngular,ax and {math.deg(ax),math.deg(ay),math.deg(az)},pr,true,valid)
- lr,s.linearSource=choose('linear',C.nativeLinear,vx and {vx,vy,vz},vr,false,valid)
+ local windowLinear,windowAngular
+ if not valid then S.poseWindow={} end
+ local window=S.poseWindow or {};S.poseWindow=window
+ while #window>0 and (s.time-window[1].time>C.sensorTimeout or #window>=6) do table.remove(window,1) end
+ local first=window[1]
+ if valid and first and s.time-first.time>=.12 then
+  local span=s.time-first.time;windowLinear={(s.x-first.x)/span,(s.y-first.y)/span,(s.z-first.z)/span}
+  local x,y,z=A.rotation(A.mul(s.q,A.conj(first.q)));windowAngular={x/span,y/span,z/span}
+  s.rateWindowSeconds=span;s.windowLinear=windowLinear;s.windowAngular=windowAngular
+ end
+ window[#window+1]={time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
+ local ar,lr,an,ln
+ ar,s.angularSource,an=choose('angular',C.nativeAngular,ax and {math.deg(ax),math.deg(ay),math.deg(az)},pr,true,valid)
+ lr,s.linearSource,ln=choose('linear',C.nativeLinear,vx and {vx,vy,vz},vr,false,valid)
+ ar,s.angularSource,s.angularQuality=continuity('angular',C.nativeAngular,ar,s.angularSource,an,pr,windowAngular,angularTime,poseTime,valid)
+ lr,s.linearSource,s.linearQuality=continuity('linear',C.nativeLinear,lr,s.linearSource,ln,vr,windowLinear,linearTime,poseTime,valid)
+ -- Independent safety envelope: take the outward component of every
+ -- qualified instantaneous source, not a smoothed regulator estimate.
+ local bounds={speed=0,fore=0,aft=0,port=0,starboard=0,up=0,down=0,yaw=0,rate=0}
+ local h=math.rad(s.heading);local sh,ch=math.sin(h),math.cos(h)
+ local function motion(v)
+  if not v then return end
+  local f,b=v[1]*sh+v[3]*ch,v[1]*ch-v[3]*sh
+  bounds.speed=math.max(bounds.speed,A.norm(v[1],v[3]))
+  bounds.fore=math.max(bounds.fore,f);bounds.aft=math.max(bounds.aft,-f)
+  bounds.port=math.max(bounds.port,b);bounds.starboard=math.max(bounds.starboard,-b)
+  bounds.up=math.max(bounds.up,v[2]);bounds.down=math.max(bounds.down,-v[2])
+ end
+ local function rotation(v)
+  if not v then return end
+  local _,y=A.rot(A.conj(s.q),v[1],v[2],v[3])
+  bounds.yaw=math.max(bounds.yaw,math.abs(y));bounds.rate=math.max(bounds.rate,A.norm(v[1],v[2],v[3]))
+ end
+ motion(lr);rotation(ar)
+ if valid then motion(vr);rotation(pr);motion(ln);rotation(an);motion(windowLinear);rotation(windowAngular) end
+ s.motionBounds=bounds
  s.pitchRate,s.yawRate,s.rollRate=A.rot(A.conj(s.q),ar[1],ar[2],ar[3])
  s.vxWorld,s.vyWorld,s.vzWorld=lr[1],lr[2],lr[3];s.speed=A.norm(lr[1],lr[3])
  s.rate=A.norm(ar[1],ar[2],ar[3]);s.dt=valid and dt or 0.05

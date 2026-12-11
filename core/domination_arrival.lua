@@ -34,7 +34,8 @@ function L.assess(s,target,heading,now)
  local low,_,radius=G.envelope(s)
  if not low or not fresh(s,now) then result.reason='GEOMETRY_OR_RADAR_STALE';return result end
  if A.norm(target.x-s.x,target.z-s.z)>1 or math.abs(A.angle(heading,s.heading))>C.arrivalHeadingTolerance
-  or math.abs(s.yawRate)>C.arrivalYawRate or s.speed>C.arrivalAlignSpeed or s.tilt>2 then
+  or math.max(math.abs(s.yawRate),s.motionBounds and s.motionBounds.yaw or 0)>C.arrivalYawRate
+  or math.max(s.speed,s.motionBounds and s.motionBounds.speed or 0)>C.arrivalAlignSpeed or s.tilt>2 then
   result.reason='POSITION_OR_HEADING_UNSETTLED';return result
  end
  local radar=s.radar;local gaps=E.clearances(s)

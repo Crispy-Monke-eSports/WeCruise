@@ -175,7 +175,7 @@ function S.valid(d,pose,generation,now,health,out)
    local w=out and Mix.wrench(out);local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
    local function opposing(force,velocity) return math.abs(force)<1e-8 or math.abs(velocity)>.05 and force*velocity<0 end
    local counter=w and opposing(w.forward,forward) and opposing(w.side,side) and (pose.speed or 0)>.05
-   if not w or not counter and (pose.speed or 0)+C.leaseSpeedReserve>=safe.speedLimit then return false,'HORIZONTAL_SPEED_CAP' end
+   if not w or not counter and math.max(pose.speed or 0,pose.motionBounds and pose.motionBounds.speed or 0)+C.leaseSpeedReserve>=safe.speedLimit then return false,'HORIZONTAL_SPEED_CAP' end
   end
   if A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01 then return false,'FORWARD_MANEUVER_CAP' end
   if A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01 then return false,'SIDE_MANEUVER_CAP' end

@@ -63,12 +63,13 @@ function E.clearances(s)
  local hullLow,_,radius=G.envelope(s)
  if not hullLow or s.tilt>8 or not r or not r.q or not A.finite(r.time) or s.time<r.time or s.time-r.time>1
   or not A.finite(r.x) or not A.finite(r.y) or not A.finite(r.z) then return {} end
- local speed,vy,yaw=s.speed or 0,s.vyWorld or 0,math.abs(s.yawRate or 0)
+ local motion=s.motionBounds or {}
+ local speed,vy,yaw=math.max(s.speed or 0,motion.speed or 0),s.vyWorld or 0,math.max(math.abs(s.yawRate or 0),motion.yaw or 0)
  local function uncertaintyAt(src)
   if not src.q or not A.finite(src.time) or s.time<src.time or s.time-src.time>1
    or not A.finite(src.x) or not A.finite(src.y) or not A.finite(src.z) then return nil end
   local ax,ay,az=A.rotation(A.mul(s.q,A.conj(src.q)))
-  return A.norm(s.x-src.x,s.z-src.z)+speed*.5+math.rad(A.norm(ax,ay,az)+.5*(s.rate or yaw))*radius
+  return A.norm(s.x-src.x,s.z-src.z)+speed*.5+math.rad(A.norm(ax,ay,az)+.5*math.max(s.rate or yaw,motion.rate or 0))*radius
  end
  local uncertainty=uncertaintyAt(r)
  local downSource=r.downSource or r
@@ -79,10 +80,10 @@ function E.clearances(s)
   if error and a and a.ready and A.finite(a.distance) then return a.distance-error end
  end
  local down,up=available('down'),available('up')
- local localDown=downUncertainty and A.finite(r.localClearance) and r.localClearance-downUncertainty+math.min(0,s.y-downSource.y)-.5*math.max(0,-vy) or nil
+ local localDown=downUncertainty and A.finite(r.localClearance) and r.localClearance-downUncertainty+math.min(0,s.y-downSource.y)-.5*math.max(0,-vy,motion.down or 0) or nil
  return {radius=radius,localDown=localDown,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
-  down=down and A.finite(downSource.lowest) and down+math.min(0,s.y+hullLow-downSource.y-downSource.lowest)-.5*math.max(0,-vy) or nil,
-  up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy) or nil,
+  down=down and A.finite(downSource.lowest) and down+math.min(0,s.y+hullLow-downSource.y-downSource.lowest)-.5*math.max(0,-vy,motion.down or 0) or nil,
+  up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy,motion.up or 0) or nil,
   ready=r.ready and downUncertainty~=nil}
 end
 -- The central radar and the swept hull minimum describe different locations.
