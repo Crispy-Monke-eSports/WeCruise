@@ -363,8 +363,9 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   if s.time-m.departCurvePausedAt>=12 and math.abs(s.y-m.departY)<=P.departTolerance() and s.speed<=.2 and math.abs(s.yawRate)<=.25 then
    m.departCurve=nil;m.departCurveComplete=true;m.departCruising=nil;m.departCurveStatus='FALLBACK_REALIGN'
   end
-  return {x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
-   departureCurvePaused=true,verticalCoordinated=true,descentLimit=0,climbLimit=C.climbSpeed}
+  local g=profile(s,{x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
+   departureCurvePaused=true,verticalCoordinated=true},false)
+  g.descentLimit=0;return g
  end
  if not plan then
   if math.abs(A.angle(course,s.heading))<=C.alignExit or not P.physics(s) or s.brakeUnavailable then return nil end
@@ -391,21 +392,28 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   return nil
  end
  local lift=P.lift(s)
- local retained=m.departCurveStarted and s.speed>.1 and P.lift(s,true)
+ local race=m.reserveReason=='LIFT_RESERVE_UNKNOWN' or m.reserveReason=='LIFT_RESERVE_RACE_PAUSED'
+ local retained=race and m.departCurveStarted and s.speed>.1 and P.lift(s,true)
  retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
- local cap=math.min(C.approachDescentSpeed,P.approachSpeed(s))
+ -- Accelerate in the established curve after vertical settling, not only
+ -- after reaching the final straight. Hysteresis avoids cap chatter.
+ if math.abs(s.y-m.departY)>3 or math.abs(s.vyWorld)>.5 then m.departCurveLevel=nil
+ elseif math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and lift then m.departCurveLevel=true end
+ local cap=math.min(m.departCurveLevel and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
  local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=-.10
   and G.turnDuringClimb(s,cap+.1,q.heading)
  if not qualified then return pause('WAIT_CLEARANCE_OR_RESERVE') end
  m.departConcurrentSince=m.departConcurrentSince or s.time
  if not m.departCurveStarted and s.time-m.departConcurrentSince<C.approachEntryDwell then
-  m.departCurveStatus='QUALIFYING';return {x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,
-   rotationBlocked=true,departureCurvePaused=true,verticalCoordinated=true,descentLimit=0,climbLimit=C.climbSpeed}
+  m.departCurveStatus='QUALIFYING'
+  local g=profile(s,{x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,
+   rotationBlocked=true,departureCurvePaused=true,verticalCoordinated=true},false)
+  g.descentLimit=0;return g
  end
  local speed=Path.speedAt(plan,plan.progress,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
  if retained then speed=math.min(speed,s.speed) end
  local goal=profile(s,{x=q.x,z=q.z,y=math.max(s.y,m.departY),heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
-  departureCurve=true,climbTransit=true,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
+  departureCurve=true,climbTransit=not m.departCurveLevel or nil,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
   speedLimit=cap,approachSpeedTarget=speed,approachRemaining=q.remaining,approachRadius=plan.radius,approachCurvature=q.curvature,
   approachEndX=plan.endX,approachEndZ=plan.endZ,approachEndHeading=plan.endHeading,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
@@ -496,7 +504,7 @@ function G.navigate(M,m,s,gas)
   local course=dist>.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
   local exit=departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   if exit then if m.phase=='DEPART' then m.departBlocker=blocker or m.departCurveStatus end;return exit end
-  local retained=m.departCruising and s.speed>.1 and P.lift(s,true)
+  local retained=(m.reserveReason=='LIFT_RESERVE_UNKNOWN' or m.reserveReason=='LIFT_RESERVE_RACE_PAUSED') and m.departCruising and s.speed>.1 and P.lift(s,true)
   retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
   local concurrent=not m.localManeuver and not m.testFlight and not m.liftHold
    and dist>math.max(C.localManeuverDistance,2*P.stopDistance(s.speed,P.brake(s),C.brakeDelay))

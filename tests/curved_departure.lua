@@ -18,8 +18,26 @@ for _,heading in ipairs({90,180,-90}) do
  assert(goal.y==185 and goal.descentLimit==0 and goal.speedLimit<=C.approachDescentSpeed)
  assert(math.abs(A.angle(m.departCurve.endHeading,0))<.01 and m.departCurve.endZ<700)
  s.radar.groups.up.ready=false;assert(V.protect(s,goal).radarHold,'roof evidence required')
+ s.y=185;s.vyWorld=0
+ local level=step(.1)
+ assert(level.departureCurve and level.curvedApproach and not level.climbTransit and level.speedLimit>C.approachDescentSpeed,'level exit releases climb cap')
+ -- Reset to a climbing state for the independent loss/recovery test.
+ s.y=130;s.vyWorld=.5
  goal=step(.1,'UNKNOWN');assert(not goal.travel and m.departCurve and goal.y>=s.y,'retain geometry but revoke translation')
  s.y=185;s.vyWorld=0;step(12.1,'UNKNOWN');assert(m.departCurveComplete and not m.departCurve and m.departCurveStatus=='FALLBACK_REALIGN','bounded fallback at settled height')
  M.hold(m,s);assert(not m.departCurve and not m.departCurveStarted and not m.departCurvePausedAt)
 end
-print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve and HOLD')
+-- Explicit handoff with the real sampler's final straight, not an
+-- artificial heading jump. Position and heading must join the onward leg.
+local s=H.pose({x=0,z=0,y=130,time=10,heading=90,poseValid=true,hasPoseInterval=true,
+ pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.5,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7}
+local m=M.new();assert(M.start(m,{x=0,z=700,heading=90,clearance=10},s));m.departY=185
+M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(m.departCurve)
+local plan=m.departCurve;plan.progress=plan.turnEnd+10;local q=Path.sample(plan,plan.progress)
+s.x,s.z,s.heading,s.y,s.vyWorld,s.speed=q.x,q.z,q.heading,185,0,1.5
+s.time=s.time+1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+local joined=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(m.phase=='CRUISE' and not m.departCurve and joined.travel and joined.fullCruise,'exit hands off to cruise')
+print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve, level cap, handoff and HOLD')

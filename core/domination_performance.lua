@@ -351,12 +351,18 @@ function P.remaining(m,s,g,target)
   end
   if g.curvedApproach and (m.approachCurve or m.departCurve) then
    local path=m.approachCurve or m.departCurve;local cache=path.eta
-   if not cache or s.time-cache.time>=2 or math.abs(s.speed-cache.speed)>.5 or math.abs(P.brake(s)-cache.brake)>.02 then
-    local seconds=require('domination_approach_path').seconds(path,path.progress,s.speed,g.departureCurve and C.approachDescentSpeed or P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
+   local maximum=math.min(P.approachSpeed(s),g.speedLimit or math.huge)
+   if maximum<=0 then return nil end
+   local yaw,brake,main=P.approachYawRate(s),P.brake(s),P.approachMainRPM(s)
+   if not cache or cache.maximum~=maximum or s.time-cache.time>=2 or s.time<cache.time or math.abs(s.speed-cache.speed)>.5 or math.abs(brake-cache.brake)>.02
+    or math.abs(yaw-(cache.yaw or 0))>.005 or math.abs(main-(cache.main or 0))>4 then
+    local seconds=require('domination_approach_path').seconds(path,path.progress,s.speed,maximum,yaw,brake,C.brakeDelay,main)
     local coupling=(path.couplingSeconds or 0)*math.max(0,path.turnEnd-path.progress)/math.max(1,path.turnEnd)
-    cache={time=s.time,speed=s.speed,brake=P.brake(s),seconds=seconds+coupling};path.eta=cache
+    cache={time=s.time,speed=s.speed,brake=brake,maximum=maximum,yaw=yaw,main=main,progress=path.progress,seconds=seconds+coupling};path.eta=cache
    end
-   route=math.max(0,cache.seconds-math.max(0,s.time-cache.time))
+   -- Do not count down against the clock when the vessel is stationary.
+   local completed=math.max(0,path.progress-(cache.progress or path.progress))
+   route=math.max(0,cache.seconds-completed/math.max(.1,cache.speed))
    if g.departureCurve then route=route+P.routeSeconds({x=path.endX,z=path.endZ,y=s.y,heading=path.endHeading,speed=0,pressure=s.pressure,physics=s.physics,time=s.time},d,m.arrivalHeading,'forward') end
   else route=P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap) end
  end
@@ -368,7 +374,9 @@ function P.remaining(m,s,g,target)
   route=math.max(route,transitFall/C.transitSinkMax)
   descent=descentSeconds(math.max(0,math.max(g.y,target)-target),factor)
  end
- return climb/math.max(.05,g.climbLimit or C.climbSpeed)+route+descent+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
+ local rise=climb/math.max(.05,g.climbLimit or C.climbSpeed)
+ if phase=='DEPART' and g.climbTransit and g.travel then route=math.max(route,rise);rise=0 end
+ return rise+route+descent+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end
