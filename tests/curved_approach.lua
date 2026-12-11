@@ -56,6 +56,19 @@ for i=1,3 do
  local resumed=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
  assert(resumed.curvedApproach and m.approachCurve and m.approachCurveCommitted,'reacquire committed approach '..i)
 end
+-- A revision-qualified retained reserve is allowed only on this already
+-- active curve; do not lower altitude or request a new acceleration.
+local activeBefore=m.approachCurve
+s.speed=1;s.vzWorld=1;s.time=s.time+.1;H.refresh(s)
+s.liftReserve={quality='RETAINED',estimatedAt=s.time-.5,validUntil=s.time+.75,headroom=2.1}
+local retained=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(retained.curvedApproach and m.approachCurve==activeBefore and not retained.transitDescent and retained.descentLimit==0
+ and retained.approachSpeedTarget<=s.speed,'temporary race preserves active curve without additional authority')
+local fresh=M.new();assert(M.start(fresh,{x=0,z=300,heading=-142,clearance=10},s));fresh.phase='ALT_HOLD';fresh.effectiveCruiseY=185
+assert(not require('domination_guidance').navigate(M,fresh,s,{ready=true}).curvedApproach,'retained reserve cannot start new curve')
+s.speed=0;s.vzWorld=0;s.time=s.time+.1;H.refresh(s);s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=5}
+local resumed=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(resumed.curvedApproach and m.approachCurve==activeBefore,'normal evidence resumes without replan')
 local oldHeight=m.approachTransitY
 assert(oldHeight<165,'temporary pause altitude is not a permanent transit goal')
 local faster=Path.arcSpeed(40,math.rad(5),C.approachCurveMaxSpeed)

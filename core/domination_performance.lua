@@ -77,6 +77,10 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation)
   -- No credit for a lower command while the read/write fence is open.
   -- This reserve is only for an already active curve; new departure,
   -- new descent and acceleration remain forbidden.
+  for name,row in pairs(rows) do
+   local prior=anchor.rows[name]
+   if not prior or prior.network==nil or row.network~=prior.network then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
+  end
   result.headroom=math.min(result.headroom,anchor.headroom*.5)
   result.quality='RETAINED';result.estimatedAt=anchor.time;result.evidenceAt=anchor.time;result.validUntil=anchor.time+1.25
   state.anchor=anchor

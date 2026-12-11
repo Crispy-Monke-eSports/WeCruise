@@ -6,7 +6,7 @@ function R.pose(s)
  if not s then return nil end
  return {poseRevision=s.poseRevision,poseTime=s.time,poseValid=s.poseValid,radarRevision=s.radarRevision,
   sensorRevision=s.sensorRevision,performanceRevision=s.performanceRevision,physics=s.physics,
-  brakeFactor=s.brakeFactor,brakeUnavailable=s.brakeUnavailable,braking=s.braking,liftReserve=s.liftReserve}
+  brakeFactor=s.brakeFactor,brakeUnavailable=s.brakeUnavailable,braking=s.braking,liftReserve=s.liftReserve,liftGeneration=s.liftGeneration}
 end
 -- This is the gateway result, not motor readback. The safety decision,
 -- command batch and measured motor health are joined by session and revisions.

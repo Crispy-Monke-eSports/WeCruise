@@ -126,6 +126,9 @@ function S:evaluate(pose,intent,ctx,now)
  end
  d.mode=ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume or ctx.liftRecovery) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
  d.validUntil=math.min(pose.time+C.sensorTimeout,now+C.goalTimeout,usingIntent and intent.validUntil or math.huge)
+ if safe and safe.curvedApproach and pose.liftReserve and pose.liftReserve.quality=='RETAINED' then
+  d.validUntil=math.min(d.validUntil,pose.liftReserve.validUntil or now)
+ end
  d.goal=State.copy(safe);d.healthDriveAllowed=not h.blockDrive;d.healthGyroAllowed=not h.gyroFault
  self.last=d
  return safe,d

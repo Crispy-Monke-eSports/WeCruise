@@ -81,7 +81,7 @@ local function replayPose(ref)
  local p=poses[ref.poseRevision]
  if not p or p.time~=ref.poseTime then return nil,'source pose missing' end
  local s=copy(p)
- for _,k in ipairs({'poseValid','sensorRevision','performanceRevision','physics','brakeFactor','brakeUnavailable','braking','liftReserve'}) do s[k]=ref[k] end
+ for _,k in ipairs({'poseValid','sensorRevision','performanceRevision','physics','brakeFactor','brakeUnavailable','braking','liftReserve','liftGeneration'}) do s[k]=ref[k] end
  s.radarRevision=ref.radarRevision;s.radar=nil
  if ref.radarRevision~=nil then
   local r=radars[ref.radarRevision]

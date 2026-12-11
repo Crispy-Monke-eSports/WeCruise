@@ -30,4 +30,7 @@ assert(sample(4.1).quality=='UNKNOWN','topology change revokes retention')
 row.network='A';row.inFlight=nil;row.identityCoherent=true;row.hasSource=true;row.started=5;health.time=5;sample(5)
 s.liftGeneration=8;row.hasSource=false;row.inFlight=true;row.identityCoherent=false;health.time=5.1
 assert(sample(5.1).quality=='UNKNOWN','generation change revokes retention')
+-- A new admission cannot borrow an old observation's generation.
+s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=5,generation=7}
+assert(not P.lift(s) and not P.lift(s,true))
 print('PASS: lift reserve revision race, immutable evidence, source loss and generation')
