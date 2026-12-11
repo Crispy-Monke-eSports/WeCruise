@@ -319,9 +319,16 @@ run(3);check((status.phase=='DEPART' or status.phase=='REALIGN' or status.phase=
 local engine=require('domination_engine')
 local caps=engine.health.stressCaps
 local probeLimit=60+math.max(C.mainMax-(caps.main or C.mainMax),C.liftMax-(caps.lift or C.liftMax))+45
-for _=1,probeLimit do
+for second=1,probeLimit do
  if targets.M1==-256 and targets.M2==-256 then break end
- run(1)
+ -- Unlike the static fixture used for short checks, advance the mock
+ -- pose during this long recovery only when forward propulsion exists.
+ -- The real no-progress watchdog remains active even in this test.
+ for _=1,20 do
+  if targets.M1<0 and targets.M2<0 then pose.position.z=pose.position.z+.005 end
+  run(.05)
+ end
+ if second%30==0 then console('reprobe '..second..' '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' mainCap='..tostring(engine.health.stressCaps.main)..' liftCap='..tostring(engine.health.stressCaps.lift)..' '..tostring(engine.health.kineticStatus)..' '..tostring(status.reserveReason)) end
 end
 check(targets.M1==-256 and targets.M2==-256 and status.flightId==priorId and not status.faultLatched,
  'automatic recovery ramps back to cruise after measured lift reserve recovers: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' mainCap='..tostring(engine.health.stressCaps.main)..' liftCap='..tostring(engine.health.stressCaps.lift)..' '..tostring(engine.health.kineticStatus))
@@ -354,7 +361,7 @@ for _=1,135 do
 end
 check(require('domination_engine').health.stressCaps.lift==nil and status.faultLatched,
  'healthy lift capacity returns without automatically clearing the real fault')
-check(flight('arrive',{x=0,z=0,clearance=1}),'arrival route');run(15);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');terrainRefY=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
+check(flight('arrive',{x=pose.position.x,z=pose.position.z,clearance=1}),'arrival route');run(15);check(status.phase=='DESCEND','descent entered');badPose=true;run(.7);check(status.phase=='SENSOR_RECOVERY' and not status.arrivalAligned and noDrive(),'recovery invalidates descent permission');badPose=false;run(3.8);check(status.phase=='ALIGN' and not status.arrivalAligned,'fresh final alignment required after recovery');run(4);check(status.phase=='DESCEND','descent resumes only after fresh dwell');terrainRefY=nil;run(1);check(status.phase=='ALIGN','radar loss halts descent')
 pose.position.y=82;terrainRefY=80;run(14);check(status.phase=='ARRIVED','arrival dwell and stable attitude');check(table.concat(status.announcements,',')=='before_departure,departure,descent,arrival','short mission announces each event once despite alignment loss')
 -- A multi-second scheduler stall also makes health timestamps stale. Do not confuse stale with a confirmed hardware fault.
 check(command('hold-after-arrival','hold'),'hold after arrival');run(1)
