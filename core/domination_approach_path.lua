@@ -61,14 +61,18 @@ function B.sample(p,distance)
  return {x=x,z=z,heading=math.deg(pi/2-theta),curvature=curvature}
 end
 -- Speed planning shares the live yaw and horizontal braking envelope.
-function B.arcSpeed(radius,yawRate,maximum)
- return math.min(maximum,5*(math.sqrt(1+.4*radius*yawRate)-1))
+function B.arcSpeed(radius,yawRate,maximum,mainRPM)
+ -- Provisional simultaneous main demand from logged straight and turning
+ -- runs. The sum reserves differential headroom; it cannot raise the
+ -- established geometric/radar speed ceiling.
+ local shared=.8*(mainRPM or C.mainMax)/(C.approachForwardRPMPerSpeed+math.deg(1/radius)*C.approachYawRPMPerRate)
+ return math.min(maximum,C.approachCurveMaxSpeed,shared,5*(math.sqrt(1+.4*radius*yawRate)-1))
 end
 local function limitAt(distance,target,brake,delay)
  return math.max(target,math.sqrt((brake*delay)^2+target^2+2*brake*math.max(0,distance))-brake*delay)
 end
-function B.speedAt(p,distance,maximum,yawRate,brake,delay)
- local arc=B.arcSpeed(p.radius,yawRate,maximum)
+function B.speedAt(p,distance,maximum,yawRate,brake,delay,mainRPM)
+ local arc=B.arcSpeed(p.radius,yawRate,maximum,mainRPM)
  local comfort=math.min(brake,C.approachComfortDecel)
  local cap=math.min(maximum,limitAt(p.length-distance,0,comfort,delay))
  local start=0
@@ -84,11 +88,11 @@ function B.speedAt(p,distance,maximum,yawRate,brake,delay)
 end
 -- Estimate by forward integration over short arc-length steps, respecting
 -- the backward speed envelope. No new acceleration coefficient is assumed.
-function B.seconds(p,distance,speed,maximum,yawRate,brake,delay)
+function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  local at=A.clamp(distance,0,p.length);local v=math.max(0,speed);local seconds=0
  while at<p.length-1e-8 do
-  local ds=math.min(2,p.length-at);local cap=B.speedAt(p,at+ds,maximum,yawRate,brake,delay)
-  local nextV=math.min(cap,math.sqrt(v*v+2*brake*ds))
+  local ds=math.min(6,p.length-at);local cap=B.speedAt(p,at+ds,maximum,yawRate,brake,delay,mainRPM)
+  local nextV=math.min(cap,math.sqrt(v*v+2*math.min(brake,C.approachComfortDecel)*ds))
   if v>cap then nextV=math.max(nextV,math.sqrt(math.max(0,v*v-2*brake*ds))) end
   seconds=seconds+2*ds/math.max(.05,v+nextV);v=nextV;at=at+ds
  end
@@ -96,13 +100,19 @@ function B.seconds(p,distance,speed,maximum,yawRate,brake,delay)
 end
 -- Finish the turn before the destination. A straight final leg provides
 -- time to unwind yaw and correct cross-track drift before capture.
-function B.terminalCandidates(s,d,r,straight)
+function B.terminalCandidates(s,d,r,straight,lead)
+ lead=lead or 0
+ local startHeading=math.rad(s.heading)
+ local start={x=s.x+lead*math.sin(startHeading),z=s.z+lead*math.cos(startHeading),heading=s.heading}
  local h=math.rad(d.heading)
  local entry={x=d.x-straight*math.sin(h),z=d.z-straight*math.cos(h),heading=d.heading}
- local paths=B.candidates(s,entry,r) or {}
+ local paths=B.candidates(start,entry,r) or {}
  for _,p in ipairs(paths) do
   p.turnEnd=p.length;p.finalStraight=straight;p.kinds=p.kinds..'S';p.segments[4]=straight;p.length=p.length+straight
   p.endX,p.endZ=d.x,d.z
+  if lead>0 then
+   p.kinds='S'..p.kinds;table.insert(p.segments,1,lead);p.length=p.length+lead;p.turnEnd=p.turnEnd+lead;p.x,p.z=s.x,s.z;p.entryStraight=lead
+  end
  end
  return paths
 end
@@ -110,22 +120,29 @@ function B.choose(s,d,options)
  local distance=norm(d.x-s.x,d.z-s.z);local best
  if options.brake<=.01 or options.yawRate<=.005 then return nil end
  for _,radius in ipairs(options.radii) do
-  for _,p in ipairs(B.terminalCandidates(s,d,radius,options.finalStraight or C.approachFinalStraight)) do
+  for _,lead in ipairs(options.leads or {0}) do
+  for _,p in ipairs(B.terminalCandidates(s,d,radius,options.finalStraight or C.approachFinalStraight,lead)) do
    if p.length<=distance*C.approachCurveMaxRatio then
-    local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay)
+    local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
     -- A tight arc spends shared main motor authority on yaw. Penalize
     -- prolonged high yaw demand and short transitions rather than assuming
     -- independent longitudinal and rotational actuators.
     local arc=0;for i,k in ipairs(p.segments) do if p.kinds:sub(i,i)~='S' then arc=arc+k end end
-    local turnSpeed=B.arcSpeed(radius,options.yawRate,options.maximum)
+    local turnSpeed=B.arcSpeed(radius,options.yawRate,options.maximum,options.mainRPM)
     local share=math.min(1,math.deg(turnSpeed/radius)*C.yawKd/C.mainMax)
     local coupling=arc/math.max(.1,turnSpeed)*share*.7
-    local score=math.max(horizontal+coupling,options.verticalSeconds or 0)+options.finalSeconds
-    p.couplingSeconds=coupling
-    if not best or score<best.estimatedSeconds-1e-6 or math.abs(score-best.estimatedSeconds)<=1e-6 and horizontal<best.horizontalSeconds then
-     p.estimatedSeconds=score;p.horizontalSeconds=horizontal;p.directSeconds=options.directSeconds;best=p
+    local estimate=math.max(horizontal+coupling,options.verticalSeconds or 0)+options.finalSeconds
+    local entryCap=B.speedAt(p,0,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
+    local lostEntry=math.max(0,s.speed-entryCap)
+    -- Explicit comfort preference: avoid a tight turn which throws away
+    -- existing momentum, even if its geometric length is shorter.
+    local score=estimate+lostEntry*12+math.max(0,math.min(3.2,options.maximum)-turnSpeed)*22
+    p.couplingSeconds=coupling;p.arcSpeed=turnSpeed;p.entrySpeed=entryCap;p.selectionScore=score
+    if not best or score<best.selectionScore-1e-6 or math.abs(score-best.selectionScore)<=1e-6 and horizontal<best.horizontalSeconds then
+     p.estimatedSeconds=estimate;p.horizontalSeconds=horizontal;p.directSeconds=options.directSeconds;best=p
     end
    end
+  end
   end
  end
  return best

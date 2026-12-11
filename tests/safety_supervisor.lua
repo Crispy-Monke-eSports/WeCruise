@@ -91,10 +91,12 @@ pose.y=185;pose.time=2;H.refresh(pose);pose.radarRevision=102
 local straight={generation=4,validUntil=2.7,goal={x=0,z=500,y=185,heading=0,travel=true,fullCruise=true}}
 local _,axisDecision=s:evaluate(pose,straight,ctx,2)
 assert(axisDecision.goal.axisLimits)
-pose.radar.groups.port.distance=5;pose.radarRevision=103
+pose.radar.groups.fore.distance=200;pose.radarRevision=103
+assert(S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=0}),'small distant cap changes do not abort safe thrust')
+pose.radar.groups.port.distance=5;pose.radarRevision=104
 assert(S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=0}),'unused side cap cannot revoke pure forward thrust')
 assert(not S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=-20}),'tightened side cap still revokes a sideward command')
-pose.radar.groups.port.ready=false;pose.radarRevision=104
+pose.radar.groups.port.ready=false;pose.radarRevision=105
 assert(not S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=0}),'missing geometry still revokes the batch')
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

@@ -150,7 +150,12 @@ function S.valid(d,pose,generation,now,health,out)
     if limit<(old or math.huge)-.01 then
      local w=out and Mix.wrench(out)
      local demand=w and ({fore=w.forward,aft=-w.forward,port=w.side,starboard=-w.side})[n]
-     if not demand or demand>1e-8 then return false,'AXIS_LIMIT_'..n end
+     local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
+     local velocity=({fore=forward,aft=-forward,port=side,starboard=-side})[n]
+     -- Small changes far outside current motion cannot exhaust the
+     -- reaction-inclusive envelope during this short, bounded lease.
+     -- No relaxation at low clearance or for absent evidence.
+     if not demand or demand>1e-8 and math.max(0,velocity)+C.leaseSpeedReserve>=limit then return false,'AXIS_LIMIT_'..n end
     end
    end
   end
@@ -166,7 +171,11 @@ function S.valid(d,pose,generation,now,health,out)
   if d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y then return false,'ARRIVAL_FLOOR_RAISED' end
   if d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking then return false,'ARRIVAL_BRAKING' end
   if A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge) then return false,'PRECISION_CAP' end
-  if A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01 then return false,'HORIZONTAL_SPEED_CAP' end
+  if A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01 then
+   local w=out and Mix.wrench(out);local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
+   local counter=w and (w.forward*forward+w.side*side<=0) and (pose.speed or 0)>.05
+   if not w or not counter and (pose.speed or 0)+C.leaseSpeedReserve>=safe.speedLimit then return false,'HORIZONTAL_SPEED_CAP' end
+  end
   if A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01 then return false,'FORWARD_MANEUVER_CAP' end
   if A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01 then return false,'SIDE_MANEUVER_CAP' end
  end

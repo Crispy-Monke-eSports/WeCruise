@@ -19,9 +19,12 @@ end
 local s=H.pose({x=0,z=0,y=165,time=1,heading=0,poseValid=true,hasPoseInterval=true,
  pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=0,vxWorld=0,vzWorld=1,speed=1,dt=.1})
 H.scan(s,95);s.liftReserve={quality='OBSERVED',estimatedAt=1,headroom=5}
-local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=require('domination_guidance').approachHeight(s,V.floorY(s),true)
+local m=M.new();assert(M.start(m,{x=0,z=300,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=require('domination_guidance').approachHeight(s,V.floorY(s),true)
 local g=M.step(m,s,{ready=true,time=1},{collective=48,saturated=false},1)
-assert(g.curvedApproach and g.travel and g.alignTurn and not g.arrivalAligned and g.transitDescent and m.approachCurve)
+assert(g.curvedApproach and g.travel and g.alignTurn and not g.arrivalAligned and g.transitDescent and m.approachCurve, tostring(m.approachCurveAbortReason)..' '..tostring(m.message))
+assert(m.approachCurve.finalStraight>=C.approachFinalStraight and m.approachCurve.radius>=32)
+local endpoint=Path.sample(m.approachCurve,m.approachCurve.length)
+assert(A.norm(endpoint.x,endpoint.z-300)<.001 and math.abs(A.angle(endpoint.heading,-142))<.001 and endpoint.curvature==0)
 assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)
 -- Terrain rises four blocks while the ship is still tracking the curve.
 local original=m.approachCurve;s.y=g.y-.7;s.time=1.1;H.scan(s,99);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
@@ -38,12 +41,15 @@ M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 s.time=2+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local retry=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(retry.curvedApproach and m.approachCurve and m.approachCurve~=original,'replan from a newly verified stopped pose')
+local oldHeight=m.approachTransitY
+assert(oldHeight<165,'temporary pause altitude is not a permanent transit goal')
 local faster=Path.arcSpeed(40,math.rad(5),C.approachCurveMaxSpeed)
 local slower=Path.arcSpeed(40,math.rad(2),C.approachCurveMaxSpeed)
 assert(faster>slower and faster<=C.approachCurveMaxSpeed)
 assert(Path.speedAt(m.approachCurve,m.approachCurve.length,C.approachCurveMaxSpeed,.05,.4,3)==0)
 H.refresh(s);s.time=1;s.liftReserve.estimatedAt=1;s.y=165;s.speed=4;s.vzWorld=4;H.refresh(s)
-local level=M.new();assert(M.start(level,{x=0,z=190,heading=-142,clearance=10},s));level.phase='ALT_HOLD';level.effectiveCruiseY=165
+local level=M.new();assert(M.start(level,{x=0,z=360,heading=-142,clearance=10},s));level.phase='ALT_HOLD';level.effectiveCruiseY=165
 local entry=M.step(level,s,{ready=true,time=1},{collective=48,saturated=false},1)
-assert(entry.travel and not entry.curvedApproach and entry.speedLimit<=C.approachDescentSpeed,'prepare turn entry before the curve, including level flight')
+assert(entry.travel and entry.curvedApproach and level.approachCurve,'plan turn at cruise speed rather than repeatedly triggering braking')
+assert(entry.speedLimit>C.approachDescentSpeed,'broad early path retains useful entry speed')
 print('PASS: forward-only terminal path, tangent heading, bounded curvature and live corridor revocation')

@@ -140,7 +140,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   if s.time-m.approachCurveReadySince<C.approachCurveRetryDelay then return hold(m.approachCurveAbortReason or 'REACQUIRE') end
   m.approachCurvePause=nil;m.approachCurveReadySince=nil;m.approachPauseY=nil
  end
- local maximum=math.min(C.approachCurveMaxSpeed,C.referenceSpeed*math.sqrt(P.factor(s)))
+ local maximum=P.approachSpeed(s)
  local yaw=P.approachYawRate(s)
  local brake=P.brake(s)
  if not active then
@@ -155,9 +155,11 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   local direct=P.routeSeconds(s,d,m.arrivalHeading,'forward',directCap)
   direct=math.max(direct,verticalSeconds)+finalSeconds
   local radius=C.approachCurveRadius
-  local preferred=math.max(radius,maximum*(1+.1*maximum)/math.max(.005,yaw))
+  local turnTarget=math.min(C.approachCurveMaxSpeed,maximum)
+  local preferred=math.max(radius,turnTarget*(1+.1*turnTarget)/math.max(.005,yaw))
+  local lead=math.min(dist*.35,math.max(30,P.stopDistance(s.speed,math.min(brake,C.approachComfortDecel),C.brakeDelay)))
   local plan=Path.choose(s,{x=d.x,z=d.z,heading=m.arrivalHeading},{radii={radius,48,64,96,128,preferred,preferred*1.25},
-   maximum=maximum,yawRate=yaw,brake=brake,delay=C.brakeDelay,verticalSeconds=verticalSeconds,finalSeconds=finalSeconds,directSeconds=direct})
+   maximum=maximum,yawRate=yaw,brake=brake,delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),leads={0,lead*.5,lead},verticalSeconds=verticalSeconds,finalSeconds=finalSeconds,directSeconds=direct})
   if not plan or plan.estimatedSeconds>direct+C.approachCurveTimeAllowance then
    m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=plan and 'TIME_COST' or 'NO_FEASIBLE_PATH';return nil
   end
@@ -169,7 +171,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if math.abs(A.angle(q.heading,s.heading))>35 then return abort('HEADING_TRACK') end
  if dist<=C.approachCaptureDistance and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=C.localManeuverHeading then
   m.approachCurve=nil;m.approachCurveFailed=true;m.approachTransitY=nil;m.approachPrebrake=nil
-  m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;return nil
+  m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK') end
  local y=math.max(lowY,m.approachTransitY or lowY)
@@ -177,7 +179,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local rising=y>s.y+.5
  if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
  m.approachTransitY=y;m.approachPrebrake=true
- local speed=Path.speedAt(active,active.progress,maximum,yaw,brake,C.brakeDelay)
+ local speed=Path.speedAt(active,active.progress,maximum,yaw,brake,C.brakeDelay,P.approachMainRPM(s))
  -- Correct drift while there is still room, before the tracking abort band.
  speed=speed*A.clamp(1-math.max(0,q.crossTrack-2)/C.approachCurveMaxError,.4,1)
  if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,brake,C.brakeDelay)) end
@@ -272,8 +274,11 @@ function G.navigate(M,m,s,gas)
   local course=dist>.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
   local concurrent=not m.localManeuver and not m.testFlight and not m.liftHold
    and dist>math.max(C.localManeuverDistance,2*P.stopDistance(s.speed,P.brake(s),C.brakeDelay))
-   and m.reserveAvailable and radarOK and canDepart and s.vyWorld>=-.10
+   and (m.reserveAvailable or m.departCruising and P.lift(s) and P.lift(s).headroom>.5 and gas and gas.ready
+    and (m.reserveReason=='NO_PROPULSION_RESERVE' or m.reserveReason=='COLLECTIVE_HIGH' or m.reserveReason=='VERTICAL_SPEED')) and radarOK and canDepart and s.vyWorld>=-.10
    and G.resumeCorridor(s,d,course) and s.speed<=C.approachDescentSpeed+.1
+  if concurrent then m.departConcurrentSince=m.departConcurrentSince or s.time else m.departConcurrentSince=nil end
+  local concurrentReady=concurrent and (m.departCruising or s.time-m.departConcurrentSince>=C.approachEntryDwell)
   if m.departCruising and concurrent and math.abs(s.y-m.departY)<=P.departTolerance()
    and math.abs(s.vyWorld)<=.25 then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
@@ -300,7 +305,7 @@ function G.navigate(M,m,s,gas)
     -- Do not turn back toward the old heading on a transient lost corridor.
     m.departTurnHeading=s.heading;g.heading=s.heading;g.rotationBlocked=true
    end
-   if concurrent and (m.departCruising or s.y<m.departY-P.departTolerance()) then
+   if concurrentReady and (m.departCruising or s.y<m.departY-P.departTolerance()) then
     m.departCruising=true;m.departTurnHeading=course
     g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=false
     g.alignTurn=false;g.brakeOnly=false;g.rotationBlocked=nil;g.departureTurn=nil
@@ -337,16 +342,17 @@ function G.navigate(M,m,s,gas)
  if curved then return curved end
  -- Capture an almost-complete approach in the terminal body frame, not
  -- by turning toward the noisy geographic bearing and back again.
- if m.approachCapture and dist>1 and dist<=C.approachCaptureDistance and s.speed<=C.localManeuverSpeed+.1 then
-  local localGoal={x=d.x,z=d.z,y=math.max(floor,m.approachPauseY or s.y),heading=m.arrivalHeading,localManeuver=true,localTranslation=true,
+ if m.approachCapture and dist>1 and dist<=C.approachCaptureDistance and s.time-(m.approachCaptureSince or s.time)<C.approachCaptureTimeout then
+  local localGoal={x=d.x,z=d.z,y=math.max(floor,m.approachCaptureY or s.y),heading=m.arrivalHeading,localManeuver=true,localTranslation=true,
    speedLimit=C.localManeuverSpeed,precisionDriveLimit=C.localManeuverRPM,cruiseAltitudeHold=true,descentLimit=0,climbLimit=.35,approachStatus='CAPTURE'}
-  if not V.protect(s,localGoal).radarHold then m.phase='ALIGN';return localGoal end
+  if s.speed<=C.localManeuverSpeed+.1 and not V.protect(s,localGoal).radarHold then m.phase='ALIGN';return localGoal end
   -- Stabilize final heading before retrying translation, not a new route.
   if G.turnDuringClimb(s,.45) and math.abs(A.angle(m.arrivalHeading,s.heading))>C.localManeuverHeading then
    return {x=s.x,z=s.z,y=s.y,heading=m.arrivalHeading,alignTurn=true,brakeOnly=true,climbLimit=.35,descentLimit=0,cruiseAltitudeHold=true,approachStatus='CAPTURE_ALIGN'}
   end
+  return {x=s.x,z=s.z,y=math.max(floor,m.approachCaptureY or s.y),heading=s.heading,brakeOnly=true,rotationBlocked=true,climbLimit=.35,descentLimit=0,cruiseAltitudeHold=true,approachStatus='CAPTURE_SETTLE'}
  end
- if dist<=1 or dist>C.approachCaptureDistance then m.approachCapture=nil end
+ if m.approachCapture then m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil end
  -- For a short overshoot behind the bow at cruise height, preserve heading
  -- rather than starting a 180-degree turn. If the fast guard loses permission,
  -- it brakes; the next planner iteration can fall back to ordinary reapproach.

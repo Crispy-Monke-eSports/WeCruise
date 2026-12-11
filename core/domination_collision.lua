@@ -73,7 +73,7 @@ function K.protect(s,g)
   -- Full cruise seeks the available motor RPM, not a nominal reference
   -- airspeed. The observed corridor and measured braking model still bound
   -- speed even on a NO RETURN scan. Keep explicit maneuver caps intact.
-  local fullCruise=g.travel and g.fullCruise and not g.avoidance and not g.brakeOnly and not g.recovery and not g.seaRecovery
+  local fullCruise=g.travel and (g.fullCruise or g.curvedApproach) and not g.avoidance and not g.brakeOnly and not g.recovery and not g.seaRecovery
   safe.speedLimit=math.min(safe.speedLimit or math.huge,radarLimit,fullCruise and math.huge or C.referenceSpeed*math.sqrt(P.factor(s)))
   safe.radarSpeedLimit=radarLimit
  end
@@ -224,7 +224,7 @@ function K.protect(s,g)
    if not u or u<safe.y-s.y+10 then curveBlocked=true;safe.approachAbortReason='ROOF_FOR_ALTITUDE_CORRECTION' end
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
   end
-  local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),C.approachCurveMaxSpeed) or C.approachCurveMaxSpeed
+  local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),P.approachSpeed(s),P.approachMainRPM(s)) or P.approachSpeed(s)
   safe.speedLimit=math.min(safe.speedLimit or math.huge,arc)
   if P.lift(s) and P.lift(s).headroom<P.reserveRequired(s,true) then
    safe.descentLimit=math.min(safe.descentLimit or C.transitSinkMax,math.max(.18,-vy))
@@ -237,6 +237,13 @@ function K.protect(s,g)
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
+  safe.radarHoldReason=safe.approachAbortReason or (not gaps.ready and 'RADAR_INCOMPLETE') or (s.brakeUnavailable and 'BRAKE_UNAVAILABLE') or (not P.physics(s) and 'PHYSICS_UNAVAILABLE')
+   or (curveBlocked and 'CURVE_AUTHORITY') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
+   or (localBlocked and 'LOCAL_TRANSLATION_AUTHORITY') or (searchBlocked and 'SEARCH_AUTHORITY') or (g.reverseCorrection and not reverse and 'REVERSE_AUTHORITY')
+   or (not u or u<upLimit) and 'ROOF_CLEARANCE' or (not low and 'DOWN_CLEARANCE') or (rotating and 'SWEPT_TURN_CLEARANCE')
+   or (not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
+   or (not p or p<4+brake(math.max(0,lateral),P.brake(s,false,'side'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
+   or (not t or t<4+brake(math.max(0,-lateral),P.brake(s,false,'side'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
   -- A failed precision gate must not cap emergency braking authority.
   safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true

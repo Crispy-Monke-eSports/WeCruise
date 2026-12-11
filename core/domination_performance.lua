@@ -142,6 +142,13 @@ function P.turn(s)
 end
 -- Reduce the physical yaw envelope if the shared main-drive authority is
 -- weakened. It can never raise the established yaw limit.
+function P.approachMainRPM(s)
+ local main=s.braking and s.braking.main
+ return C.mainMax*(A.finite(main) and A.clamp(main,0,1)^(1/C.thrustExponent) or 1)
+end
+function P.approachSpeed(s)
+ return math.min(C.approachStraightMax,math.max(s.speed or 0,C.referenceSpeed*math.sqrt(P.factor(s))))
+end
 function P.approachYawRate(s)
  local available=s.braking and s.braking.main
  return math.rad(C.approachYawShare*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
@@ -296,7 +303,7 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,C.approachCurveMaxSpeed,P.approachYawRate(s),P.brake(s),C.brakeDelay) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
+  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s)) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))

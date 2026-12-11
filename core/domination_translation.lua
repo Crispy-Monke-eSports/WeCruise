@@ -69,7 +69,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local sideError=sideTarget-sideVelocity
   local forwardError=forwardTarget-along
   local turnScale=clamp(1-math.abs(err)/65,0.15,1)
-  local cap=math.min(driveCap,(g.travel or g.brakeOnly) and C.mainMax or 24)*turnScale
+  local cap=math.min(driveCap,(g.travel or g.brakeOnly or g.localTranslation) and C.mainMax or 24)*turnScale
   local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly and not g.arrivalAligned and not g.arrivalPrecision and not g.searchMovement and not g.radarHold
   -- T1 has its own budget: the longitudinal precision ramp must not cap
   -- a guarded lateral relocation. Keep the existing cruise, brake and
@@ -127,7 +127,8 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   -- actual force is still limited by stability and the live motor allocation.
   -- No reverse acceleration is introduced at rest.
   if g.travel and along>0.3 and s.speed>speedGoal+.15 and forwardError<0 then
-   m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/1.2,0,1)))
+   local width=g.curvedApproach and 2.5 or 1.2
+   m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-speedGoal)/width,0,1)))
   end
   local sideFF=0
   if strongSide and math.abs(sideTarget)>.001 then
