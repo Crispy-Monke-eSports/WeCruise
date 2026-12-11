@@ -21,7 +21,7 @@ g=step(226,12,0,false);check(m.phase=='DEPART' and g.heading==180,'radar loss ca
 g=step(226,13,0);check(m.phase=='DEPART','new dwell after radar loss')
 g=step(226,15,0.4);check(m.phase=='DEPART','vertical speed cancels dwell')
 g=step(226,16,0);s.heading=170;g=step(226,18,0);check(m.phase=='DEPART','reserve still required even during concurrent heading correction')
-s.heading=180;g=step(226,19,0);g=step(226,21,0);check(m.phase=='DEPART','lift reserve and departure dwell are independent');g=step(226,23.1,0);check(m.phase=='REALIGN' and g.alignTurn and g.heading==0 and g.brakeOnly and not g.fullCruise,'remaining turn continues after settled climb; translation still inhibited')
+s.heading=180;g=step(226,19,0);g=step(226,21,0);check(m.phase=='REALIGN','physical settling can overlap reserve dwell; fresh qualification still required');g=step(226,23.1,0);check(m.phase=='REALIGN' and g.alignTurn and g.heading==0 and g.brakeOnly and not g.fullCruise,'remaining turn continues after settled climb; translation still inhibited')
 check(P.auto({phase='ARRIVED'})[1]=='elapsed' and not P.progress({phase='ARRIVED',destination={}}),'arrival hides percentage')
 check(P.auto({phase='DEPART'})[1]=='altitude' and P.auto({phase='DESCEND'})[1]=='clearance','vertical phases show relevant data')
 check(P.auto({phase='CRUISE'})[1]=='distance' and P.progress({phase='CRUISE',destination={}}),'cruise progress visible')

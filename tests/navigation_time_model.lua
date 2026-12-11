@@ -85,4 +85,7 @@ model.approachCurvePause=nil;level.realignEscapeStatus='waiting'
 assert(not P.remaining(model,s,level,100),'blocked realignment has unknown ETA')
 level.realignEscapeStatus=nil;level.speedLimit=0
 assert(not P.remaining(model,s,level,100),'no forward authority means unknown ETA')
+model.phase='DEPART';model.departBlocker='LIFT_RESERVE';model.departSettled=s.time-3
+level.speedLimit=nil;level.travel=nil
+assert(not P.remaining(model,s,level,100),'stationary blocked departure has unknown ETA')
 print('PASS: navigation time model, reverse/diagonal corridor, overlapping turn and ETA freshness')
