@@ -252,7 +252,7 @@ function K.intervalBudget(h,journal,revisions,now)
   oldest=math.min(oldest,meter.started)
   for n,cost in pairs(meter.impact or {}) do
    local m=h.motors and h.motors[n];local known=h.topology and h.topology[n]
-   if not A.finite(cost) or cost<=0 or not m or not known then return nil,'MOTOR_OR_COST_UNKNOWN' end
+   if not A.finite(cost) or cost<=0 or not m or not known or not A.finite(m.started) then return nil,'MOTOR_OR_COST_UNKNOWN' end
    local bound,why=K.commandInterval(m,journal[n],revisions[n] or 0,math.min(meter.started,m.started or now)-C.motorSettle,now,n)
    if not bound then return nil,why end
    local idle=not C.liftSign[n] and bound.maxAbs==0 and m.speed==0 and m.hasSource==false

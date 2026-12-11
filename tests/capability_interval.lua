@@ -21,7 +21,7 @@ assert(budget.room<196608*.9-65936)
 local s=H.pose({time=10.05,y=185,poseRevision=1,hasPoseInterval=true,liftGeneration=1})
 local gas={ready=true,time=s.time,volume=10000}
 local bearing={time=10,rows={},groups={}}
-for n in pairs(C.liftSign) do for _,suffix in ipairs(C.bearingGroups[n]) do bearing.rows['ship_propeller_bearing_'..suffix]={rotation=13,thrust=13*C.rotorForcePerDegree.lift} end end
+for n in pairs(C.liftSign) do for _,suffix in ipairs(C.bearingGroups[n]) do bearing.rows['ship_propeller_bearing_'..suffix]={rotation=13,thrust=(require('domination_rotor_profile').rotors[suffix].axialMin>0 and -1 or 1)*13*C.rotorForcePerDegree.lift} end end
 s.liftReserve=P.observeLift({},s,gas,h,{},s.time,bearing,1,interval)
 assert(s.liftReserve.source=='COMMAND_KINETIC_INTERVAL' and P.lift(s) and P.lift(s).headroom>2,'fresh independent evidence qualifies bounded reserve')
 -- Expiry is tied to original meter/source, not repeated evaluation.
@@ -36,4 +36,10 @@ journal.S1[3].pending=false;journal.S1[3].finished=10.05;journal.S1[3].ok=false;
 assert(not K.intervalBudget(h,journal,revisions,10.05),'uncertain write invalidates interval')
 journal.S1[3]=nil
 assert(not K.intervalBudget(h,journal,revisions,10.05),'journal gap invalidates')
-print('PASS: independent source, conservative command/stress intervals, expiry, failure and topology')
+local state=P.admission(nil,1,nil,false,3)
+state=P.admission(state,3,nil,false,3);assert(state.seconds==2 and not state.ready)
+state=P.admission(state,3.2,'LIFT_RESERVE_UNKNOWN',true,3);assert(state.seconds==2 and not state.ready)
+state=P.admission(state,3.8,nil,false,3);assert(state.seconds==2 and not state.ready)
+state=P.admission(state,4.9,nil,false,3);assert(state.ready)
+state=P.admission(state,5,'UNKNOWN',false,3);assert(not state.ready and state.seconds==0)
+print('PASS: shared admission and independent source, conservative command/stress intervals, expiry, failure and topology')

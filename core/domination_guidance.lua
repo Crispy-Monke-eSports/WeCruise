@@ -21,7 +21,6 @@ function G.localAltitude(s,d,heading)
  if y>=C.cruiseY or gaps.up<5+y-s.y then return nil end
  if headingChange>C.localManeuverHeading then
   -- The local leg includes a final swept turn, so use the full turn
-  -- margin and include climb/descent overhead in the time comparison.
   if not gaps.radius then return nil end
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    if gaps[n]<gaps.radius+10+distance then return nil end
@@ -38,16 +37,12 @@ function G.localAltitude(s,d,heading)
  return y
 end
 -- Select a lower rolling-corridor altitude only from a complete, fresh radar
--- snapshot. Fixed beams are not a terrain map; the live guard remains active.
 function G.dynamicAltitude(s,d)
  local dist=A.norm(d.x-s.x,d.z-s.z)
  if dist<=1 or (C.dynamicCruiseRolling==false and dist>C.dynamicCruiseDistance) or not finite(d.clearance) or not G.terrain(s) or not P.physics(s) or s.brakeUnavailable then return nil end
  local gaps=R.clearances(s)
  if not gaps.ready or not finite(gaps.up) or not finite(gaps.down) or not gaps.radius then return nil end
  -- Project the destination onto the currently observed body axes; require
- -- extra space for the entire hull/turn and a conservative braking reserve.
- -- Longer legs revalidate a rolling corridor instead of pretending that the
- -- finite scan covers the entire destination.
  local h=math.rad(s.heading);local dx,dz=d.x-s.x,d.z-s.z
  local along=dx*math.sin(h)+dz*math.cos(h);local side=dx*math.cos(h)-dz*math.sin(h)
  local margin=gaps.radius+15
@@ -87,9 +82,6 @@ function G.terrain(s)
  return r and r.kind=='terrain' and r.ready and finite(r.clearance) and finite(r.surfaceRefY) and s.tilt<8
 end
 -- Plan once from a live pose to the operator's final position AND heading.
--- Execution remains a rolling, radar-checked maneuver. Never treat a path
--- through unobserved space as an obstacle-free flight clearance.
--- Altitude is a rolling profile, not a property of the horizontal path.
 function G.approachHeight(s,floor,ground)
  if not ground then return nil end
  local gaps=R.clearances(s)
@@ -99,7 +91,6 @@ function G.approachHeight(s,floor,ground)
   floor+C.dynamicCruiseBuffer,s.y-gaps.down+C.dynamicCruiseBuffer)+math.max(C.approachTerrainMargin,stop)
 end
 -- Observed contacts can only RAISE a planned height. Sample the local
--- path, never infer clearance of unseen volumes between rays.
 function G.approachTerrainFloor(s,plan,baseline)
  local contacts=Environment.terrainMemory(s)
  if #contacts==0 then return baseline end
@@ -139,7 +130,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local function hold(reason,soft)
   m.approachCurveAbortReason=reason
   -- A tracking error is not itself collision evidence. Service braking
-  -- is sufficient unless the independent live guard requires more.
   m.approachPauseHard=m.approachPauseHard or not soft or not qualified
   m.approachCurvePause=m.approachCurvePause or s.time
   m.approachPauseY=m.approachPauseY or math.max(s.y,floor)
@@ -149,8 +139,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local function abort(reason,soft,qualificationPause)
   m.approachCurve=nil;m.approachExecution=nil;m.approachCurveReadySince=nil
   -- Pause altitude is independent of the planned transit height.
-  -- Losing evidence is not proof that the geometry failed. Keep the
-  -- terminal commitment and consume retries only for failed plans.
   if not qualificationPause then m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1 end
   local g=hold(reason,soft)
   if (m.approachCurveAttempts or 0)>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
@@ -159,8 +147,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   return g
  end
  -- A reserve gap is an execution constraint, not a geometric failure.
- -- Keep the actual plan/progress and let the independent live guard
- -- grade the braking request. No hard-stop latch in navigation.
  if active then
   local execution=Motion.advance(m.approachExecution,s,capability,lowY~=nil and corridor)
   m.approachExecution=execution
@@ -226,7 +212,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if mismatch and lift.quality=='RETAINED' then return abort(mismatch,true,true) end
  if mismatch then
   -- Replan from actual position, course and speed while still moving.
-  -- The new goal must pass the same corrected swept/stopping guard below.
   local replacement=dist>=C.approachCurveMinDistance and (m.approachCurveAttempts or 0)+1<C.approachCurveRetries and candidate()
   if not replacement then return abort(mismatch,true) end
   m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
@@ -280,8 +265,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  return checked
 end
 -- REALIGN may be unable to turn even when the ship is stationary and
--- vertical clearance is available. Propose only a bounded vertical escape
--- through the existing live guard, never a new actuator authority.
 local function realignEscape(m,s,g)
  if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.liftHold or m.localManeuver or m.siteSearch then
   m.realignBlockedSince=nil;m.realignEscape=nil;return nil
@@ -332,7 +315,6 @@ local function realignEscape(m,s,g)
    e={mode='CLIMB',y=target,started=s.time}
   else
    -- Keep the heading fixed; choose only an independently guarded short
-   -- displacement with the best improvement in the limiting clearance.
    local h=math.rad(s.heading);local sin,cos=math.sin(h),math.cos(h)
    local dist=math.min(5,C.localManeuverDistance)
    local candidates={{name='fore',dx=sin,dz=cos,opposite='aft'},{name='aft',dx=-sin,dz=-cos,opposite='fore'},
@@ -369,8 +351,6 @@ local function realignEscape(m,s,g)
  return escape
 end
 -- Use the same path geometry and regulator as arrival, but join the
--- outbound bearing rather than the docking heading. This is a local
--- geometric proposal, never a clearance certificate for unseen terrain.
 local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  if m.localManeuver or m.testFlight or m.siteSearch or m.avoid or m.avoidBlocked or m.liftHold
   or m.departCurveComplete or dist<160 or s.poseValid~=true or s.hasPoseInterval~=true then return nil end
@@ -380,8 +360,6 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   m.departCurveStarted=nil
   local target=radarOK and math.max(s.y,m.departY) or s.y
   -- If the local exit remains blocked at settled cruise height, release the
-  -- proposal and let the existing stationary-turn/REALIGN recovery decide.
-  -- No retry while still moving, and never bypass the live guard.
   if s.time-m.departCurvePausedAt>=12 and math.abs(s.y-m.departY)<=P.departTolerance() and s.speed<=.2 and math.abs(s.yawRate)<=.25 then
    m.departCurve=nil;m.departCurveComplete=true;m.departCruising=nil;m.departCurveStatus='FALLBACK_REALIGN'
   end
@@ -418,7 +396,6 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  local retained=race and m.departCurveStarted and s.speed>.1 and P.lift(s,true)
  retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
  -- Accelerate in the established curve after vertical settling, not only
- -- after reaching the final straight. Hysteresis avoids cap chatter.
  if math.abs(s.y-m.departY)>3 or math.abs(s.vyWorld)>.5 then m.departCurveLevel=nil
  elseif math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and lift then m.departCurveLevel=true end
  local cap=math.min(m.departCurveLevel and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
@@ -465,7 +442,6 @@ function G.navigate(M,m,s,gas)
  local target=requested and math.max(requested,floor) or nil
  local validTarget=target and target<=M.guard and target>=M.minY and target>=floor
  -- Sea-floor arrival is evaluated by absolute height, not the distance to the seabed.
- -- Keep the normal radar, XY/Z, heading, rate and stability gates.
  local gap=target and s.y-target or nil
  if m.phase=='WAIT_CAPTAIN_DECISION' then
   local a=L.assess(s,d,m.arrivalHeading,s.time)
@@ -475,8 +451,6 @@ function G.navigate(M,m,s,gas)
  local parked=not m.returning and (m.arrivedAt~=nil or m.savedArrived==true)
  local centerOK,centerReason=R.arrivalEvidence(s,d.clearance,M.clearanceTolerance,seaLimited)
  -- Small parked deviations are handled without relaunching the route.
- -- Major displacement may initiate a guarded return in M.step, using
- -- the original clearance and flight identity; no new departure approval.
  if parked then
   if not ground or not R.clearances(s).ready or dist>1 or math.abs(A.angle(m.arrivalHeading,s.heading))>C.arrivalPrecisionHeading then
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
@@ -488,7 +462,6 @@ function G.navigate(M,m,s,gas)
   if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
  -- Admission may precede the first fresh radar scan. Reconsider a
- -- sub-block route before committing to a full climb, not after it.
  if m.phase=='DEPART' and m.distanceTotal and m.distanceTotal<=1 and dist<=1
   and not m.testFlight and not m.departBraking and ground and R.clearances(s).ready
   and P.physics(s) and not s.brakeUnavailable and s.speed<=C.arrivalAlignSpeed then
@@ -505,7 +478,6 @@ function G.navigate(M,m,s,gas)
   local canDepart=clearance or (radar and radar.ready and radar.kind=='NO RETURN' and (s.y-m.depart.y>=C.takeoffRise or (finite(radar.range) and radar.range>=C.takeoffClearance)))
   if not C.requireRadarDeparture and s.y-m.depart.y>=C.takeoffRise then canDepart=true end
   -- Hold the departure heading and XZ until the full vertical climb has settled.
-  -- Small yaw corrections are stabilization, never navigation toward the destination.
   local radarOK=not C.requireRadarDeparture or (radar and radar.ready and (ground or radar.kind=='NO RETURN'))
   if radarOK then m.departRadarHold=nil end
   local blocker
@@ -551,7 +523,6 @@ function G.navigate(M,m,s,gas)
    elseif settled then m.message='Settling at cruise altitude'
    else m.message='Climbing vertically to cruise altitude' end
    -- Start turning while still climbing, only after the swept hull has
-   -- room, healthy gas/physics and usable stabilization reserve.
    local turnQualified=not m.localManeuver and not m.testFlight and radarOK and canDepart and gas and gas.ready and not m.liftHold
     and (m.reserveReady or m.reserveReason=='DWELL' or m.reserveReason=='VERTICAL_SPEED') and G.turnDuringClimb(s)
    if turnQualified then m.departTurnSince=m.departTurnSince or s.time else m.departTurnSince=nil end
@@ -601,7 +572,6 @@ function G.navigate(M,m,s,gas)
  local curved=curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if curved then return curved end
  -- Capture an almost-complete approach in the terminal body frame, not
- -- by turning toward the noisy geographic bearing and back again.
  if m.approachCapture and dist>1 and dist<=C.approachCaptureDistance and s.time-(m.approachCaptureSince or s.time)<C.approachCaptureTimeout then
   local localGoal={x=d.x,z=d.z,y=math.max(floor,m.approachCaptureY or s.y),heading=m.arrivalHeading,localManeuver=true,localTranslation=true,
    speedLimit=C.localManeuverSpeed,precisionDriveLimit=C.localManeuverRPM,cruiseAltitudeHold=true,descentLimit=0,climbLimit=.35,approachStatus='CAPTURE'}
@@ -614,8 +584,6 @@ function G.navigate(M,m,s,gas)
  end
  if m.approachCapture then m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil end
  -- For a short overshoot behind the bow at cruise height, preserve heading
- -- rather than starting a 180-degree turn. If the fast guard loses permission,
- -- it brakes; the next planner iteration can fall back to ordinary reapproach.
  if not parked and not m.liftHold and not m.arrivalReposition and not m.avoid and not m.avoidBlocked
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN')
   and dist>.35 and dist<=C.reverseCorrectionDistance then
@@ -638,8 +606,6 @@ function G.navigate(M,m,s,gas)
    end
   end
   -- If reverse is unsuitable at cruise altitude and the destination is
-  -- behind us, use the normal guarded turn/reapproach rather than stalling
-  -- with an unreachable backwards setpoint. Never do this at landing height.
   if dist>1 and courseError>90 and math.abs(s.y-P.cruise(m))<=C.reverseCorrectionAltitude and s.speed<=.3 then
    m.phase='REALIGN';m.arrivalReposition=true;m.arrivalRepositionY=P.cruise(m);m.alignSince=nil;m.aligned=false
   end
@@ -684,15 +650,10 @@ function G.navigate(M,m,s,gas)
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
    -- The curve is now planned at cruise speed, before any braking.
-   -- Begin a conservative transit descent before final docking alignment.
-   -- This is never landing authorization: stop above a 30-block buffer.
    local lowY=G.approachHeight(s,floor,ground)
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
      and lowY and (m.approachPrebrake or m.approachTransitY or dist<=P.approachWindow(s,s.y-lowY)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
    -- A committed transit altitude is not itself a descent request. Keep
-   -- the altitude through a radar interruption, but release the transit
-   -- speed cap after a qualified vertical settle. Wider re-entry bands
-   -- prevent small altitude/velocity noise from rearming the descent.
    if not m.approachTransitY then
     m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
    end
@@ -725,14 +686,11 @@ function G.navigate(M,m,s,gas)
    elseif not m.approachTransitY or m.approachTransitSettled then m.approachPrebrake=nil end
    if m.approachTransitY and not g.transitDescent then
     -- With no qualified descent, keep the target and forbid a new sink.
-    -- The existing live radar, vertical and stopping guards still apply.
     g.y=math.max(s.y,m.approachTransitY);g.descentLimit=0
    end
    if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
    else
     -- Do not turn toward final docking heading during horizontal approach.
-    -- Near the target a bearing to the target becomes noisy; hold the
-    -- already achieved course until translation is settled.
     if dist<=C.approachHeadingLockDistance then
      m.approachHeading=m.approachHeading or s.heading;g.heading=m.approachHeading
     else m.approachHeading=nil;g.heading=course end

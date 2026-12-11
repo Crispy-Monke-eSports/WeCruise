@@ -1,5 +1,4 @@
 -- WeCruise 2.0 migration, stage 1: non-authoritative recorder.
--- Producers never access the filesystem. Only run() may write files.
 local R={};local C=require('domination_config')
 local root='/data/flight_recorder'
 local latest=root..'/latest'
@@ -57,7 +56,6 @@ local function copy(v,seen,depth)
 end
 local function snapshot(v) return copy(v,{},0) end
 -- Only remove exact aliases, on the detached record. Each row remains
--- independently decodable even after a truncated write or dropped sample.
 local function equal(a,b)
  if a==b then return true end
  if type(a)~='table' or type(b)~='table' then return false end
@@ -92,9 +90,6 @@ local function compactRadar(scan)
  end
 end
 -- Same-stream revision references are created ONLY by the writer, after
--- dequeue. A dropped producer row can therefore never become a source.
--- One full source per path, no chains, bounded keyframe distance; critical
--- events/rows remain self-contained. New sessions always start from full rows.
 local revisionPaths={
  control={'goal','health','braking','diagnostics.allocation.observedPhysical'},
  navigation={'mission.dest','mission.originalTarget','mission.depart','mission.testFlight','mission.arrivalAssessment','replay.pose.physics','replay.before.testFlight'},
@@ -158,15 +153,12 @@ function R.record(name,data,critical)
  local event=name=='events' and type(data)=='table' and type(data.event)=='string' and data.event or nil
  if a.status=='FAILED' then drop(a,name,nil,event);return end
  -- Repetitive actuator diagnostics must not consume the bounded reserve
- -- for flight lifecycle, operator decisions, restart and runtime faults.
  local key=event and not event:match('^actuator%.') and 'lifecycle' or critical and 'critical' or 'normal'
  local q=a[key]
  if count(q)>=(key=='normal' and maxNormal or maxCritical) then drop(a,name,nil,event);return end
  local ok,row=pcall(snapshot,data)
  if not ok or row==nil then drop(a,name,nil,event);return end
  -- Static mount/direction and duplicated hit geometry are reconstructible
- -- from hardware metadata and snapshot.hits. Preserve every raw observation,
- -- acquisition timestamp, world ray, hit, clearance and source pose.
  if name=='radar' and a.hardware and a.hardware.radars and type(row.snapshot)=='table' then
   local scan=row.snapshot
   for n,reading in pairs(scan.readings or {}) do
@@ -184,7 +176,6 @@ function R.record(name,data,critical)
  if name=='navigation' and type(row.mission)=='table' and type(row.replay)=='table' and type(row.replay.before)=='table' then
   local before=row.replay.before;local aliases={}
   -- The large arrival assessment and accumulated test results often match
-  -- exactly. Encode each unchanged top-level field once, never across rows.
   for k,v in pairs(before) do
    if type(k)=='string' and row.mission[k]~=nil and equal(v,row.mission[k]) then aliases[#aliases+1]=k end
   end
@@ -294,7 +285,6 @@ local function saveManifest(a,dir,writer)
  if writer then writer(tmp,data)
  else
   -- The temporary file must fit without using checkpoint space. Once the
-  -- old manifest is removed, growth must not eat the next-flight headroom.
   local free=fs.getFreeSpace(dir)
   if free~='unlimited' then
    local bytes=math.max(#data,minAllocation)
@@ -319,14 +309,12 @@ local function promote()
  local ok,err=pcall(fs.move,staging,latest)
  if not ok then
   -- Keep the old recording at its usual path if promotion fails. If the
-  -- mount no longer allows a move, recovery can still find it in previous.
   if not fs.exists(latest) and fs.exists(previous) then pcall(fs.move,previous,latest) end
   error(err)
  end
  if fs.exists(previous) then pcall(fs.delete,previous) end
 end
 -- Record the exact values behind a capacity decision. The API reports the
--- mounted computer filesystem, not the physical server disk. Do not guess its quota.
 local function freeSpace(a,path,stage,required)
  local raw=assert(fs.getFreeSpace,'Filesystem capacity API unavailable')(path)
  local st=a.storage or {reserveBytes=reserve};a.storage=st
@@ -428,7 +416,6 @@ local function setup(a)
    a.detailSegments={base}
   end
   -- A committed manifest is authoritative. Remove only unreferenced detail
-  -- files left by a crash after the manifest switch, never lifecycle events.
   if fs.list then
    local keep={};for _,seg in ipairs(a.detailSegments) do keep[seg.index]=true end
    for _,name in ipairs(fs.list(latest)) do
@@ -451,7 +438,6 @@ local function setup(a)
   assert(saveManifest(a,latest),'Not enough space to save resumed Recorder metadata')
  else
   -- Never destroy an unrelated latest recording simply because a checkpoint
-  -- cannot be matched. A genuine new clearance is the only replacement trigger.
   assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
   requireSpace(a,root,'stage_directory',reserve+minAllocation)
@@ -471,7 +457,6 @@ local function setup(a)
  a.ready=true
 end
 -- Reserve-check failures are retryable, unlike ambiguous partial writes.
--- Keep at most one encoded batch in addition to the bounded producer queues.
 local function hasSpace(a,stage,required)
  local _,enough=freeSpace(a,latest,stage,required)
  if enough then return true end
@@ -487,8 +472,6 @@ local function hasSpace(a,stage,required)
  return false
 end
 -- Rotate only between complete encoded batches. The next batch starts with
--- independent keyframes. Commit the new index/counts before deleting files;
--- a restart can remove orphaned files without losing referenced evidence.
 local function rotate(a)
  local old=a.detailSegments;local current=old[#old]
  if current.bytes<segmentBytes then return true end
@@ -547,8 +530,6 @@ local function flush(a)
     if summary.horizontalDistance==nil then summary.horizontalDistance=0;summary.verticalDistance=0;summary.distanceComponentsComplete=false end
     summary.poseSamples=summary.poseSamples+1
     -- Preserve bounded provenance at a flight extremum even if its raw
-    -- detail segment is later evicted. Old resumed summaries must not
-    -- silently attribute a historical peak to a new sample.
     local peakContext={sequence=row.sequence,time=row.time,session=row.sessionId,poseTime=d.time,poseRevision=d.poseRevision,
      speed=d.speed,position={x=d.x,y=d.y,z=d.z},native={x=d.nativeLinearX,y=d.nativeLinearY,z=d.nativeLinearZ},
      derivative={x=d.poseLinearX,y=d.poseLinearY,z=d.poseLinearZ},linearSource=d.linearSource,linearQuality=d.linearQuality,
@@ -613,7 +594,6 @@ local function tick()
  if not a then
   if not lastStatus then
    -- If the previous process stopped during promotion, a complete staged
-   -- recording represents the newest accepted clearance, even after HOLD.
    local staged=manifestAt(staging)
    if staged and staged.flightId and staged.formatVersion==1 then promote() end
    if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end

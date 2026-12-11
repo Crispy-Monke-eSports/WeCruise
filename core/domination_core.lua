@@ -170,8 +170,6 @@ local function faultHealthReady(reason)
  if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
  if not hardwareReady(os.clock()) or E.health.degraded then return false,'Motorer eller brännare inte klara' end
  -- An idle propulsion motor no longer trips the loaded-drive watchdog.
- -- If this exact fault was loss of source, verify the failed motor actually
- -- regained a source, rather than treating the commanded zero as recovery.
  local motor=type(reason)=='string' and reason:match('([MST]%d): [^\n]*no kinetic drive')
  if motor then
   local h=E.health.motors and E.health.motors[motor]
@@ -207,7 +205,6 @@ local function recoveryGood(s)
  resumeAltitude=flight.bootResume and recovery.y or nil
  Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;flight:recover(s)
  -- Keep the live regulator's accumulated state; recovery has already
- -- been braking and stabilizing using that very controller.
  E.controller.holdHeading=s.heading
  persist()
 end
@@ -273,7 +270,6 @@ local function stabilize()
     g,decision,safetyInput=evaluateRecorded(s,fallback)
    end
    -- The first accepted non-recovery maneuver is the recording boundary.
-   -- Planning/clearance by themselves cannot replace a completed flight.
    local m=flight:view();local p=decision.permissions
    local maneuver=g and not recovery and not g.seaRecovery and not g.recovery and not g.recoveryHold and flight:contract().movementAuthorized and
     ((p.climb and V.goal(s,g)>.01) or (p.descend and V.goal(s,g)<-.01)
@@ -310,7 +306,6 @@ local function stabilize()
   end
   if recovery and flight:view().dest and ((E.health.time and not E.health.transientOverstress and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   -- Main-thread peripheral writes may already have yielded for a tick.
-  -- Do not add a second mandatory tick to an iteration that already took one.
   E.loopWork=os.clock()-start;runtime:heartbeat('Level',start)
   local remaining=0.05-E.loopWork
   if remaining>0.005 then sleep(remaining) end
@@ -364,7 +359,6 @@ local function navigate()
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision,proposal) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
       -- The normal row already contains the post-step draft. Retain a
-      -- separate copy only if persistence/fault handling replaced it.
       if navigationInput and navigationInput.after==flight:view() then navigationInput.after=nil end
       Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
@@ -423,7 +417,6 @@ local function gasCycle(reconcile)
   return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,ctx,now,increasing,correcting)
  end,function()
   -- The 42 burner reads may yield across several pose/intent revisions.
-  -- Refresh before planning, without reusing authority across generations.
   if gen~=flight.generation then return nil,sample end
   local now=os.clock();s=sample;intent=flight:intentView(now)
   g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
@@ -440,7 +433,6 @@ local function gasLoop()
   local cycleStarted=os.clock()
   local staleVent=gasCycle()
   -- Once, without sleeping or reusing the revoked intent. A second
-  -- supersession is left to ordinary sampling, not an unbounded retry.
   if staleVent then gasCycle(staleVent) end
   runtime:heartbeat('Gas',cycleStarted);sleep(math.max(0,C.gasInterval-(os.clock()-cycleStarted)))
  end
@@ -471,7 +463,6 @@ local function approveDirect(cmd)
  local draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id)
  if not draft then return false,msg end
  -- Revoke existing leases and fence motion/navigation while durable
- -- approval is staged. No WAIT_CLEARANCE or pre-departure is published.
  flight:clearIntent();local generation=flight.generation
  directPending=true
  local called,ok,why=pcall(checkpoint,draft)
@@ -504,7 +495,6 @@ local function executeCommand(cmd)
    return false,'Order state changed; refresh flight plan'
   end
   -- Keep the previous revision until the entire order, including persistence,
-  -- finishes. A yielding write must not advertise a new revision with old state.
  end
  if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
  elseif cmd.command=='set_announcements' then
@@ -582,7 +572,6 @@ local function commandLoop()
    orderBusy=true
    local called,ok,msg=pcall(executeCommand,cmd)
    -- Receipt fences hardware through the generation immediately. Publish the
-   -- next order revision only after the resulting flight state is persisted.
    if advances or cmd.command=='hold' or not called then orderRevision=orderRevision+1 end
    orderBusy=false
    if not called then
@@ -712,7 +701,6 @@ local function display()
 end
 
 -- Unexpected critical worker faults revoke route authority before retry.
--- Only the fast motor owner performs emergency propulsion writes.
 local function workerFailure(name,why,critical)
  report(name,why);Rec.event('runtime.worker_failed',{worker=name,error=why,critical=critical,generation=flight.generation})
  if critical then

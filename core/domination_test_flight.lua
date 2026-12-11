@@ -173,7 +173,7 @@ function T.valid(q)
  return true
 end
 local function stage(q,s,name)
- q.stage=name;q.stageSince=s.time;q.dwell=nil;q.verticalProgress=nil;q.prepBlocker=nil
+ q.stage=name;q.stageSince=s.time;q.dwell=nil;q.verticalProgress=nil;q.prepBlocker=nil;q.admission=nil;q.yawAdmission=nil
 end
 function T.returnHome(m,s,reason)
  local q=m.testFlight
@@ -218,7 +218,7 @@ function T.resume(m,s)
  if not q or q.stage=='RETURN' then return false end
  local elapsed=m.savedTestElapsed or math.max(0,q.stageSince-q.started)
  q.started=s.time-elapsed
- q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil;q.yawProbe=nil;q.yawPrep=nil
+ q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil;q.yawProbe=nil;q.yawPrep=nil;q.admission=nil;q.yawAdmission=nil
  if q.stage=='ABORT' then q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;return false end
  if q.version~=T.version then
   T.abort(m,s,'TEST_VERSION_CHANGED');return false
@@ -351,8 +351,14 @@ function T.step(m,s,gas,diag,now)
  local good=fresh and diag and not diag.saturated
  local measuring=T.measuring(q)
  local lift=P.lift(s)
- local entryGood=good and (not measuring or (lift and lift.headroom>=P.reserveRequired(s,true) or not lift and s.poseRevision==nil))
-  and not (diag and A.finite(diag.collectiveShortfall) and diag.collectiveShortfall>.65)
+ local basicEntry=good and not (diag and A.finite(diag.collectiveShortfall) and diag.collectiveShortfall>.65)
+ local entryGood=basicEntry and (not measuring or (lift and lift.headroom>=P.reserveRequired(s,true) or not lift and s.poseRevision==nil))
+ local retained=measuring and not lift and P.lift(s,true)
+ local function admission(previous,physical)
+  local reason=not physical and 'PHYSICAL_SETTLE' or not basicEntry and 'ENTRY_HEALTH' or not entryGood and 'LIFT_RESERVE_UNKNOWN' or nil
+  local pause=reason=='LIFT_RESERVE_UNKNOWN' and retained and retained.quality=='RETAINED' and retained.headroom>=P.reserveRequired(s,true)
+  return P.admission(previous,s.time,reason,pause,3)
+ end
  if measuring and not protectedStages[q.stage] then T.abort(m,s,'INVALID_MEASUREMENT_STAGE');return goal(s,q) end
  local trial=trials[q.trial or 0]
  local method=measuring and normalMethod or methods[q.index]
@@ -559,14 +565,13 @@ function T.step(m,s,gas,diag,now)
   if gaps.up<math.max(0,delta)+20 or gaps.down<math.max(0,-delta)+45 then return abort('BAND_CLEARANCE') end
   if s.time-q.stageSince>=240 then return abort('BAND_TIMEOUT') end
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
-  if math.abs(delta)<=.75 and stopped(s) and entryGood then
-   q.dwell=q.dwell or s.time
-   if s.time-q.dwell>=3 then
-    if q.index==1 and not q.yawResults then
-     q.yawResults={};q.yawTrial=1;q.yawOrigin=s.heading%360;stage(q,s,'YAW_AB')
-    else q.entry=entry(s,gaps,diag);stage(q,s,'TURN') end
-   end
-  else q.dwell=nil end
+  q.admission=admission(q.admission,math.abs(delta)<=.75 and stopped(s))
+  q.dwell=q.admission.since;q.prepBlocker=q.admission.reason
+  if q.admission.ready then
+   if q.index==1 and not q.yawResults then
+    q.yawResults={};q.yawTrial=1;q.yawOrigin=s.heading%360;stage(q,s,'YAW_AB')
+   else q.entry=entry(s,gaps,diag);stage(q,s,'TURN') end
+  end
  elseif q.stage=='YAW_AB' then
   m.phase='REALIGN'
   if gaps.down<45 or math.abs(s.y-q.y)>2 then return abort('YAW_CLEARANCE_OR_HEIGHT') end
@@ -578,13 +583,12 @@ function T.step(m,s,gas,diag,now)
    -- Repeat an interrupted turn only after safely returning to its original
    -- heading. That setup turn is not included in the measured interval.
    g.heading=startHeading;g.alignTurn=true
-   if entryGood and stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1 then
-    q.yawPrep=q.yawPrep or s.time
-    if s.time-q.yawPrep>=3 then
-     probe={started=s.time,target=target,entry=entry(s,gaps,diag),peakYaw=0,peakTilt=0,overshoot=0,maxDrift=0,assistRPM=0}
-     q.yawProbe=probe
-    end
-   else q.yawPrep=nil end
+   q.yawAdmission=admission(q.yawAdmission,stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1)
+   q.yawPrep=q.yawAdmission.since;q.prepBlocker=q.yawAdmission.reason
+   if q.yawAdmission.ready then
+    probe={started=s.time,target=target,entry=entry(s,gaps,diag),peakYaw=0,peakTilt=0,overshoot=0,maxDrift=0,assistRPM=0}
+    q.yawProbe=probe
+   end
   end
   if probe then
    g.heading=target;g.alignTurn=true;g.departureTurn=case.method=='T1_ASSIST'
@@ -600,7 +604,7 @@ function T.step(m,s,gas,diag,now)
    if stopped(s) and math.abs(err)<=1 then probe.settledAt=probe.settledAt or s.time else probe.settledAt=nil end
    if probe.settledAt and s.time-probe.settledAt>=3 then
     q.yawResults[#q.yawResults+1]=yawResult(q,s)
-    q.yawProbe=nil;q.yawPrep=nil
+    q.yawProbe=nil;q.yawPrep=nil;q.yawAdmission=nil
     if q.yawTrial<#yawCases then q.yawTrial=q.yawTrial+1;stage(q,s,'YAW_AB')
     else
      q.yawTrial=nil;q.entry=entry(s,gaps,diag);q.heading=(s.heading+180)%360;stage(q,s,'TURN')

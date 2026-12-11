@@ -1,5 +1,5 @@
 -- Conservative load-dependent envelope; no changes to the calibrated attitude PID.
-local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local Kinetic=require('domination_kinetic');local P={}
+local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local Kinetic=require('domination_kinetic');local rotors=require('domination_rotor_profile').rotors;local P={}
 function P.physics(s,now)
  local p=s.physics;local observed=now or s.observedAt or s.time
  if p and A.finite(p.time) and observed>=p.time and observed-p.time<=C.physicsMaxAge and A.finite(p.mass) and p.mass>0 then return p end
@@ -61,7 +61,7 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
     for _,suffix in ipairs(C.bearingGroups[n]) do
      local row=bearings.rows['ship_propeller_bearing_'..suffix]
      if not row or not A.finite(row.rotation) or math.abs(row.rotation)<C.bearingStopDegPerTick
-      or not A.finite(row.thrust) or math.abs(row.thrust)<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then qualified=false end
+      or not A.finite(row.thrust) or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then qualified=false end
     end
    end
   end
@@ -411,6 +411,25 @@ function P.remaining(m,s,g,target)
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end
+-- One evidence dwell for normal flight and experiment setup. A verified
+-- bounded interruption freezes accumulated time, never grants permission.
+-- Stale, contradictory, unstable and expired observations reset it.
+function P.admission(previous,now,reason,pauseEligible,required)
+ local old=previous or {};local since,paused,last=old.since,old.paused,old.last
+ if not A.finite(now) or last and now<last then return {seconds=0,ready=false,reason='TIME_DISCONTINUITY'} end
+ local pause=reason~=nil and pauseEligible and since~=nil
+ if not reason then
+  if paused then since=since and since+math.max(0,now-paused);paused=nil end
+  since=since or now
+ elseif pause then
+  paused=paused or last or now
+  if now-paused>1.25 then since=nil;paused=nil;pause=false end
+ else since=nil;paused=nil end
+ local seconds=since and math.max(0,(paused or now)-since) or 0
+ local ready=not reason and seconds>=required or false
+ return {since=since,paused=paused,last=now,seconds=seconds,ready=ready,
+  reason=pause and 'LIFT_RESERVE_RACE_PAUSED' or reason or (ready and 'READY' or 'DWELL')}
+end
 function P.update(m,s,gas,diag,floor,now)
  if not m.dest then return end
  -- Compare independently sampled telemetry against the evaluation clock, not the earlier pose timestamp.
@@ -434,27 +453,12 @@ function P.update(m,s,gas,diag,floor,now)
  local lift=P.lift(s)
  m.reserveAvailable=not reason and lift~=nil and lift.headroom>=P.reserveRequired(s,m.approachCurve~=nil)
  if not reason and math.abs(s.vyWorld)>.25 then reason='VERTICAL_SPEED' end
- -- Bounded, verified write race: pause, never mint fresh reserve evidence.
- -- No time accrues during a pause and no new motion may start on it.
- -- All other failures destroy the accumulated qualification.
  local retained=reason=='LIFT_RESERVE_UNKNOWN' and P.lift(s,true)
  local pause=retained and retained.quality=='RETAINED' and retained.headroom>=P.reserveRequired(s,false)
-  and math.abs(s.vyWorld)<=.25 and s.tilt<2 and m.reserveSince~=nil
- if m.reserveSince and s.time<m.reserveSince then m.reserveSince=nil;m.reservePauseAt=nil;pause=false end
- if not reason then
-  if m.reservePauseAt then
-   m.reserveSince=m.reserveSince and m.reserveSince+math.max(0,s.time-m.reservePauseAt)
-   m.reservePauseAt=nil
-  end
-  m.reserveSince=m.reserveSince or s.time
- elseif pause then
-  m.reservePauseAt=m.reservePauseAt or m.reserveLastAt or s.time
-  if s.time-m.reservePauseAt>1.25 then m.reserveSince=nil;m.reservePauseAt=nil;pause=false end
- else m.reserveSince=nil;m.reservePauseAt=nil end
- m.reserveLastAt=s.time
- m.reserveSeconds=m.reserveSince and math.max(0,(m.reservePauseAt or s.time)-m.reserveSince) or 0
- m.reserveReady=not reason and m.reserveSeconds>=C.liftReserveDwell or false
- m.reserveReason=pause and 'LIFT_RESERVE_RACE_PAUSED' or reason or (m.reserveReady and 'READY' or 'DWELL')
+  and math.abs(s.vyWorld)<=.25 and s.tilt<2
+ local admission=P.admission({since=m.reserveSince,paused=m.reservePauseAt,last=m.reserveLastAt},s.time,reason,pause,C.liftReserveDwell)
+ m.reserveSince,m.reservePauseAt,m.reserveLastAt=admission.since,admission.paused,admission.last
+ m.reserveSeconds,m.reserveReady,m.reserveReason=admission.seconds,admission.ready,admission.reason
  local plateau=gasFresh and gas.full and diag and A.finite(diag.collective) and (diag.saturated or diag.collective>=C.liftReserveCollective) and math.abs(s.vyWorld)<=.08 and s.tilt<2 and s.speed<=.3
  if plateau then m.plateauSince=m.plateauSince or s.time else m.plateauSince=nil end
  if m.plateauSince and s.time-m.plateauSince>=C.liftPlateauDwell then

@@ -112,12 +112,9 @@ local function apply(out,refresh,lease,experiment,stop)
    jobs[#jobs+1]=function()
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
-    local entry
-    if true then
-     local rows=commandJournal[motor] or {};commandJournal[motor]=rows
-     entry={revision=revisions[motor],target=target,prior=prior,started=os.clock(),pending=true}
-     rows[entry.revision%C.capabilityJournalSize]=entry
-    end
+    local rows=commandJournal[motor] or {};commandJournal[motor]=rows
+    local entry={revision=revisions[motor],target=target,prior=prior,started=os.clock(),pending=true}
+    rows[entry.revision%C.capabilityJournalSize]=entry
     local result
     if safeZero then result=Gateway.stopMotor(motor,lease)
     else result=Gateway.motor(motor,target,lease,experiment) end
