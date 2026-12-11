@@ -11,6 +11,13 @@
   },
   "computer_roles": [
     {
+      "id": 0,
+      "mount": null,
+      "role": "former bridge",
+      "status": "removed",
+      "role_evidence": "operator confirmed"
+    },
+    {
       "id": 1,
       "mount": [
         0,
@@ -19,7 +26,8 @@
       ],
       "block": "computercraft:computer_advanced",
       "facing": "north",
-      "role": "bridge (inferred from bridge position/installed role)"
+      "role": "passenger display and audio announcements",
+      "role_evidence": "operator confirmed"
     },
     {
       "id": 2,
@@ -30,7 +38,8 @@
       ],
       "block": "computercraft:computer_advanced",
       "facing": "south",
-      "role": "core (verified by installed core version and kinetic_calibration.json)"
+      "role": "Core",
+      "role_evidence": "operator confirmed; installed core and calibration file"
     },
     {
       "id": 3,
@@ -41,7 +50,8 @@
       ],
       "block": "computercraft:computer_advanced",
       "facing": "south",
-      "role": "verify installed role before control use"
+      "role": "audio announcements only",
+      "role_evidence": "operator confirmed"
     },
     {
       "id": 4,
@@ -52,7 +62,16 @@
       ],
       "block": "computercraft:computer_normal",
       "facing": "south",
-      "role": "unassigned in survey; no computer directory files"
+      "role": "unassigned in survey; no computer directory files",
+      "role_evidence": "unknown; not assigned by operator"
+    },
+    {
+      "id": 5,
+      "mount": null,
+      "block": "computercraft:pocket_computer_advanced",
+      "role": "Bridge",
+      "status": "active portable computer",
+      "role_evidence": "operator confirmed"
     }
   ],
   "wireless_modems": [
@@ -167,6 +186,8 @@
   ],
   "notes": [
     "ComputerId and physical block/facing are observed; role labels are separate from physical facts.",
-    "The additional four RSCs must not be assigned to flight control solely from their names or positions."
+    "The additional four RSCs must not be assigned to flight control solely from their names or positions.",
+    "ComputerCraft IDs and Create Rotation Speed Controller IDs are separate namespaces. Portable computer 5 has no fixed ship-local mount.",
+    "Operator confirmed that T1 is a speed controller receiving the ordinary gear rotation and distributing drive toward the sides; not a separate source of power."
   ]
 }
