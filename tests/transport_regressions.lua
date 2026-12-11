@@ -47,6 +47,12 @@ local unknown=H.pose({x=0,z=0,y=185,time=6,poseRevision=10,poseValid=true});H.sc
 local departure=M.new();assert(M.start(departure,d,unknown))
 P.update(departure,unknown,{ready=true,time=6},{collective=48,saturated=false},63,6)
 assert(departure.reserveReason=='LIFT_RESERVE_UNKNOWN' and not departure.reserveReady)
+unknown.liftReserve={quality='OBSERVED',estimatedAt=6,headroom=.6}
+P.update(departure,unknown,{ready=true,time=6},{collective=47,saturated=false},63,6)
+assert(departure.reserveReason=='NO_PROPULSION_RESERVE' and not departure.reserveReady)
+unknown.liftReserve.headroom=5
+P.update(departure,unknown,{ready=true,time=6},{collective=47,collectiveShortfall=9,saturated=false},63,6)
+assert(departure.reserveReason=='COLLECTIVE_UNFULFILLED' and not departure.reserveReady)
 unknown.liftReserve={quality='OBSERVED',estimatedAt=6,headroom=5}
 P.update(departure,unknown,{ready=true,time=6},{collective=48,saturated=false},63,6)
 assert(departure.reserveReason=='DWELL' and departure.reserveAvailable)

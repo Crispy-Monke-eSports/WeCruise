@@ -43,7 +43,7 @@ function K.retain(anchor,motors,meters,now)
    if m.network~=group.network and not idle then
     -- An incoherent missing/changed ID is no proof of a new topology.
     -- Do not credit reductions or renew the anchor on this sample.
-    if m.identityCoherent~=false or m.hasSource~=true or not A.finite(m.speed) or math.abs(m.speed)<.1 then return nil,'TOPOLOGY_OR_HEALTH_CHANGED' end
+    if m.network~=nil or m.identityCoherent~=false or m.hasSource~=true or not A.finite(m.speed) or math.abs(m.speed)<.1 then return nil,'TOPOLOGY_OR_HEALTH_CHANGED' end
    end
   end
   local view={};for k,v in pairs(group) do view[k]=v end

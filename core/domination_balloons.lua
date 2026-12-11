@@ -374,7 +374,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  end
  local pairReady=not independent or (not state.degraded and not (diag and diag.saturated)
   and tracking(p.endTrim,actualEnd,C.gasPitchLagMax) and tracking(p.midTrim,actualMid,C.gasMidLagMax or 80))
- if diag and not diag.severe and not unloading and pairReady and s.tilt<2 and math.abs(s.pitchRate)<0.6 and (not lag or math.abs(lag)<C.gasPitchLagMax or lag*change<0) then
+ if not protectLift and diag and not diag.severe and not unloading and pairReady and s.tilt<2 and math.abs(s.pitchRate)<0.6 and (not lag or math.abs(lag)<C.gasPitchLagMax or lag*change<0) then
   bias=A.clamp(bias+A.clamp(change,-C.gasPitchSlew,C.gasPitchSlew)*dt,-C.gasPitchMax,C.gasPitchMax)
  end
  local wantedTrim=A.clamp(mainFF+bias,-C.gasPitchMax,C.gasPitchMax)
@@ -404,9 +404,14 @@ function Z.plan(state,s,g,diag,previous,dt)
   applied.MID_A,applied.MID_B=mid,mid
  end
  if protectLift then
-  -- Trim must not remove net buoyancy when vertical authority is missing.
+  -- Freeze decreases without turning trim redistribution into extra net fill.
+  local increase=0
+  for _,key in ipairs(Z.order) do increase=increase+math.max(0,applied[key]-state.zones[key].commanded) end
+  local allowed=g.radarClimbBlocked and 0 or math.max(0,total-state.totalTarget)
+  local scale=increase>0 and math.min(1,allowed/increase) or 0
   for _,key in ipairs(Z.order) do
-   applied[key]=g.radarClimbBlocked and state.zones[key].commanded or math.max(applied[key],state.zones[key].commanded)
+   local old=state.zones[key].commanded
+   applied[key]=old+scale*math.max(0,applied[key]-old)
   end
  end
  if arrivalGasHold then

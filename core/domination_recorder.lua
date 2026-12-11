@@ -227,18 +227,23 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace)
  end
  R.event(resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
  -- A restart while docked records provenance only, not a new telemetry tail.
- if parked then active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED' end
+ if parked then
+  active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED'
+  local test=plan and plan.testFlight
+  if test and test.stage=='RETURN' then active.testOutcome={status=test.reason=='COMPLETE' and 'COMPLETED' or 'INTERRUPTED_RETURNED',reason=test.reason,campaign=test.campaign} end
+ end
 end
 function R.begin(...) local ok,err=pcall(begin,...);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
-function R.finish(reason,id)
+function R.finish(reason,id,testOutcome)
  local a=active;if not a or (id and a.flightId~=id) or a.closed or a.finishAt then return end
- a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;R.event('flight.finish_requested',{reason=reason})
+ a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;a.testOutcome=testOutcome and snapshot(testOutcome) or nil
+ R.event('flight.finish_requested',{reason=reason,testOutcome=a.testOutcome})
 end
 function R.cancelFinish(id,details)
  local a=active
  if a and (not id or a.flightId==id) and a.status~='FAILED' and a.finishReason=='ARRIVED' then
   local wasClosed=a.closed or false
-  a.closed=false;a.finishing=false;a.parkedBoot=false;a.finishAt=nil;a.finishReason=nil;a.endedUtc=nil
+  a.closed=false;a.finishing=false;a.parkedBoot=false;a.finishAt=nil;a.finishReason=nil;a.testOutcome=nil;a.endedUtc=nil
   if wasClosed then a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE' end
   R.event('flight.arrival_reopened',{previouslyClosed=wasClosed,correction=details});return true
  end
@@ -271,7 +276,7 @@ end
 local function manifest(a)
  local m={formatVersion=1,format='jsonl',buildId=C.buildId,gitCommit=a.gitCommit,
   flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
-  streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,
+  streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,testOutcome=a.testOutcome,
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
  return m
 end

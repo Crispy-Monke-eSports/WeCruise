@@ -204,7 +204,7 @@ function K.protect(s,g)
  local curveBlocked=false
  if g.curvedApproach then
   curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
-   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<C.approachCurveLiftReserve
+   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<P.reserveRequired(s,true)
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
    or speed>C.approachCurveMaxSpeed+.15 or turnAngle>35
    or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
@@ -224,7 +224,7 @@ function K.protect(s,g)
    if not u or u<safe.y-s.y+10 then curveBlocked=true end
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
   end
-  local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),math.rad(.65*C.alignRate*P.turn(s)),C.approachCurveMaxSpeed) or C.approachCurveMaxSpeed
+  local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),C.approachCurveMaxSpeed) or C.approachCurveMaxSpeed
   safe.speedLimit=math.min(safe.speedLimit or math.huge,arc)
  end
  local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit

@@ -99,6 +99,12 @@ function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings
  if groups.T1 then env.side=0 end
  return env
 end
+-- Headroom is pressure/mass-normalized command authority, not measured
+-- acceleration. Match the 2-unit reserve used by the stopping model;
+-- turning must also retain margin as angular demand grows.
+function P.reserveRequired(s,turning)
+ return C.liftReserveMinimum+(turning and math.min(1,.25*math.abs(s.yawRate or 0)) or 0)
+end
 function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
 end
@@ -133,6 +139,12 @@ function P.turn(s)
  local p=P.physics(s);local row=p and p.inertia and p.inertia[2];local inertia=type(row)=='table' and row[2]
  local ratio=A.finite(inertia) and inertia>0 and C.referenceYawInertia/inertia or .5
  return math.sqrt(math.min(P.factor(s),ratio,1))
+end
+-- Reduce the physical yaw envelope if the shared main-drive authority is
+-- weakened. It can never raise the established yaw limit.
+function P.approachYawRate(s)
+ local available=s.braking and s.braking.main
+ return math.rad(.65*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
 end
 -- Shared route accounting. Estimates rank local choices, not permissions.
 -- Use calibrated upper bounds conservatively; no altitude speed bonus until
@@ -284,7 +296,7 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,C.approachCurveMaxSpeed,math.rad(.65*C.alignRate*P.turn(s)),P.brake(s),C.brakeDelay) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
+  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,C.approachCurveMaxSpeed,P.approachYawRate(s),P.brake(s),C.brakeDelay) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))
@@ -313,12 +325,13 @@ function P.update(m,s,gas,diag,floor,now)
  elseif not A.finite(s.pressure) or s.pressure<C.pressureMin then reason='PRESSURE'
  elseif not diag or not A.finite(diag.collective) then reason='NO_COLLECTIVE'
  elseif diag.saturated then reason='GYRO_SATURATED'
+ elseif A.finite(diag.collectiveShortfall) and diag.collectiveShortfall>.65 then reason='COLLECTIVE_UNFULFILLED'
  elseif diag.collective>=C.liftReserveCollective then reason='COLLECTIVE_HIGH'
  elseif not P.lift(s) and s.poseRevision~=nil then reason='LIFT_RESERVE_UNKNOWN'
- elseif P.lift(s) and P.lift(s).headroom<=0 then reason='NO_PROPULSION_RESERVE'
+ elseif P.lift(s) and P.lift(s).headroom<P.reserveRequired(s,m.approachCurve~=nil) then reason='NO_PROPULSION_RESERVE'
  elseif s.tilt>=2 then reason='TILT' end
  local lift=P.lift(s)
- m.reserveAvailable=not reason and lift~=nil and lift.headroom>0
+ m.reserveAvailable=not reason and lift~=nil and lift.headroom>=P.reserveRequired(s,m.approachCurve~=nil)
  if not reason and math.abs(s.vyWorld)>.25 then reason='VERTICAL_SPEED' end
  if not reason then m.reserveSince=m.reserveSince or s.time else m.reserveSince=nil end
  m.reserveSeconds=m.reserveSince and math.max(0,s.time-m.reserveSince) or 0

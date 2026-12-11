@@ -18,15 +18,15 @@ for _,heading in ipairs({-142,-90,-45,45,90,142,180}) do
 end
 local s=H.pose({x=0,z=0,y=165,time=1,heading=0,poseValid=true,hasPoseInterval=true,
  pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=0,vxWorld=0,vzWorld=1,speed=1,dt=.1})
-H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=1,headroom=5}
-local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=130
+H.scan(s,95);s.liftReserve={quality='OBSERVED',estimatedAt=1,headroom=5}
+local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=require('domination_guidance').approachHeight(s,V.floorY(s),true)
 local g=M.step(m,s,{ready=true,time=1},{collective=48,saturated=false},1)
 assert(g.curvedApproach and g.travel and g.alignTurn and not g.arrivalAligned and g.transitDescent and m.approachCurve)
 assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)
 -- Terrain rises four blocks while the ship is still tracking the curve.
-local original=m.approachCurve;s.y=g.y-.7;s.time=1.1;H.scan(s,74);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
+local original=m.approachCurve;s.y=g.y-.7;s.time=1.1;H.scan(s,99);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
 local raised=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
-assert(raised.curvedApproach and raised.curveClimb and raised.descentLimit==0 and m.approachCurve==original and not m.approachCurveFailed,'terrain correction preserves horizontal plan')
+assert(raised.curvedApproach and raised.curveClimb and raised.y>g.y+2 and raised.descentLimit==0 and m.approachCurve==original and not m.approachCurveFailed,'terrain correction preserves horizontal plan')
 g=raised
 s.radar.groups.port.ready=false
 local safe=V.protect(s,g)

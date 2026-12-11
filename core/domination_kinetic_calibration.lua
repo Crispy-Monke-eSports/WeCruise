@@ -44,7 +44,7 @@ function K:load()
   return row
  end
  local ok,row,reason=pcall(read,self.path)
- if not ok then reason='read_failed' end
+ if not ok then row=nil;reason='read_failed' end
  if not row then
   local fallback,prior=pcall(read,self.path..'.bak')
   if fallback and prior then row=prior;reason='backup' end
@@ -113,7 +113,7 @@ local function normalize(self,cfg,motors)
   -- Retain the last live-confirmed identity only for comparison, never to grant a new budget.
   if m.identityCoherent==false and not m.error and m.overstress==false and not idle
    and (not prev or not finiteId(row.network) or finiteId(row.network)~=prev.network
-    or finiteId(row.anchor) and prev.anchor~='' and finiteId(row.anchor)~=prev.anchor) then
+    or finiteId(row.anchor) and finiteId(row.anchor)~=prev.anchor) then
    pending=true
    if self.hardwareId and prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor)
    else row.network=nil;row.anchor=nil end
@@ -149,7 +149,7 @@ function K:observe(cfg,motors,caps,now)
  end
  local restored=false
  if identity~=self.hardwareId or self.networkUnverified then
-  local wasUnverified=self.networkUnverified;self.networkUnverified=false
+  self.networkUnverified=false
   local old=self.hardwareId;self.hardwareId=identity;self.candidate=nil
   if not old and self.saved and compatible(self.saved.identity,identity) then
    local saved=self.saved.caps

@@ -134,7 +134,7 @@ return {
  dynamicCruiseDistance=350,dynamicCruiseRolling=true,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
  approachCurveDistance=170,approachCurveMinDistance=35,approachCurveRadius=32,approachCurveLookahead=10,
  approachCurveSpeed=1.6,approachCurveDriveMax=160,approachCurveMaxRatio=2.6,approachCurveMaxError=6,
- approachCurveMaxSpeed=3.2,approachCurveRetryDelay=4,approachCurveRetries=3,approachCurveLiftReserve=2,
+ approachCurveMaxSpeed=3.2,approachCurveRetryDelay=4,approachCurveRetries=3,
  approachTerrainMargin=4,approachCurveTimeAllowance=20,
  gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
@@ -146,7 +146,7 @@ return {
  -- Local detours: bounded, low-speed, fresh radar required; no rearward search.
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,
  avoidMaxAttempts=4,avoidTimeout=1200,avoidTurnTimeout=240,avoidMaxDistance=600,
- liftReserveCollective=52,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,
+ liftReserveCollective=52,liftReserveMinimum=2,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,
  departAltitudeTolerance=1.5, -- cruise settling only; terrain and all rate/reserve limits unchanged
  requireRadarDeparture=true,
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,

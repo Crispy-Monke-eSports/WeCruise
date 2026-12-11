@@ -315,7 +315,7 @@ local function stabilize()
   if remaining>0.005 then sleep(remaining) end
  end
 end
-local lastRecordedPhase,lastRecordedSearch,lastRecordedTest
+local lastRecordedPhase,lastRecordedSearch,lastRecordedTest,lastRecordedApproach
 local navigationOrdinal=0
 local function navigate()
  while true do
@@ -373,6 +373,13 @@ local function navigate()
        if test then Rec.event('test.stage',{flightId=flight:view().flightId,test=test,pose={x=current.x,y=current.y,z=current.z,heading=current.heading,speed=current.speed}}) end
        lastRecordedTest=testKey
       end
+      local m=flight:view();local plan=m.approachCurve
+      local status=g and g.approachStatus or (m.approachCurveAbortReason and 'NOT_TRACKING')
+      local key=status and table.concat({m.flightId or '',status,m.approachCurveAttempts or 0,m.approachCurveAbortReason or ''},':') or nil
+      if key~=lastRecordedApproach then
+       if key then Rec.event('flight.approach_state',{flightId=m.flightId,status=status,reason=m.approachCurveAbortReason,attempt=m.approachCurveAttempts or 0,plan=plan,pose={x=current.x,y=current.y,z=current.z,heading=current.heading,speed=current.speed},goal=g}) end
+       lastRecordedApproach=key
+      end
       local search=flight:view().siteSearch
       local searchKey=search and table.concat({flight:view().flightId,flight:view().planRevision,search.stage,search.index,search.reason or ''},':') or nil
       if searchKey~=lastRecordedSearch then
@@ -382,7 +389,10 @@ local function navigate()
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if stalled then
        Rec.event('flight.no_progress',stalled,true);Rec.finish('NAVIGATION_STALLED',stalled.flightId)
-      elseif arrivedStable then Rec.finish('ARRIVED',flight:view().flightId) end
+      elseif arrivedStable then
+        local outcome=test and test.stage=='RETURN' and {status=test.reason=='COMPLETE' and 'COMPLETED' or 'INTERRUPTED_RETURNED',reason=test.reason,campaign=test.campaign} or nil
+        Rec.finish('ARRIVED',flight:view().flightId,outcome)
+       end
      end
     end
    end

@@ -350,6 +350,9 @@ function T.step(m,s,gas,diag,now)
  local fresh=P.physics(s,observed) and not s.brakeUnavailable and gas and gas.ready and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4)) and A.finite(s.pressure) and s.pressure>=C.pressureMin
  local good=fresh and diag and not diag.saturated
  local measuring=T.measuring(q)
+ local lift=P.lift(s)
+ local entryGood=good and (not measuring or (lift and lift.headroom>=P.reserveRequired(s,true) or not lift and s.poseRevision==nil))
+  and not (diag and A.finite(diag.collectiveShortfall) and diag.collectiveShortfall>.65)
  if measuring and not protectedStages[q.stage] then T.abort(m,s,'INVALID_MEASUREMENT_STAGE');return goal(s,q) end
  local trial=trials[q.trial or 0]
  local method=measuring and normalMethod or methods[q.index]
@@ -544,7 +547,7 @@ function T.step(m,s,gas,diag,now)
   m.phase='DEPART';g.heading=m.depart.heading;g.x=m.depart.x;g.z=m.depart.z;g.brakeOnly=false
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
   g.departureSettling=math.abs(s.y-q.y)<=P.departTolerance()
-  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and good then
+  if math.abs(s.y-q.y)<=.75 and stopped(s) and m.reserveReady and entryGood then
    if measuring then
     q.heading=(s.heading+180)%360;q.bandX=s.x;q.bandZ=s.z;stage(q,s,'BAND')
    else stage(q,s,q.remainingOnly and 'TRIAL_PREP' or 'TURN') end
@@ -556,7 +559,7 @@ function T.step(m,s,gas,diag,now)
   if gaps.up<math.max(0,delta)+20 or gaps.down<math.max(0,-delta)+45 then return abort('BAND_CLEARANCE') end
   if s.time-q.stageSince>=240 then return abort('BAND_TIMEOUT') end
   g.climbLimit,g.descentLimit=V.limits(s,q.y,false)
-  if math.abs(delta)<=.75 and stopped(s) and good then
+  if math.abs(delta)<=.75 and stopped(s) and entryGood then
    q.dwell=q.dwell or s.time
    if s.time-q.dwell>=3 then
     if q.index==1 and not q.yawResults then
@@ -575,7 +578,7 @@ function T.step(m,s,gas,diag,now)
    -- Repeat an interrupted turn only after safely returning to its original
    -- heading. That setup turn is not included in the measured interval.
    g.heading=startHeading;g.alignTurn=true
-   if stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1 then
+   if entryGood and stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1 then
     q.yawPrep=q.yawPrep or s.time
     if s.time-q.yawPrep>=3 then
      probe={started=s.time,target=target,entry=entry(s,gaps,diag),peakYaw=0,peakTilt=0,overshoot=0,maxDrift=0,assistRPM=0}

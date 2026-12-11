@@ -101,7 +101,7 @@ function B.choose(s,d,options)
    if p.length<=distance*C.approachCurveMaxRatio then
     local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay)
     local score=math.max(horizontal,options.verticalSeconds or 0)+options.finalSeconds
-    if not best or score<best.estimatedSeconds-1e-6 then
+    if not best or score<best.estimatedSeconds-1e-6 or math.abs(score-best.estimatedSeconds)<=1e-6 and horizontal<best.horizontalSeconds then
      p.estimatedSeconds=score;p.horizontalSeconds=horizontal;p.directSeconds=options.directSeconds;best=p
     end
    end
