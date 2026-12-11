@@ -250,7 +250,7 @@ local function stabilize()
   else
    local test=flight:view().testFlight
    if test and not Test.measuring(test) then liftState={}
-   else s.liftGeneration=flight.generation;s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock(),E.bearingState or {},flight.generation) end
+   else s.liftGeneration=flight.generation;s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock(),E.bearingState or {},flight.generation,E.capabilityObservation(os.clock())) end
    sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)

@@ -1,0 +1,39 @@
+-- The interval is a conservative budget, not an RPM revision identity.
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config');local K=require('domination_kinetic');local P=require('domination_performance')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+local h={time=10.05,motors={},topology={},meters={N={started=10,finished=10.05,used=65936,capacity=196608,impact={},idle={T1=true}}}}
+local journal,revisions={},{}
+for n in pairs(C.motors) do
+ local v=C.liftSign[n] and -46 or 0
+ h.motors[n]={connected=true,commandable=true,overstress=false,hasSource=true,network='N',anchor='A',speed=C.liftSign[n] and 64 or 0,
+  expected=v,target=v,started=10,finished=10.05,observedRevision=2,identityCoherent=false}
+ h.topology[n]={network='N',anchor='A'}
+ h.meters.N.impact[n]=C.liftSign[n] and 336 or n=='T1' and 64 or 224
+ revisions[n]=3
+ journal[n]={[2]={revision=2,started=8,finished=8.05,ok=true,attempted=true,prior=v,target=v},
+  [3]={revision=3,started=10.04,pending=true,prior=v,target=C.liftSign[n] and -45 or v}}
+end
+local interval,why=K.intervalBudget(h,journal,revisions,10.05)
+assert(interval,why);local budget=interval.budgets['string:N']
+assert(budget.intervalCharge==4*336 and interval.intervals.S1.maxAbs==46 and interval.intervals.S1.minAbs==45)
+assert(budget.room<196608*.9-65936)
+local s=H.pose({time=10.05,y=185,poseRevision=1,hasPoseInterval=true,liftGeneration=1})
+local gas={ready=true,time=s.time,volume=10000}
+local bearing={time=10,rows={},groups={}}
+for n in pairs(C.liftSign) do for _,suffix in ipairs(C.bearingGroups[n]) do bearing.rows['ship_propeller_bearing_'..suffix]={rotation=13,thrust=13*C.rotorForcePerDegree.lift} end end
+s.liftReserve=P.observeLift({},s,gas,h,{},s.time,bearing,1,interval)
+assert(s.liftReserve.source=='COMMAND_KINETIC_INTERVAL' and P.lift(s) and P.lift(s).headroom>2,'fresh independent evidence qualifies bounded reserve')
+-- Expiry is tied to original meter/source, not repeated evaluation.
+s.time=11.01;s.observedAt=11.01
+assert(not P.lift(s) and not K.intervalBudget(h,journal,revisions,s.time))
+h.motors.S1.hasSource=false
+assert(not K.intervalBudget(h,journal,revisions,10.05),'explicit loss never rescued')
+h.motors.S1.hasSource=true;h.motors.S1.network='B'
+assert(not K.intervalBudget(h,journal,revisions,10.05),'changed topology never rescued')
+h.motors.S1.network='N'
+journal.S1[3].pending=false;journal.S1[3].finished=10.05;journal.S1[3].ok=false;journal.S1[3].attempted=true
+assert(not K.intervalBudget(h,journal,revisions,10.05),'uncertain write invalidates interval')
+journal.S1[3]=nil
+assert(not K.intervalBudget(h,journal,revisions,10.05),'journal gap invalidates')
+print('PASS: independent source, conservative command/stress intervals, expiry, failure and topology')

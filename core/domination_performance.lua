@@ -15,7 +15,7 @@ end
 -- Estimate only spare propeller command authority, not total buoyancy or
 -- measured thrust. Gas/pressure/mass qualify it; observed acceleration is
 -- independently derived from consecutive fresh kinematic samples.
-function P.observeLift(state,s,gas,health,diag,now,bearings,generation)
+function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  if state.generation~=generation then state.anchor=nil;state.last=nil;state.acceleration=nil;state.generation=generation end
  local last=state.last
  local dt=last and s.time-last.time
@@ -46,6 +46,37 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation)
  end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
+ -- The new evidence path uses independently qualified source/topology,
+ -- full meter and signed command intervals, plus all eight rotating
+ -- lift rotors. It does not interpret a revision change as power loss.
+ if interval and interval.quality=='INTERVAL_ESTIMATED' and A.finite(interval.validUntil) and now<=interval.validUntil
+  and now>=interval.sourceAt and bearings and bearings.rows and not bearings.limited then
+  local candidate,qualified,base={},true,{}
+  for n in pairs(C.motors) do
+   local bound=interval.intervals and interval.intervals[n]
+   if not bound or not A.finite(bound.maxAbs) then qualified=false;break end
+   candidate[n]=bound.maxAbs
+   if C.liftSign[n] then
+    candidate[n]=cap*C.liftSign[n];base[n]=bound.maxAbs
+    for _,suffix in ipairs(C.bearingGroups[n]) do
+     local row=bearings.rows['ship_propeller_bearing_'..suffix]
+     if not row or not A.finite(row.rotation) or math.abs(row.rotation)<C.bearingStopDegPerTick
+      or not A.finite(row.thrust) or math.abs(row.thrust)<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then qualified=false end
+    end
+   end
+  end
+  if qualified then
+   Kinetic.limit(candidate,interval.budgets,nil,true)
+   local spare=0
+   for n,target in pairs(base) do spare=spare+math.max(0,Mix.force(math.abs(candidate[n]))-Mix.force(target))/4 end
+   result.quality='ESTIMATED';result.source='COMMAND_KINETIC_INTERVAL'
+   result.evidenceAt=math.min(interval.sourceAt,bearings.time);result.validUntil=math.min(interval.validUntil,bearings.time+C.bearingMaxAge)
+   result.rpmCap=cap;result.projection=up
+   result.headroom=spare*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
+   -- This is a new bounded observation, not an extension of a legacy race anchor.
+   return result
+  end
+ end
  local headroom=0;local candidate={};local rows={};local race=false;local evidenceAt=health.time
  for n,m in pairs(health.motors or {}) do if A.finite(m.target) then candidate[n]=m.target end end
  for _,n in ipairs({'S1','S2','S3','S4'}) do candidate[n]=cap*C.liftSign[n] end
@@ -97,7 +128,7 @@ function P.lift(s,active)
   or (s.liftGeneration~=nil and r.generation~=s.liftGeneration) then return nil end
  if r.quality=='RETAINED' then
   if active and A.finite(r.validUntil) and now>=r.estimatedAt and now<=r.validUntil then return r end
- elseif (r.quality=='ESTIMATED' or r.quality=='OBSERVED') and math.abs(now-r.estimatedAt)<=C.sensorTimeout
+ elseif (r.quality=='ESTIMATED' or r.quality=='OBSERVED') and (not r.validUntil or now<=r.validUntil) and math.abs(now-r.estimatedAt)<=C.sensorTimeout
   and (not A.finite(r.evidenceAt) or now>=r.evidenceAt and now-r.evidenceAt<=C.healthTimeout) then return r end
 end
 function P.factor(s)

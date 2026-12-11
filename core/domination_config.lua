@@ -57,6 +57,7 @@ return {
  -- CFC 0.8.5 body-state observations are independent of pose differencing.
  -- Shadow until reference-point/frame/units are validated in Minecraft.
  bodyStateMode='shadow',bodyStateMaxSkew=.10,
+ capabilityMaxAge=1.0,capabilityJournalSize=64,
  rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorSailPower={lift=84,main=56,side=8},
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.

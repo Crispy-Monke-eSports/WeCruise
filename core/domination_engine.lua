@@ -113,10 +113,10 @@ local function apply(out,refresh,lease,experiment,stop)
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
     local entry
-    if C.liftSign[motor] then
+    if true then
      local rows=commandJournal[motor] or {};commandJournal[motor]=rows
      entry={revision=revisions[motor],target=target,prior=prior,started=os.clock(),pending=true}
-     rows[entry.revision%P.commandJournalSize]=entry
+     rows[entry.revision%C.capabilityJournalSize]=entry
     end
     local result
     if safeZero then result=Gateway.stopMotor(motor,lease)
@@ -278,7 +278,13 @@ function E.pollHealth(preferQuiet)
  for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
  snapshot.transientOverstress=transient
  snapshot.commandEnvelope=P.commandEnvelope(snapshot,commandJournal,revisions,os.clock())
+ local interval,why=K.intervalBudget(snapshot,commandJournal,revisions,os.clock())
+ snapshot.capabilityInterval=interval;snapshot.capabilityIntervalReason=why
  E.health=snapshot;return snapshot
+end
+-- Recalculate against the live journal, not just the published revision.
+function E.capabilityObservation(now)
+ return K.intervalBudget(E.health,commandJournal,revisions,now)
 end
 function E.healthForFlight(now,g)
  local h=E.health
@@ -288,9 +294,11 @@ function E.healthForFlight(now,g)
  local bearingLimited=not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited
  local kineticFresh=h.kinetic and A.finite(h.kineticMeasuredAt) and now>=h.kineticMeasuredAt and now-h.kineticMeasuredAt<=C.healthTimeout
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
+ local interval=E.capabilityObservation(now)
+ local budget=interval and interval.budgets or not stale and kineticFresh and h.kinetic or nil
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and kineticFresh and h.kinetic or nil,kineticReserve=not stale and kineticFresh and h.kineticReserve or nil,kineticStatus=h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and 'INTERVAL_ESTIMATED' or h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
 end
 -- A lease includes the constraints used by the allocator, not just
 -- movement permission. Harmless new polls do not cause propulsion churn;
@@ -338,7 +346,8 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
    for n in pairs(current.motors) do if not prior.motors[n] then return reject('KINETIC_TOPOLOGY') end end
    end
   end
-  if not K.transitionFeasible(before,out,h.kinetic) then return reject('KINETIC_CAPACITY') end
+  local interval=E.capabilityObservation(os.clock())
+  if not K.transitionFeasible(before,out,interval and interval.budgets or h.kinetic) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
  end
