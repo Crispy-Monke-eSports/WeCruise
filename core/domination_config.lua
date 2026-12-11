@@ -1,7 +1,7 @@
 -- Canonical configuration for LZ 01 Domination.
 return {
  -- hardware
--- Single hardware truth. Source: engine in supplied archive (comment says physically verified v0.6.4).
+-- Current surveyed hardware: docs/hardware/lz01-domination/README.md.
 -- CHECK these IDs and polarities on the parked ship before arming.
  motorPrefix='ship_Create_RotationSpeedController_',
  motors={M1=6,M2=3,T1=5,S1=10,S2=2,S3=7,S4=4},
@@ -22,7 +22,7 @@ return {
   MID_B={capacity=1603,suffixes={'0','port_0','starboard_0','1','port_1','starboard_1','2','port_2','starboard_2'}},
   AFT={capacity=5147,suffixes={'aft_0','aft_1','aft_2','aft_3','aft_port_0','aft_port_1','aft_port_2','aft_port_3','aft_starboard_0','aft_starboard_1','aft_starboard_2','aft_starboard_3'}},
  },
- -- Candidate bearing groups reconstructed from names and command/rotation time series of session_0001.
+ -- Bearing groups mapped to current surveyed mounts; verify dynamic transmission and signs in flight.
  -- A persistent near-stop limits cruise; it does not latch FAULT based on an unverified mapping.
  -- Rotation is degrees/tick. No tracking of tiny RPM discrepancies.
  bearings={}, -- optional legacy single-bearing map, not used for safety decisions
@@ -31,19 +31,18 @@ return {
   S3={'aft_port_2','aft_port_3'},S4={'aft_starboard_0','aft_starboard_1'}},
 
  -- geometry
- -- Updated automatic names and offsets in domination_radar.lua; six down beams and one aft beam.
- -- Coordinates from down_0, bow +Z; block faces. Updated 2026-12-08 survey.
+ -- Automatic names and offsets verified from active world-save survey; six down beams and one aft beam.
+ -- Coordinates from down_0, bow +Z; block faces. Current 2026-12-10 survey.
  radarOrigin={20481039,101,20485128},hullBounds={{-28,0,-49},{29,41,53}},
  radarLayout={
  down_0={0,0,0},down_1={16,11,30},down_2={0,3,41},down_3={-16,11,30},
- down_4={-16,11,-30},down_5={16,11,-30},aft_0={0,7,-33}, -- same block formerly facing down
+ down_4={-16,11,-30},down_5={16,11,-30},aft_0={0,7,-33},
  fore_0={0,7,45},fore_1={-10,13,33},fore_2={10,13,33},fore_3={0,30,45},
  port_0={10,8,0},port_1={28,13,39},port_2={28,13,-39},
  starboard_0={-28,13,-39},starboard_1={-28,13,39},starboard_2={-10,8,0},
  up_0={0,40,-11},up_1={0,40,11}},
  bearingLayout={aft_port_0={3,13,-36},aft_port_1={10,13,-32},aft_port_2={25,12,-30},aft_port_3={25,14,-30},aft_starboard_0={-25,12,-30},aft_starboard_1={-25,14,-30},aft_starboard_2={-10,13,-32},aft_starboard_3={-3,13,-36},fore_port_0={25,12,30},fore_port_1={25,14,30},fore_starboard_0={-25,12,30},fore_starboard_1={-25,14,30}},
- -- Provisional sweep envelope; mounted propeller dimensions are not measured.
- rotorLiftRadius=16,rotorMainRadius=12,rotorSideRadius=8,rotorAxialMargin=3,
+ -- Current measured rotor sweep geometry is in domination_rotor_profile.lua.
 
  -- calibration
  -- Mixer in equivalent force units: 1=linear approximation, 2=quadratic model.
@@ -56,7 +55,7 @@ return {
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaHullOffset=18,
- -- Reference survey values; not a new physical measurement.
+ -- Normalization references for calibrated braking/turn control, NOT current mass/inertia. Live API observations are authoritative.
  referenceMass=13323.75,referenceYawInertia=7409856.573736254,
 
  -- tuning
@@ -76,8 +75,8 @@ return {
  softTilt=1.5,hardTilt=8,softRate=2,hardRate=8,
  pitchSoftMax=2.6,pitchReserveUse=0.5,throttleFloorFraction=0.55,throttleFloorMin=48,throttleFloorDwell=12,
  gasRise=150,gasFall=350,gasKp=550,gasDeadband=0.035,
- -- Independent longitudinal trim: middle lever arm is an uncalibrated ratio of end lever arm.
- -- Set false to restore the v1.5.1 allocator and identical middle-zone commands.
+ -- Independent longitudinal trim: gasMidLever is a control tuning coefficient, NOT the geometric measurement.
+ -- Current geometry is documented in the survey; verify the effective physics moment before retuning.
  gasIndependentZones=true,gasMidLever=1/3,gasMidShare=0.30,gasMidTrimMax=250,gasMidLagMax=80,
  gasPitchGain=4,gasPitchMax=850,gasPitchSlew=20,gasPitchRelease=45,gasPitchMainFF=250,gasPitchLagMax=120,gasPressureMin=0.35,
  gasReservePerEnd=200,gasReserveMaxCollective=54,gasReserveReentryCollective=53.5,gasReserveMaxAltitudeError=0.5,gasReserveMaxSink=0.12,

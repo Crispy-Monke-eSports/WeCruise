@@ -26,6 +26,8 @@ Förlorad Bridge-länk avbryter inte en godkänd färd. Efter omstart eller sens
 
 ## Teknisk referens
 
+- [Aktuell fullständig hårdvaruinventering av Domination](docs/hardware/lz01-domination/README.md)
+
 - [Radarer, skrov och fysisk konfiguration](SUBLEVEL_BUILD_ADAPTATION.md)
 - [Gränssnittsprinciper](docs/architecture/ui-guidelines.md)
 - [Protokoll och orderarbitrering](docs/protocol/command-v4.md)

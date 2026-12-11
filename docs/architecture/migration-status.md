@@ -94,7 +94,7 @@ The six-session recording ended ARRIVED at requested center clearance 5; the fin
 
 ### Confirmed underside and measured rotor sweep
 
-The operator confirms underside and propeller geometry, not interior or weight distribution. The original schematic-derived lower envelope now excludes the 542 unique rotor block positions; separate signed cylinders use the measured full-block corner radii 8.63134 (lift), 6.51920 (main), 6.96419 (side). Global travel envelope includes the static footprint and measured rotors. The original upper profile is archival only. Live sublevel physics, logical pose rotation point, current mass/inertia and measured center of mass remain the source for geometry transforms and performance; no original schematic mass estimate. Baseline calibration values and one-block safety margin unchanged. See reference/hull/README.md.
+The current world-save survey is the sole physical reference: [Domination hardware](../hardware/lz01-domination/README.md). The runtime static grid profile and separate twelve measured rotor sweeps use that source. Live mass, inertia and rotation point remain authoritative for physics. The geometry is not proof of collision-free passage.
 
 ### Recorder lifetime and parked correction
 

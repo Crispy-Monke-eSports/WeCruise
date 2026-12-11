@@ -1,5 +1,7 @@
 # WeCruise: start och uppdatering
 
+Aktuell installation: Core CC-ID 2, Passenger CC-ID 1 (inklusive utrop), Audio CC-ID 3, Bridge Advanced Pocket Computer CC-ID 5. ID 0 finns inte längre; ID 4 saknar verifierad roll. Se [hårdvaruregistret](../docs/hardware/lz01-domination/README.md). Roller väljs via inställning, inte hårdkodade ID.
+
 Säkra LZ 01 Domination före installation eller omstart. På en ny dator, hämta bootloadern en gång:
 
 ```sh
