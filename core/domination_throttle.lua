@@ -78,7 +78,8 @@ function M.step(f,s,g,health,dt,use,scale)
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end
  local emergencyBrake=g and g.brakeOnly and g.emergencyBrake and not g.noTranslate
- local driveCap=(cruise or climbTransit) and f.limit or (g and g.brakeOnly and (emergencyBrake and max or math.min(max,64)) or math.min(max,f.precisionLimit))
+ local driveCap=(cruise or climbTransit or g and g.curvedApproach) and f.limit or (g and g.brakeOnly and (emergencyBrake and max or math.min(max,64)) or math.min(max,f.precisionLimit))
+ if g and g.curvedApproach then driveCap=math.min(driveCap,C.approachCurveDriveMax) end
  if g and g.precisionDriveLimit then driveCap=math.min(driveCap,g.precisionDriveLimit) end
  if hardFault or severe then driveCap=0 end
  return pitchSoft,warning,cruise,severe,hardFault,max,stage,accelScale,emergencyBrake,driveCap

@@ -14,9 +14,15 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
   -- No arbitrary referenceSpeed or currentSpeed+2 ceiling on this route.
-  destinationSpeedLimit=P.stopSpeed(distance,aBrake,C.brakeDelay)
+  local pathDistance=distance
+  if g.curvedApproach and A.finite(g.approachRemaining) then
+   local moved=A.norm(s.x-g.approachSampleX,s.z-g.approachSampleZ)
+   pathDistance=math.max(0,g.approachRemaining-moved)
+   if pathDistance<C.approachCurveLookahead then pathDistance=math.min(pathDistance,A.norm(g.approachEndX-s.x,g.approachEndZ-s.z)) end
+  end
+  destinationSpeedLimit=P.stopSpeed(pathDistance,aBrake,C.brakeDelay)
   local nominal=fullPowerCruise and math.huge or (g.travel and (g.fullCruise and math.max(C.referenceSpeed,s.speed+2) or C.referenceSpeed) or .35)
-  speedGoal=math.min(nominal,0.32*distance,destinationSpeedLimit)
+  speedGoal=math.min(nominal,0.32*pathDistance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
@@ -39,6 +45,10 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local forwardPosition,sidePosition=P.body(s,ex,ez)
   local along,sideVelocity=P.body(s,s.vxWorld,s.vzWorld)
   local forwardTarget,sideTarget=forwardPosition*factor,sidePosition*factor
+  if g.curvedApproach then
+   -- Follow the forward tangent, not a lateral shortcut to the lookahead.
+   forwardTarget=trackingGoal*math.max(0,math.cos(math.rad(err)));sideTarget=0
+  end
   if g.localTranslation then
    local forwardLimit=g.forwardManeuverSpeed or math.huge
    local sideLimit=g.sideManeuverSpeed or math.huge

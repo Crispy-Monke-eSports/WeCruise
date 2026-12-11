@@ -48,7 +48,7 @@ function K.protect(s,g)
  local brake=P.stopDistance
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading
- if g.travel and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
+ if g.travel and not g.curvedApproach and not g.avoidance and not g.brakeOnly and A.norm(g.x-s.x,g.z-s.z)>18 then heading=math.deg(math.atan2(g.x-s.x,g.z-s.z)) end
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
  local radius=gaps.radius or 80
  local limit=10+brake(speed,P.brake(s,true),C.brakeDelay)
@@ -199,7 +199,25 @@ function K.protect(s,g)
    overlapBlocked=true
   end
  end
- local moving=overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ -- A curved path is a proposal, never a swept-volume certificate. Require
+ -- room to stop and sweep in EVERY observed direction on each fast tick.
+ local curveBlocked=false
+ if g.curvedApproach then
+  curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
+   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<=0
+   or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
+   or speed>C.approachDescentSpeed+.15 or turnAngle>35
+   or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
+   or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
+   or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
+   or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
+  local stop=brake(speed,P.brake(s),C.brakeDelay)
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true end
+  end
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachCurveSpeed)
+ end
+ local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(math.max(0,lateral),P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(math.max(0,-lateral),P.brake(s,false,'side'),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -207,7 +225,7 @@ function K.protect(s,g)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   -- A failed precision gate must not cap emergency braking authority.
-  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil
+  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0

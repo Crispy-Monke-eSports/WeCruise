@@ -4,6 +4,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local Mix=require('domination_mixer');local M={}
 local function headingTo(s,g,f)
  if not g then return f.holdHeading end
+ if g.curvedApproach then f.precision=false;return g.heading end
  local dx,dz=g.x-s.x,g.z-s.z
  local d=A.norm(dx,dz)
  if d<10 then f.precision=true elseif d>18 then f.precision=false end

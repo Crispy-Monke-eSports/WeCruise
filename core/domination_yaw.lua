@@ -45,6 +45,12 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  else f.yawBrakeTime=0;f.yawBrakeObservation=nil end
  local rateBound=math.min(rateCap,stopRate)
  local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
+ if g and g.curvedApproach and A.finite(g.approachCurvature) then
+  -- Moving reference: tangent rate feedforward plus ordinary error feedback.
+  -- The stationary heading stopping law would otherwise force stop/turn.
+  rateBound=rateCap
+  rateGoal=clamp(C.yawKp*err+math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed)),-rateBound,rateBound)
+ end
  local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
  -- Integral bias is useful for a steady heading, not for accelerating a
  -- rate-limited turn. Drop the old heading's bias at a command transition.

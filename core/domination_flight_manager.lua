@@ -224,13 +224,16 @@ local function watchProgress(self,m,s,g)
  watch.leg=leg;watch.lastTime=s.time
  local q=watch[leg]
  local distance=A.norm(s.x-m.dest.x,s.z-m.dest.z)
+ local curved=g.curvedApproach and A.finite(g.approachRemaining)
+ if curved then distance=g.approachRemaining end
  local heading=arrival and m.arrivalHeading or g.heading
  local turn=A.finite(heading) and math.abs(A.angle(heading,s.heading)) or nil
  local altitude=A.finite(g.y) and math.abs(g.y-s.y) or nil
  if not q or q.elapsed==nil or dt<0 then
-  watch[leg]={elapsed=0,distance=distance,turn=turn,heading=heading,altitude=altitude,targetY=g.y};return
+  watch[leg]={elapsed=0,distance=distance,curved=not not curved,turn=turn,heading=heading,altitude=altitude,targetY=g.y};return
  end
  local progress=false
+ if q.curved~=not not curved then q.distance=distance;q.curved=not not curved end
  if distance<=q.distance-.50 then q.distance=distance;progress=true end
  if not turn or not A.finite(q.heading) or math.abs(A.angle(heading,q.heading))>5 then
   q.turn=turn;q.heading=heading

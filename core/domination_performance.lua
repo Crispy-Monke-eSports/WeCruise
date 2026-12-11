@@ -283,11 +283,17 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  route=P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
+  route=g.curvedApproach and A.finite(g.approachRemaining) and g.approachRemaining/math.max(.1,C.approachCurveSpeed) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))
- return climb/math.max(.05,g.climbLimit or C.climbSpeed)+route+descentSeconds(fall,factor)+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
+ local descent=descentSeconds(fall,factor)
+ if g.curvedApproach and A.finite(g.y) then
+  local transitFall=math.max(0,s.y-math.max(g.y,target))
+  route=math.max(route,transitFall/C.transitSinkMax)
+  descent=descentSeconds(math.max(0,math.max(g.y,target)-target),factor)
+ end
+ return climb/math.max(.05,g.climbLimit or C.climbSpeed)+route+descent+delay+C.arrivalAlignDwell+C.arrivalVerifiedDwell
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end

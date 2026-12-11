@@ -44,7 +44,7 @@ function M.start(m,d,s)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.arrivalNotSettled=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil
+ m.arrivalNotSettled=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -62,7 +62,7 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
- m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil
+ m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
@@ -100,7 +100,7 @@ function M.resume(m,s)
   if m.savedArrived then m.arrivedAt=s.time end
   m.savedElapsed=nil
  end
- m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.alignSince=nil;m.aligned=false
+ m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
@@ -191,7 +191,7 @@ function M.step(m,s,gas,diag,now,searchClock)
   local blocked=terrain and gaps.ready and finite(gaps.fore) and gaps.fore<(gaps.radius or 80)+25+P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
   local nextY=blocked and C.cruiseY or raised
   if nextY>P.cruise(m)+2 and gaps.ready and finite(gaps.up) and gaps.up>nextY-s.y+10 then
-   m.dynamicCruise=nextY<C.cruiseY or nil;m.approachTransitY=nil;m.approachPrebrake=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY
+   m.dynamicCruise=nextY<C.cruiseY or nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachTransitY=nil;m.approachPrebrake=nil;m.departTurnHeading=nil;m.effectiveCruiseY=nextY
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.max(s.y,nextY)
    m.departSettled=nil;m.departBraking=true;m.phase='DEPART';m.reserveSince=nil;m.reserveReady=nil;D.reset(m)
   end
@@ -202,6 +202,7 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then searchUtc=(searchClock or Search.clock)();g=Search.step(m,s,searchUtc,gas,diag) end
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
+ if m.avoid or m.avoidBlocked then m.approachCurve=nil end
  if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   m.message=m.performance or 'Lift reserve unavailable'
