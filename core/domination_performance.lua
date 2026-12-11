@@ -331,7 +331,7 @@ function P.remaining(m,s,g,target)
  local phase=m.phase
  if phase~='DEPART' and phase~='REALIGN' and phase~='CRUISE' and phase~='ALT_HOLD' and phase~='ALIGN' and phase~='DESCEND' then return nil end
  local d=m.dest
- if phase=='DEPART' and m.departBlocker=='LIFT_RESERVE' and not m.reserveReady and m.departSettled and s.time-m.departSettled>=2 and not g.travel then return nil end
+ if phase=='DEPART' and (g.departureCurvePaused or m.departBlocker=='LIFT_RESERVE' and not m.reserveReady and m.departSettled and s.time-m.departSettled>=2 and not g.travel) then return nil end
  if not A.finite(target) then return nil end
  local climb=phase=='DEPART' and math.max(0,(m.departY or s.y)-s.y) or 0
  local travelY=(phase=='ALIGN' or phase=='DESCEND') and s.y or math.max(s.y,g.y or s.y)
@@ -349,20 +349,21 @@ function P.remaining(m,s,g,target)
    if g.speedLimit<=0 then return nil end
    forwardCap=math.min(forwardCap or C.referenceSpeed*math.sqrt(P.factor(s)),g.speedLimit)
   end
-  if g.curvedApproach and m.approachCurve then
-   local path=m.approachCurve;local cache=path.eta
+  if g.curvedApproach and (m.approachCurve or m.departCurve) then
+   local path=m.approachCurve or m.departCurve;local cache=path.eta
    if not cache or s.time-cache.time>=2 or math.abs(s.speed-cache.speed)>.5 or math.abs(P.brake(s)-cache.brake)>.02 then
-    local seconds=require('domination_approach_path').seconds(path,path.progress,s.speed,P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
+    local seconds=require('domination_approach_path').seconds(path,path.progress,s.speed,g.departureCurve and C.approachDescentSpeed or P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
     local coupling=(path.couplingSeconds or 0)*math.max(0,path.turnEnd-path.progress)/math.max(1,path.turnEnd)
     cache={time=s.time,speed=s.speed,brake=P.brake(s),seconds=seconds+coupling};path.eta=cache
    end
    route=math.max(0,cache.seconds-math.max(0,s.time-cache.time))
+   if g.departureCurve then route=route+P.routeSeconds({x=path.endX,z=path.endZ,y=s.y,heading=path.endHeading,speed=0,pressure=s.pressure,physics=s.physics,time=s.time},d,m.arrivalHeading,'forward') end
   else route=P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap) end
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))
  local descent=descentSeconds(fall,factor)
- if g.curvedApproach and A.finite(g.y) then
+ if g.curvedApproach and not g.departureCurve and A.finite(g.y) then
   local transitFall=math.max(0,s.y-math.max(g.y,target))
   route=math.max(route,transitFall/C.transitSinkMax)
   descent=descentSeconds(math.max(0,math.max(g.y,target)-target),factor)

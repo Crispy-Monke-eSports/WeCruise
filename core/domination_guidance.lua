@@ -346,6 +346,68 @@ local function realignEscape(m,s,g)
  if protected.radarHold or protected.radarClimbBlocked then return stop('vertical escape rejected by live guard') end
  return escape
 end
+-- Use the same path geometry and regulator as arrival, but join the
+-- outbound bearing rather than the docking heading. This is a local
+-- geometric proposal, never a clearance certificate for unseen terrain.
+local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
+ if m.localManeuver or m.testFlight or m.siteSearch or m.avoid or m.avoidBlocked or m.liftHold
+  or m.departCurveComplete or dist<160 or s.poseValid==false or s.hasPoseInterval==false then return nil end
+ local plan=m.departCurve
+ local function pause(reason)
+  m.departCurveStatus=reason;m.departConcurrentSince=nil
+  return {x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,rotationBlocked=true,
+   departureCurvePaused=true,verticalCoordinated=true,descentLimit=0,climbLimit=C.climbSpeed}
+ end
+ if not plan then
+  if math.abs(A.angle(course,s.heading))<=C.alignExit or not P.physics(s) or s.brakeUnavailable then return nil end
+  if m.departCurveRetryAt and s.time<m.departCurveRetryAt then return nil end
+  local h=math.rad(course);local leg=math.min(dist*.75,400,math.max(240,dist*.4))
+  local endpoint={x=s.x+leg*math.sin(h),z=s.z+leg*math.cos(h),heading=course}
+  local cap=math.min(C.approachDescentSpeed,P.approachSpeed(s))
+  plan=Path.choose(s,endpoint,{radii={C.approachCurveRadius,64,96},leads={8},maximum=cap,
+   yawRate=P.approachYawRate(s),brake=P.brake(s),delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),verticalSeconds=0,finalSeconds=0})
+  if not plan then m.departCurveRetryAt=s.time+8;m.departCurveStatus='NO_FEASIBLE_EXIT';return nil end
+  m.departCurve=plan;m.departCurveStatus='PLANNED';m.departCurveStarted=nil
+ end
+ local q=Path.track(plan,s)
+ if q.crossTrack>C.approachCurveMaxError or math.abs(A.angle(q.heading,s.heading))>35 then
+  m.departCurve=nil;m.departCurveStarted=nil;m.departCruising=nil;m.departCurveRetryAt=s.time+4
+  return pause('REPLAN_TRACKING')
+ end
+ if q.finalStraight and math.abs(A.angle(course,s.heading))<=C.alignExit then
+  m.departCurve=nil;m.departCurveStarted=nil;m.departCurveComplete=true;m.departCurveStatus='JOINED'
+  if math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and P.lift(s) then
+   m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
+   return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
+  end
+  return nil
+ end
+ local lift=P.lift(s)
+ local retained=m.departCurveStarted and s.speed>.1 and P.lift(s,true)
+ retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
+ local cap=math.min(C.approachDescentSpeed,P.approachSpeed(s))
+ local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=-.10
+  and G.turnDuringClimb(s,cap+.1,q.heading)
+ if not qualified then return pause('WAIT_CLEARANCE_OR_RESERVE') end
+ m.departConcurrentSince=m.departConcurrentSince or s.time
+ if not m.departCurveStarted and s.time-m.departConcurrentSince<C.approachEntryDwell then
+  m.departCurveStatus='QUALIFYING';return {x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,
+   rotationBlocked=true,departureCurvePaused=true,verticalCoordinated=true,descentLimit=0,climbLimit=C.climbSpeed}
+ end
+ local speed=Path.speedAt(plan,plan.progress,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
+ if retained then speed=math.min(speed,s.speed) end
+ local goal=profile(s,{x=q.x,z=q.z,y=math.max(s.y,m.departY),heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
+  departureCurve=true,climbTransit=true,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
+  speedLimit=cap,approachSpeedTarget=speed,approachRemaining=q.remaining,approachRadius=plan.radius,approachCurvature=q.curvature,
+  approachEndX=plan.endX,approachEndZ=plan.endZ,approachEndHeading=plan.endHeading,approachCrossTrack=q.crossTrack,
+  approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
+ goal.descentLimit=0
+ local checked=V.protect(s,goal)
+ if checked.radarHold then return pause(checked.radarHoldReason or 'LIVE_GUARD') end
+ m.departCurveStarted=true;m.departCruising=true;m.departTurnHeading=s.heading;m.departCurveStatus=retained and 'RETAINED' or 'TRACKING'
+ m.message='Planned curved departure - climbing and joining route'
+ return goal
+end
 function G.navigate(M,m,s,gas)
  m.departBlocker=nil;m.arrivalBlocker=nil
  if not m.dest then
@@ -422,14 +484,18 @@ function G.navigate(M,m,s,gas)
   if not blocker and not m.reserveReady then blocker='LIFT_RESERVE' end
   local settled=not blocker
   local course=dist>.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
+  local exit=departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
+  if exit then if m.phase=='DEPART' then m.departBlocker=blocker or m.departCurveStatus end;return exit end
+  local retained=m.departCruising and s.speed>.1 and P.lift(s,true)
+  retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
   local concurrent=not m.localManeuver and not m.testFlight and not m.liftHold
    and dist>math.max(C.localManeuverDistance,2*P.stopDistance(s.speed,P.brake(s),C.brakeDelay))
-   and (m.reserveAvailable or m.departCruising and P.lift(s) and P.lift(s).headroom>.5 and gas and gas.ready
+   and (m.reserveAvailable or retained or m.departCruising and P.lift(s) and P.lift(s).headroom>.5 and gas and gas.ready
     and (m.reserveReason=='NO_PROPULSION_RESERVE' or m.reserveReason=='COLLECTIVE_HIGH' or m.reserveReason=='VERTICAL_SPEED')) and radarOK and canDepart and s.vyWorld>=-.10
    and G.resumeCorridor(s,d,course) and s.speed<=C.approachDescentSpeed+.1
   if concurrent then m.departConcurrentSince=m.departConcurrentSince or s.time else m.departConcurrentSince=nil end
   local concurrentReady=concurrent and (m.departCruising or s.time-m.departConcurrentSince>=C.approachEntryDwell)
-  if m.departCruising and concurrent and math.abs(s.y-m.departY)<=P.departTolerance()
+  if m.departCruising and concurrent and not retained and math.abs(s.y-m.departY)<=P.departTolerance()
    and math.abs(s.vyWorld)<=.25 then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
@@ -463,7 +529,7 @@ function G.navigate(M,m,s,gas)
     m.departCruising=true;m.departTurnHeading=course
     g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=false
     g.alignTurn=false;g.brakeOnly=false;g.rotationBlocked=nil;g.departureTurn=nil
-    g.climbTransit=true;g.speedLimit=C.approachDescentSpeed
+    g.climbTransit=true;g.speedLimit=retained and math.min(C.approachDescentSpeed,s.speed) or C.approachDescentSpeed
     m.message='Climbing and advancing in verified corridor'
    elseif m.departCruising then
     m.departCruising=nil;m.depart.x,m.depart.z=s.x,s.z

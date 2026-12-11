@@ -201,6 +201,9 @@ function K.protect(s,g)
   if not searchBlocked then safe.reverseAuthorized=true;safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed);safe.precisionDriveLimit=C.searchRPM end
  end
  local concurrentBlocked=false
+ local departLift=P.lift(s)
+ local departRetained=g.climbTransit and speed>.1 and P.lift(s,true)
+ departRetained=departRetained and departRetained.quality=='RETAINED' and departRetained.headroom>0 and departRetained or nil
  if g.departureTurn or g.transitDescent or g.climbTransit then
   concurrentBlocked=not gaps.ready or not low or low<C.maneuverMinClearance or not u or u<upLimit or s.tilt>=C.maneuverSoftTilt
   for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -209,8 +212,13 @@ function K.protect(s,g)
   if g.transitDescent then
    concurrentBlocked=concurrentBlocked or (not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   elseif g.climbTransit then
-   concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or turnAngle>C.alignExit
-    or vy<-.10 or not P.lift(s) or P.lift(s).headroom<=0
+   concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or turnAngle>(g.departureCurve and 25 or C.alignExit)
+    or vy<-.10 or not (departLift and departLift.headroom>0 or departRetained)
+   if departRetained then
+    safe.speedLimit=math.min(safe.speedLimit or speed,s.speed)
+    safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or speed,s.speed)
+    safe.descentLimit=0;safe.approachStatus='LIFT_RESERVE_RETAINED'
+   end
   end
  end
  local overlapBlocked=false
@@ -325,7 +333,7 @@ function K.protect(s,g)
    and (rotating or curveBlocked) and not (overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or g.reverseCorrection)
   -- Loss of concurrent horizontal permission is not a vertical collision.
   local verticalOnly=concurrentBlocked and (g.climbTransit or g.departureTurn) and not g.transitDescent
-   and not evidenceLoss and not physicalRisk and not rotating and not overlapBlocked and not localBlocked and not searchBlocked
+   and not evidenceLoss and not physicalRisk and not rotating and not overlapBlocked and not localBlocked and not searchBlocked and not safe.approachAbortReason
    and s.tilt<C.maneuverSoftTilt and A.finite(g.y) and g.y>=s.y and vy>=-.10
   safe.emergencyBrake=not (replan or verticalOnly)
   if not axis then
@@ -345,7 +353,7 @@ function K.protect(s,g)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
-  if g.climbTransit then safe.climbTransit=nil end
+  if g.climbTransit then safe.climbTransit=nil;safe.departureCurve=nil end
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
    if not g.arrivalRecovery and not g.departureTurn and not verticalOnly then safe.y=s.y end;safe.descentLimit=0

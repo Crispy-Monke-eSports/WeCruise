@@ -1,0 +1,24 @@
+-- Shared path geometry: departure joins the route, not the docking heading.
+package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
+local C=require('domination_config');local A=require('domination_math')
+local M=require('domination_mission');local V=require('domination_vertical');local Path=require('domination_approach_path')
+local H=dofile('tests/fixtures/fixed_flight.lua')
+for _,heading in ipairs({90,180,-90}) do
+ local s=H.pose({x=0,z=0,y=130,time=10,heading=heading,poseValid=true,hasPoseInterval=true,
+ pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.5,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+ H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7}
+ local m=M.new();assert(M.start(m,{x=0,z=700,heading=90,clearance=10},s));m.departY=185
+ local function step(dt,quality)
+  s.time=s.time+dt;H.refresh(s);s.liftReserve={quality=quality or 'OBSERVED',estimatedAt=s.time,validUntil=s.time+1,headroom=7}
+  return M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+ end
+ local first=step(0);assert(m.departCurve and first.brakeOnly and not first.travel,'geometry before motion')
+ local goal=step(C.approachEntryDwell+.05)
+ assert(goal.departureCurve and goal.curvedApproach and goal.travel and goal.climbTransit and not goal.radarHold,'planned exit climbs and moves '..tostring(m.departCurveStatus))
+ assert(goal.y==185 and goal.descentLimit==0 and goal.speedLimit<=C.approachDescentSpeed)
+ assert(math.abs(A.angle(m.departCurve.endHeading,0))<.01 and m.departCurve.endZ<700)
+ s.radar.groups.up.ready=false;assert(V.protect(s,goal).radarHold,'roof evidence required')
+ goal=step(.1,'UNKNOWN');assert(not goal.travel and m.departCurve and goal.y>=s.y,'retain geometry but revoke translation')
+ M.hold(m,s);assert(not m.departCurve and not m.departCurveStarted)
+end
+print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve and HOLD')
