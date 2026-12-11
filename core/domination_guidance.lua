@@ -249,7 +249,10 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if rising then checked.descentLimit=0;checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
  if lowReserve and not rising and not retained then checked.descentLimit=math.min(checked.descentLimit,math.max(.18,-s.vyWorld));checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
  local protected=V.protect(s,checked)
- if protected.radarHold then return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING') end
+ if protected.radarHold then
+  local replan=protected.safetyResult and protected.safetyResult.level=='REPLAN'
+  return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING',replan)
+ end
  return checked
 end
 -- REALIGN may be unable to turn even when the ship is stationary and

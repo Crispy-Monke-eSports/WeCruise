@@ -45,7 +45,7 @@ function K.protect(s,g)
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
- safe.turnSideAuthorized=nil;safe.axisLimits=nil
+ safe.turnSideAuthorized=nil;safe.axisLimits=nil;safe.safetyResult=nil
  if not g.radarHold then safe.radarHoldReason=nil end
  local brake=P.stopDistance
  local motion=s.motionBounds or {}
@@ -270,6 +270,23 @@ function K.protect(s,g)
    safe.climbLimit=math.min(safe.climbLimit or .35,.35);safe.approachStatus='LIFT_RESERVE_RETAINED'
   end
  end
+ local verticalMargin=precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)
+ local physical={fore={available=f,required=limit,velocity=forward},aft={available=b,required=4+brake(rearward,P.brake(s),C.brakeDelay),velocity=rearward},
+  port={available=p,required=4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay),velocity=portSpeed},
+  starboard={available=t,required=4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay),velocity=starboardSpeed},
+  up={available=u,required=upLimit,velocity=upSpeed},
+  down={available=precision and (gaps.localDown or low) or low,required=verticalMargin+brake(downSpeed,C.descentBrake*P.factor(s),1),velocity=downSpeed}}
+ local axis,physicalRisk
+ for _,n in ipairs({'fore','aft','port','starboard','up','down'}) do
+  local row=physical[n]
+  if not A.finite(row.available) or row.available<row.required then axis=n;physicalRisk=true;break end
+ end
+ local evidenceLoss=not gaps.ready or not P.physics(s) or s.brakeUnavailable
+ local function report(level,axis,reason,action,row)
+  safe.safetyResult={level=level,axis=axis,reason=reason,action=action,available=row and row.available,required=row and row.required,
+   velocity=row and row.velocity,poseRevision=s.poseRevision,radarRevision=s.radarRevision or r and r.radarRevision,
+   radarAge=r and A.finite(r.time) and s.time-r.time or nil,source='LIVE_RADAR'}
+ end
  local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)
@@ -286,7 +303,28 @@ function K.protect(s,g)
    or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
   -- A failed precision gate must not cap emergency braking authority.
   safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
-  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
+  safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
+  -- A blocked planned sweep is not proof of an imminent collision.
+  -- Service-stop only for near-stationary, fully observed cases whose
+  -- actual motion is within every independent braking envelope. Moving,
+  -- missing-evidence and physically unsafe cases retain emergency authority.
+  local replan=not evidenceLoss and not physicalRisk and speed<=.3 and yaw<=.25 and upSpeed<=.25 and downSpeed<=.25
+   and (rotating or curveBlocked) and not (overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or g.reverseCorrection)
+  safe.emergencyBrake=not replan
+  if not axis then
+   for _,n in ipairs({'fore','aft','port','starboard'}) do
+    local margin=safe.sweepMargins and safe.sweepMargins[n]
+    if margin and A.finite(margin.available) and margin.available<margin.required then axis=n;break end
+    if rotating and physical[n].available and physical[n].available<turnMargin then axis=n;break end
+   end
+  end
+  local row=axis and physical[axis]
+  if not physicalRisk and axis then
+   local margin=safe.sweepMargins and safe.sweepMargins[axis]
+   if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
+   elseif rotating then row={available=row.available,required=turnMargin,velocity=row.velocity} end
+  end
+  report(replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
@@ -337,6 +375,20 @@ function K.protect(s,g)
  end
  if not u or u<upLimit then
   safe.y=math.min(s.y,safe.y or s.y);safe.climbLimit=0;safe.radarClimbBlocked=true
+ end
+ if not safe.safetyResult then
+  local axis,reason
+  if safe.radarClimbBlocked then axis='up';reason='ROOF_CLEARANCE'
+  elseif safe.radarDescentBlocked then axis='down';reason='DESCENT_CLEARANCE'
+  elseif safe.axisLimits then
+   local caps=safe.axisLimits
+   if caps.port<C.localManeuverSpeed then axis='port'
+   elseif caps.starboard<C.localManeuverSpeed then axis='starboard'
+   elseif caps.fore<C.referenceSpeed then axis='fore'
+   elseif caps.aft<C.reverseCorrectionSpeed then axis='aft' end
+   if axis then reason='AXIS_SPEED_CAP' end
+  elseif safe.approachStatus=='LIFT_RESERVE_RETAINED' then axis='down';reason='LIFT_RESERVE_RETAINED' end
+  report(axis and 'LIMITED' or 'NORMAL',axis,reason,axis and 'LIMIT_AXIS' or 'FOLLOW_GOAL',axis and physical[axis])
  end
  return safe
 end

@@ -105,6 +105,7 @@ function S:evaluate(pose,intent,ctx,now)
  local radar=pose.radar
  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 then reason('RADAR_STALE') end
  if safe and safe.radarHold then reason('RADAR_HOLD');d.radarHoldReason=safe.radarHoldReason or 'UNSPECIFIED' end
+ if safe and safe.safetyResult then d.safetyResult=State.copy(safe.safetyResult) end
  if safe and safe.radarClimbBlocked then reason('CLIMB_BLOCKED') end
  if safe and safe.radarDescentBlocked then reason('DESCENT_BLOCKED') end
  if safe and safe.arrivalClearanceRecovery then reason('ARRIVAL_CLEARANCE_RECOVERY') end

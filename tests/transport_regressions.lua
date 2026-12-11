@@ -36,12 +36,19 @@ s.y=185;s.time=5;H.refresh(s)
 local straight={x=0,z=700,y=185,heading=0,travel=true,fullCruise=true}
 s.radar.groups.port.distance=5
 local protected=V.protect(s,straight)
+assert(protected.safetyResult.level=='LIMITED' and protected.safetyResult.axis=='port')
 assert(not protected.radarHold and protected.axisLimits.port<protected.axisLimits.starboard
  and protected.axisLimits.fore>protected.axisLimits.port,'side clearance limits only the affected axis during straight travel')
 s.vxWorld=2;s.speed=2
-assert(V.protect(s,straight).radarHold,'actual lateral stopping violation still forces a hold')
+local emergency=V.protect(s,straight)
+assert(emergency.radarHold and emergency.emergencyBrake and emergency.safetyResult.level=='EMERGENCY' and emergency.safetyResult.axis=='port','actual lateral stopping violation still forces a hold')
 s.vxWorld=0;s.speed=0;s.radar.groups.port.ready=false
-assert(V.protect(s,straight).radarHold,'unknown lateral geometry never grants translation')
+local missing=V.protect(s,straight)
+assert(missing.radarHold and missing.safetyResult.level=='EMERGENCY' and missing.safetyResult.axis=='port','unknown lateral geometry never grants translation')
+H.refresh(s);s.radar.groups.port.distance=20
+local turn=V.protect(s,{x=s.x,z=s.z,y=s.y,heading=45,alignTurn=true,brakeOnly=true})
+assert(turn.radarHold and not turn.emergencyBrake and turn.safetyResult.level=='REPLAN','stationary blocked sweep is a replan, not emergency')
+assert(turn.safetyResult.axis=='port' and turn.safetyResult.required>turn.safetyResult.available)
 H.refresh(s);s.radar.groups.port.ready=false
 local transit={x=s.x,z=s.z,y=s.y-10,heading=s.heading,transitDescent=true,descentLimit=.3}
 local blocked=V.protect(s,transit)
