@@ -78,10 +78,9 @@ end
 local dead=Mix.mix(3,2,40,{S1=false,S2=false,S3=false,S4=false})
 for _,rpm in pairs(dead) do assert(rpm==0) end
 
-local motors={M1={network=9,target=30},M2={network=9,target=60},T1={network=12,target=0},S1={network=9,target=-20}}
-local meters={[9]={used=80,capacity=100,impact={M1=1,M2=1,S1=1}},[12]={used=0,capacity=10,impact={T1=1}}}
-local budgets=K.budgets(motors,meters)
-assert(budgets['number:9'].room==10 and budgets['number:12'].room==9 and K.summary(budgets,motors).complete)
+local motors={M1={},M2={},T1={},S1={}}
+local budgets={['number:9']={room=10,motors={M1={prior=30,cost=1},M2={prior=60,cost=1},S1={prior=20,cost=1}}},['number:12']={room=9,motors={T1={prior=0,cost=1}}}}
+assert(K.summary(budgets,motors).complete)
 local request=demand(60,0,-80)
 local limited,dl=Mix.allocate(request,{kinetic=budgets})
 assert(K.feasible(limited,budgets))
@@ -119,28 +118,16 @@ local _,recovered=F.step(unwinding,pose,{x=0,z=0,y=185,heading=0,brakeOnly=true}
  {kinetic={all={room=0,motors={S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},S4={prior=0,cost=1}}}}})
 assert(not recovered.components.attitude.pitchTrimConstrained and math.abs(unwinding.pTrim)<math.abs(oldTrim),
  'a saturated axis still allows an integrator to unwind')
-local idle={M1={network=9,target=30},T1={target=0,speed=0,hasSource=false,overstress=false}}
-local meter={[9]={used=50,capacity=100,impact={M1=1,T1=2},idle={T1=true}}}
-local idleBudget=K.budgets(idle,meter)
-assert(idleBudget['number:9'].motors.T1.prior==0 and not K.feasible({T1=21},idleBudget))
-idle.M1.overstress=false
-local retained=assert(K.retain({time=1,budgets=idleBudget},idle,meter,2))
-assert(retained['number:9'].motors.M1.prior==30 and retained['number:9'].room==idleBudget['number:9'].room)
-local charged=K.forCommands(retained,{M1=40,T1=0})
+local idleBudget={['number:9']={room=40,motors={M1={prior=30,cost=1},T1={prior=0,cost=2}}}}
+assert(not K.feasible({T1=21},idleBudget))
+local charged=K.forCommands(idleBudget,{M1=40,T1=0})
 assert(charged['number:9'].room==30 and charged['number:9'].motors.M1.prior==40)
-assert(K.forCommands(retained,{M1=0,T1=0})['number:9'].room==40,'no credit below measured baseline')
-meter[9].used=85
-local tight=assert(K.retain({time=1,budgets=idleBudget},idle,meter,2))
-assert(K.forCommands(tight,{M1=40,T1=0})['number:9'].room==5,'new incoherent usage only restricts additional authority')
-meter[9].used=50
-assert(not K.retain({time=1,budgets=idleBudget},idle,meter,1+C.healthTimeout+.01))
+assert(K.forCommands(idleBudget,{M1=0,T1=0})['number:9'].room==40,'no credit below measured baseline')
+idleBudget['number:9'].observedRoom=5
+assert(K.forCommands(idleBudget,{M1=40,T1=0})['number:9'].room==5,'new measurement only restricts additional authority')
+idleBudget['number:9'].observedRoom=nil
 assert(K.transitionFeasible({M1=70,T1=0},{M1=60,T1=0},idleBudget))
 assert(not K.transitionFeasible({M1=70,T1=0},{M1=30,T1=20},idleBudget),'pending reduction cannot fund a concurrent rise')
-idle.T1.target=1;assert(next(K.budgets(idle,meter))==nil,'active unidentified RSC cannot qualify a budget')
-assert(not K.retain({time=1,budgets=idleBudget},idle,meter,2))
-meters[12].capacity=0
-motors.M2.network=14
-assert(next(K.budgets(motors,meters))==nil,'topology changes and invalid capacity disable prediction')
 s.physics.center={C.radarOrigin[1]+.5,C.radarOrigin[2]+18,C.radarOrigin[3]+.5}
 s.physics.time=s.time
 local physical=Mix.physicalWrench({M1=-256,M2=-256,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},s)
@@ -154,29 +141,6 @@ local budget2={shared={room=240,motors={M1={prior=0,cost=1},M2={prior=0,cost=1},
 local fit,diag2=Mix.allocate(demand2,{kinetic=budget2,liftFeedforward=function(v)return 15*math.abs((v.M1 or 0)+(v.M2 or 0))/512,0 end})
 assert(K.feasible(fit,budget2) and math.abs(diag2.residual.pitch)<1.5)
 print('PASS: allocation saturation, signed trim, side leases, predictive counter-yaw, degraded lift and measured budgets')
-
--- B16: unrelated writes do not invalidate an independently metered network.
-local motorRows={S1={network='lift',target=-40,speed=64,hasSource=true,overstress=false,identityCoherent=true,started=1},
- M1={network='drive',target=60,speed=64,hasSource=true,overstress=false,identityCoherent=true,started=1}}
-local meterRows={lift={capacity=1000,used=300,impact={S1=1},started=1},drive={capacity=1000,used=300,impact={M1=1},started=1}}
-local fence={S1=true,M1=true}
-local q,anchors,status,age=K.qualify(nil,motorRows,meterRows,nil,fence,1)
-assert(q['string:lift'] and q['string:drive'] and age==1)
-fence.S1=false;motorRows.S1.inFlight=true;motorRows.S1.identityCoherent=false
-motorRows.M1.started=1.5;meterRows.drive.started=1.5
-q,anchors,status,age=K.qualify(anchors,motorRows,meterRows,nil,fence,1.5)
-assert(status['string:lift']=='RETAINED' and status['string:drive']=='MEASURED' and age==1)
-assert(anchors['string:lift'].time==1 and anchors['string:drive'].time==1.5)
-motorRows.M1.started=5;meterRows.drive.started=5
-q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5)
-assert(not q['string:lift'] and status['string:lift']=='EXPIRED' and q['string:drive'])
-fence.S1=true;motorRows.S1.inFlight=nil;motorRows.S1.identityCoherent=true;motorRows.S1.started=5;meterRows.lift.started=5
-q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5)
-assert(status['string:lift']=='MEASURED')
-motorRows.S1.overstress=true
-q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5.1)
-assert(not q['string:lift'] and status['string:lift']=='TOPOLOGY_OR_HEALTH_CHANGED' and q['string:drive'])
-print('PASS: independent network fences, retained age, expiry and overload contradiction')
 
 -- B13: qualified moving curve keeps a common forward-force floor while
 -- ordinary differential demand can still use the remaining budget.

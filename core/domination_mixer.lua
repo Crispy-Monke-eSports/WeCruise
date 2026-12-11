@@ -262,7 +262,7 @@ end
 -- Examine its projected boundaries, not independent clipped motor demands.
 -- Priorities are explicit: emergency force, or qualified forward floor then
 -- yaw, or ordinary yaw; remaining force is optimized second.
-local function mainProjection(d,op,out)
+local function solveMainPolygon(d,op,out)
  local side=signedForce('T1',out.T1 or 0)
  local yaw=(op.initialYaw or d.yaw)-side*op.yawSide
  local common=d.forward*C.forwardSign;local diff=yaw*C.yawSign
@@ -308,7 +308,14 @@ local function mainProjection(d,op,out)
   for _,step in ipairs({16,8,4,2,1}) do if best then local x=best[1];trial(x-step);trial(x+step) end end
  end
  out.M1,out.M2=best and best[1] or op.override.M1 or 0,best and best[2] or op.override.M2 or 0
- return math.abs(out.M1-fromForce('M1',common+diff))>1 or math.abs(out.M2-fromForce('M2',common-diff))>1
+end
+local function mainProjection(d,op,out)
+ -- Most healthy allocations fit the measured budget without another
+ -- search. Distinguish an ordinary command cap from actual kinetic loss.
+ local unconstrained=copy(op);unconstrained.kinetic=nil
+ solveMainPolygon(d,unconstrained,out)
+ if feasible(out,op) then return false end
+ solveMainPolygon(d,op,out);return true
 end
 local function utilization(d,op,scale,out)
  local room=math.max(1e-8,(M.force(op.liftCap or C.liftMax)-M.force(math.min(C.liftMin,op.liftCap or C.liftMax)))*.5)
@@ -398,7 +405,7 @@ function M.allocate(d,op)
  op.curveDrive=not not (op.curveDrive and not op.brakeFirst and not next(fixed) and d.forward>0 and available('M1',op) and available('M2',op))
  local out,scale,limited=liftProjection(d,op,fixed)
  set(out,'T1',fromForce('T1',d.side*C.sideSign),op)
- local sideLimited=math.abs(out.T1-fromForce('T1',d.side*C.sideSign))>1
+ local sideLimited=math.abs(out.T1)<math.min(limit('T1',op),math.abs(round(fromForce('T1',d.side*C.sideSign))))
  local mainLimited=mainProjection(d,op,out)
  local assistRPM
  if op.assistRPM and fixed.T1==nil and out.T1==0 and math.abs(d.side)<1e-8 and not op.driveDisabled then

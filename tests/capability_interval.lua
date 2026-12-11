@@ -36,6 +36,16 @@ journal.S1[3].pending=false;journal.S1[3].finished=10.05;journal.S1[3].ok=false;
 assert(not K.intervalBudget(h,journal,revisions,10.05),'uncertain write invalidates interval')
 journal.S1[3]=nil
 assert(not K.intervalBudget(h,journal,revisions,10.05),'journal gap invalidates')
+-- Surveyed T1 may be idle while a start is in flight. Its possible
+-- increase is charged; this never establishes actual rotor feedback.
+journal.S1[3]={revision=3,started=10.04,pending=true,prior=-46,target=-45}
+h.motors.T1.target=0;h.motors.T1.expected=0;h.motors.T1.speed=0;h.motors.T1.hasSource=false;h.motors.T1.network=nil
+journal.T1[3]={revision=3,started=10.04,pending=true,prior=0,target=-10}
+local starting=assert(K.intervalBudget(h,journal,revisions,10.05))
+assert(starting.intervals.T1.sourceState=='IDLE_COMMAND_TRANSITION' and starting.intervals.T1.maxAbs==10)
+assert(starting.budgets['string:N'].intervalCharge==4*336+10*64)
+h.motors.T1.target=-1
+assert(not K.intervalBudget(h,journal,revisions,10.05),'active lost-source controller never qualifies as idle')
 local state=P.admission(nil,1,nil,false,3)
 state=P.admission(state,3,nil,false,3);assert(state.seconds==2 and not state.ready)
 state=P.admission(state,3.2,'LIFT_RESERVE_UNKNOWN',true,3);assert(state.seconds==2 and not state.ready)

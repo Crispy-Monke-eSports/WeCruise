@@ -89,6 +89,19 @@ function S:evaluate(pose,intent,ctx,now)
  local safe=V.protect(pose,g)
  local mode=experimental(safe,ctx,h,now,usingIntent and intent or nil)
  if mode then reason('DESTRUCTIVE_TEST_'..mode) end
+ -- An unavailable V2 interval removes ordinary movement authority. Keep
+ -- the independent stabilization/recovery and braking path; this is not
+ -- a switch to an older controller.
+ if usingIntent and ctx.movementAuthorized and safe and h.capabilityAvailable==false and not mode
+  and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
+  and (safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned) then
+  reason('CAPABILITY_INTERVAL_UNAVAILABLE')
+  local hold=stopGoal(pose)
+  hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
+  hold.motionConstraint='CAPABILITY_INTERVAL'
+  hold.emergencyBrake=safe.emergencyBrake
+  safe=V.protect(pose,hold)
+ end
  if g and g.arrivalAligned and safe and not safe.arrivalAligned then lost=true end
  if lost then
   d.arrivalLost=true;reason('ARRIVAL_PERMISSION_LOST')
@@ -137,6 +150,7 @@ function S.valid(d,pose,generation,now,health,out)
  if now<d.producedAt or now>d.validUntil then return false,'LEASE_EXPIRED' end
  if pose.poseRevision~=d.poseRevision then return false,'POSE_REVISION' end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
+ if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and d.goal.testActuation) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
  -- Intentional crash pulses are not collision-limited. Pose freshness,
  if d.goal and d.goal.testActuation then return true end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then

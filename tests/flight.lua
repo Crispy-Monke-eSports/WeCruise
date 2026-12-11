@@ -27,7 +27,7 @@ o=F.step(f,sample(0,-8),nil);check(lift(o,'S1')>lift(o,'S2') and lift(o,'S3')>li
 o=F.step(f,sample(8,0),nil);check(lift(o,'S1')>lift(o,'S3'),'pitch feedback sign')
 o=F.step(f,sample(0,8),nil);check(lift(o,'S2')>lift(o,'S1'),'positive roll sign')
 local mixed,use,scale,col=F.mix(7,4,40);check(near((lift(mixed,'S1')+lift(mixed,'S2')+lift(mixed,'S3')+lift(mixed,'S4'))/4,40),'unsaturated mixer preserves collective')
-local m,u,sc,c=F.mix(100,-100,56);check(sc<1 and near(u,1) and near(c,32.5),'saturation shifts collective')
+local m,u,sc,c=F.mix(100,-100,56);check(sc<1 and near(u,1) and near(c,32.5,.51) and near(c,(lift(m,'S1')+lift(m,'S2')+lift(m,'S3')+lift(m,'S4'))/4),'saturation shifts collective and reports achieved integer wrench')
 for _,k in ipairs({'S1','S2','S3','S4'}) do check(lift(m,k)>=1 and lift(m,k)<=64,'saturation bounds') end
 f=F.new();F.step(f,sample(0,0,20),nil)
 for i=1,25 do o=F.step(f,sample(0,0,10),nil) end

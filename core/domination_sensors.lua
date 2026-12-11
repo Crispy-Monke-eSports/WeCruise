@@ -161,7 +161,7 @@ function S.qualifyBody(state,b,s,linear,angular,valid)
  b.referencePoint=frame;b.poseLinear=v;b.worldAngularDegrees=w;b.linearQualified=linearOK;b.angularQualified=angularOK
  b.usableForMotion=linearOK or angularOK
  b.quality=b.usableForMotion and 'QUALIFIED' or 'OBSERVED'
- b.reason=b.usableForMotion and nil or 'POSE_AGREEMENT_DWELL'
+ if b.usableForMotion then b.reason=nil else b.reason='POSE_AGREEMENT_DWELL' end
  if linearOK then result.linear=v end
  if angularOK then result.angular=w end
  return result

@@ -9,6 +9,10 @@ local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false
 local readOffset,delayedRead,sourceLost,slowPressure,badPressure=0,false,false,false,false
 local stallBearing=nil;local bearingNames={}
+local surveyed=require('domination_rotor_profile').rotors
+local impact={M1=224,M2=224,T1=64,S1=336,S2=336,S3=336,S4=336}
+C.kineticMeters={['test-network']={name='test-meter',impact=impact,idle={T1=true}}}
+devices['test-meter']={getNetworkId=function()return 'test-network' end,getStressCapacity=function()return 196608 end,getStress=function() local sum=1408;for n,v in pairs(targets) do sum=sum+math.abs(v)*impact[n] end;return sum end}
 -- Terrain height in the pose reference (18 blocks above the physical surface).
 local terrainRefY=80
 local function attitude(axis,angle)
@@ -24,13 +28,15 @@ for n,id in pairs(C.motors) do
  local key=n;local path=C.motorPrefix..id;targets[n]=0
  devices[path]={getTargetSpeed=function()assert(badMotor~=key,'MOTOR OFFLINE');local v=targets[key];if delayedRead and yielding then sleep(0.1) end;return v+(key=='M1' and readOffset or 0)end,
  setTargetSpeed=function(v)assert(badMotor~=key,'MOTOR OFFLINE');assert(v==math.floor(v));if yielding then sleep(0.05) end;targets[key]=v end,
- getSpeed=function()return targets[key] end,hasSource=function()return not(sourceLost and key=='M1') end,isOverstressed=function()return stress and key=='S1' end,
- getNetworkId=function()return 'network-'..key end,getSubnetworkAnchorId=function()if yielding then sleep(0.05) end;return 'id-'..key end}
+ getSpeed=function()return sourceLost and key=='M1' and 0 or key=='T1' and targets[key] or 64 end,hasSource=function()return not(sourceLost and key=='M1') and (key~='T1' or targets[key]~=0) end,isOverstressed=function()return stress and key=='S1' end,
+ getNetworkId=function()if key~='T1' or targets[key]~=0 then return 'test-network' end end,getSubnetworkAnchorId=function()if yielding then sleep(0.05) end;return 'id-'..key end}
 end
 for motor,group in pairs(C.bearingGroups) do
  for _,suffix in ipairs(group) do local key=motor;local n='ship_propeller_bearing_'..suffix;bearingNames[#bearingNames+1]=n
+  local kind=C.liftSign[key] and 'lift' or key=='T1' and 'side' or 'main';local normal=surveyed[suffix].axialMin>0 and 1 or -1
+  local sg=C.liftSign[key] or (kind=='main' and C.forwardSign or C.sideSign)
   devices[n]={getRotationSpeed=function()return stallBearing==n and 0 or targets[key]*0.3 end,
-   getThrust=function()return stallBearing==n and 0 or targets[key]*150 end,getSubnetworkAnchorId=function()return 'test-bearing-'..key end}
+   getThrust=function()return stallBearing==n and 0 or -normal*targets[key]*sg*C.bearingRotationPerRPM*C.rotorForcePerDegree[kind] end,getSubnetworkAnchorId=function()return 'test-bearing-'..key end}
  end
 end
 local Z=require('domination_balloons');local burnerNames={}

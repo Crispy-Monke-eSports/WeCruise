@@ -26,7 +26,6 @@ local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{}
 local commandJournal={}
 -- Optional identities disappear on an unloaded RSC. Keep the last definite
 local observedTopology={}
-local kineticAnchor
 local zeroSince,discrepancies,stallSince={},{},{}
 -- The cap is learned per actuator group, with symmetric lift/main allocation.
 local stressSince,stressCaps,stressLast,stressProbe={},{},{},{}
@@ -245,19 +244,16 @@ function E.pollHealth(preferQuiet)
  end
  snapshot.publishedAt=os.clock()
  snapshot.meterRevisions=meterRevisions;snapshot.meterFence=fence
- snapshot.kinetic,kineticAnchor,snapshot.kineticNetworkStatus,snapshot.kineticMeasuredAt=K.qualify(kineticAnchor,snapshot.motors,meters,snapshot.topology,fence,snapshot.publishedAt)
- local kinds={}
- for _,status in pairs(snapshot.kineticNetworkStatus) do kinds[status]=true end
- local kind,count=nil,0;for value in pairs(kinds) do kind=value;count=count+1 end
- snapshot.kineticStatus=count==1 and kind or count>1 and 'MIXED' or 'UNAVAILABLE'
  snapshot.kineticSampleCoherent=coherent
- snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
- if not next(snapshot.kinetic) then snapshot.kinetic=nil end
  local transient=#snapshot.issues>0
  for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
  snapshot.transientOverstress=transient
  local interval,why=K.intervalBudget(snapshot,commandJournal,revisions,os.clock())
  snapshot.capabilityInterval=interval;snapshot.capabilityIntervalReason=why
+ snapshot.kinetic=interval and interval.budgets or nil;snapshot.kineticMeasuredAt=interval and interval.sourceAt or nil
+ snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
+ snapshot.kineticStatus=interval and interval.quality or why or 'UNAVAILABLE';snapshot.kineticNetworkStatus={}
+ for id in pairs(meters) do snapshot.kineticNetworkStatus[type(id)..':'..tostring(id)]=snapshot.kineticStatus end
  E.health=snapshot;return snapshot
 end
 -- Recalculate against the live journal, not just the published revision.
@@ -270,13 +266,12 @@ function E.healthForFlight(now,g)
  local gas=E.gas
  local bearing=E.bearingState
  local bearingLimited=not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited
- local kineticFresh=h.kinetic and A.finite(h.kineticMeasuredAt) and now>=h.kineticMeasuredAt and now-h.kineticMeasuredAt<=C.healthTimeout
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
- local interval=E.capabilityObservation(now)
- local budget=interval and interval.budgets or not stale and kineticFresh and h.kinetic or nil
+ local interval,why=E.capabilityObservation(now)
+ local budget=interval and interval.budgets or nil
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,capabilityValidUntil=interval and interval.validUntil or nil,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and 'INTERVAL_ESTIMATED' or h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,capabilityAvailable=interval~=nil,capabilityReason=why,capabilityValidUntil=interval and interval.validUntil or nil,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and interval.quality or why or 'UNAVAILABLE',kineticNetworkStatus=h.kineticNetworkStatus}
 end
 -- A lease includes the constraints used by the allocator, not just
 local function allocationLease(initial,out,original,initialDegraded,onReject,capabilityValidUntil)
@@ -321,7 +316,7 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
    end
   end
   local interval=E.capabilityObservation(os.clock())
-  if not K.transitionFeasible(before,out,interval and interval.budgets or h.kinetic) then return reject('KINETIC_CAPACITY') end
+  if not K.transitionFeasible(before,out,interval and interval.budgets or nil) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
  end
@@ -332,7 +327,7 @@ local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
  local stale=not A.finite(h.time) or now<h.time or now-h.time>C.healthTimeout
- local kineticExpired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.healthTimeout)
+ local kineticExpired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.capabilityMaxAge)
  local bearing=E.bearingState
  local degraded=not not (h.degraded or not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited)
  local coefficient=flightModel.brakeCeiling

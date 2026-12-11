@@ -12,7 +12,7 @@ function P.upProjection(s)
  return A.clamp(up,-1,1)
 end
 -- Estimate only spare propeller command authority, not total buoyancy or
-function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
+function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,intervalReason)
  if state.generation~=generation then state.anchor=nil;state.last=nil;state.acceleration=nil;state.generation=generation end
  local last=state.last
  local dt=last and s.time-last.time
@@ -34,81 +34,56 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  if not gas or not gas.ready or not A.finite(gas.time) or gas.time>now or now-gas.time>4 or not A.finite(gas.volume) then return result end
  result.gasVolume=gas.volume
  if not p or not A.finite(s.pressure) or s.pressure<C.pressureMin or not up or not health or health.gyroFault
-  or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return result end
- -- In live operation every paired lift group must have fresh rotor evidence.
- if bearings~=nil then
-  if not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge then return result end
-  for _,n in ipairs({'S1','S2','S3','S4'}) do if bearings.groups and bearings.groups[n] then return result end end
+  or health.blockDrive or health.degraded or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return result end
+ -- A fresh signed observation of all eight lift bearings is mandatory.
+ if not bearings or not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge or not bearings.rows then return result end
+ local identities={}
+ for n in pairs(C.liftSign) do
+  local m=health.motors and health.motors[n]
+  local topology=health.topology and health.topology[n]
+  if not m or m.error or not m.connected or not m.commandable or m.overstress~=false or m.hasSource~=true
+   or not A.finite(m.speed) or math.abs(m.speed)<.1 or not m.network or not m.anchor
+   or not topology or topology.network~=m.network or topology.anchor~=m.anchor
+   or bearings.groups and bearings.groups[n] then return result end
+  identities[n]={network=m.network,anchor=m.anchor}
+  for _,suffix in ipairs(C.bearingGroups[n]) do
+   local row=bearings.rows['ship_propeller_bearing_'..suffix]
+   if not row or not A.finite(row.rotation) or math.abs(row.rotation)<C.bearingStopDegPerTick
+    or not A.finite(row.thrust) or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5
+    or math.abs(math.abs(row.thrust)-math.abs(row.rotation)*C.rotorForcePerDegree.lift)>math.max(.25,math.abs(row.thrust)*.02) then return result end
+  end
  end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
- -- The new evidence path uses independently qualified source/topology,
  if interval and interval.quality=='INTERVAL_ESTIMATED' and A.finite(interval.validUntil) and now<=interval.validUntil
-  and now>=interval.sourceAt and bearings and bearings.rows and not bearings.limited then
-  local candidate,qualified,base={},true,{}
+  and A.finite(interval.sourceAt) and now>=interval.sourceAt then
+  local candidate,base={},{}
   for n in pairs(C.motors) do
    local bound=interval.intervals and interval.intervals[n]
-   if not bound or not A.finite(bound.maxAbs) then qualified=false;break end
+   if not bound or not A.finite(bound.maxAbs) then return result end
    candidate[n]=bound.maxAbs
-   if C.liftSign[n] then
-    candidate[n]=cap*C.liftSign[n];base[n]=bound.maxAbs
-    for _,suffix in ipairs(C.bearingGroups[n]) do
-     local row=bearings.rows['ship_propeller_bearing_'..suffix]
-     if not row or not A.finite(row.rotation) or math.abs(row.rotation)<C.bearingStopDegPerTick
-      or not A.finite(row.thrust) or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then qualified=false end
-    end
-   end
+   if C.liftSign[n] then candidate[n]=cap*C.liftSign[n];base[n]=bound.maxAbs end
   end
-  if qualified then
-   Kinetic.limit(candidate,interval.budgets,nil,true)
-   local spare=0
-   for n,target in pairs(base) do spare=spare+math.max(0,Mix.force(math.abs(candidate[n]))-Mix.force(target))/4 end
-   result.quality='ESTIMATED';result.source='COMMAND_KINETIC_INTERVAL'
-   result.evidenceAt=math.min(interval.sourceAt,bearings.time);result.validUntil=math.min(interval.validUntil,bearings.time+C.bearingMaxAge)
-   result.rpmCap=cap;result.projection=up
-   result.headroom=spare*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
-   -- This is a new bounded observation, not an extension of a legacy race anchor.
-   return result
-  end
+  Kinetic.limit(candidate,interval.budgets,nil,true)
+  local spare=0
+  for n,target in pairs(base) do spare=spare+math.max(0,Mix.force(math.abs(candidate[n]))-Mix.force(target))/4 end
+  result.quality='ESTIMATED';result.source='COMMAND_KINETIC_INTERVAL'
+  result.evidenceAt=math.min(interval.sourceAt,bearings.time);result.validUntil=math.min(interval.validUntil,bearings.time+C.bearingMaxAge)
+  result.rpmCap=cap;result.projection=up
+  result.headroom=spare*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
+  state.anchor={time=result.evidenceAt,validUntil=result.validUntil,generation=generation,headroom=result.headroom,rows=identities,cap=cap}
+  return result
  end
- local headroom=0;local candidate={};local rows={};local race=false;local evidenceAt=health.time
- for n,m in pairs(health.motors or {}) do if A.finite(m.target) then candidate[n]=m.target end end
- for _,n in ipairs({'S1','S2','S3','S4'}) do candidate[n]=cap*C.liftSign[n] end
- Kinetic.limit(candidate,health.kinetic,nil,true)
- for _,name in ipairs({'S1','S2','S3','S4'}) do
-  local motor=health.motors and health.motors[name]
-  if not motor or motor.error or motor.overstress~=false
-   or not A.finite(motor.target) or motor.target*C.liftSign[name]<0 or math.abs(motor.target)>C.liftMax then return result end
-  local target=math.abs(motor.target)
-  if A.finite(motor.started) then evidenceAt=math.min(evidenceAt,motor.started) end
-  local incoherent=motor.inFlight or motor.identityCoherent==false
-  if incoherent then
-   -- Only an observed, still rotating network with the same identity and
-   local old=anchor and anchor.rows[name]
-   if not old or old.network==nil or motor.network~=old.network or not A.finite(motor.speed) or math.abs(motor.speed)<.1
-    or type(motor.hasSource)~='boolean' then return result end
-   race=true;target=C.liftMax
-  elseif motor.hasSource~=true then return result end
-  rows[name]={network=motor.network,target=target}
-  headroom=headroom+math.max(0,Mix.force(math.abs(candidate[name]))-Mix.force(target))/4
+ -- Only an already qualified V2 interval may be retained, and never
+ -- beyond its original deadline. Source loss, topology change, cap loss,
+ -- overload and ambiguous writes cannot borrow the previous observation.
+ if anchor and (intervalReason=='JOURNAL_GAP' or intervalReason=='JOURNAL_TRUNCATED')
+  and anchor.generation==generation and now>=anchor.time and now<=anchor.validUntil and cap>=anchor.cap then
+  for n,row in pairs(identities) do local old=anchor.rows[n];if not old or old.network~=row.network or old.anchor~=row.anchor then return result end end
+  result.quality='RETAINED';result.source='COMMAND_KINETIC_INTERVAL';result.estimatedAt=anchor.time;result.evidenceAt=anchor.time
+  result.validUntil=anchor.validUntil;result.headroom=anchor.headroom*.5;state.anchor=anchor
  end
- result.rpmCap=cap;result.projection=up
- result.headroom=headroom*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
- result.evidenceAt=evidenceAt
- if race then
-  if not anchor or now<anchor.time or now-anchor.time>1.25 or anchor.generation~=generation then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
-  -- No credit for a lower command while the read/write fence is open.
-  for name,row in pairs(rows) do
-   local prior=anchor.rows[name]
-   if not prior or prior.network==nil or row.network~=prior.network then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
-  end
-  result.headroom=math.min(result.headroom,anchor.headroom*.5)
-  result.quality='RETAINED';result.estimatedAt=anchor.time;result.evidenceAt=anchor.time;result.validUntil=anchor.time+1.25
-  state.anchor=anchor
- else
-  result.quality=acceleration and 'OBSERVED' or 'ESTIMATED'
-  state.anchor={time=evidenceAt,generation=generation,headroom=result.headroom,rows=rows}
- end
+ result.reason=intervalReason or 'INTERVAL_UNAVAILABLE'
  return result
 end
 function P.lift(s,active)
