@@ -49,8 +49,10 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
   -- Moving reference: tangent rate feedforward plus ordinary error feedback.
   -- The stationary heading stopping law would otherwise force stop/turn.
   rateBound=rateCap
-  rateGoal=clamp(C.yawKp*err+math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed)),-rateBound,rateBound)
- end
+  local wanted=clamp(C.yawKp*err+math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed)),-rateBound,rateBound)
+  f.approachRate=clamp(slew(f.approachRate or s.yawRate,wanted,C.alignAccel*P.turn(s)^2,dt),-rateBound,rateBound)
+  rateGoal=f.approachRate
+ else f.approachRate=nil end
  local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
  -- Integral bias is useful for a steady heading, not for accelerating a
  -- rate-limited turn. Drop the old heading's bias at a command transition.

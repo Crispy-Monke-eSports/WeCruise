@@ -254,6 +254,10 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
    or -pose.vyWorld>math.max(.5,permitted+.15) then return true end
  end
  if g.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,g)) then return false end
+ if increasing==false and g.transitDescent then
+  local old=V.protect(pose,g)
+  if not old or old.radarDescentBlocked or not old.transitDescent then return false end
+ end
  -- Revoke a materially changed vertical target before expiry as well.
  -- A genuine sink-arrest fill was handled above.
  if increasing==true and A.finite(g.y) and A.finite(safe.y)

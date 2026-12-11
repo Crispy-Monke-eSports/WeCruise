@@ -39,7 +39,7 @@ assert(not Safety.valid(decision,s,1,1.1,{}),'a falling envelope must fence the 
 local projected=est.new(function() return Engine.brakingEnvelope(now) end)
 local first=projected:publishPose(s,now,now)
 -- Readback is already charged. Only remaining metered room is available.
-Engine.health={time=1,motors=normal.motors,kinetic={drive={room=32,motors={M1={prior=64,cost=1},M2={prior=64,cost=1}}}}}
+Engine.health={time=1,kineticMeasuredAt=1,motors=normal.motors,kinetic={drive={room=32,motors={M1={prior=64,cost=1},M2={prior=64,cost=1}}}}}
 s.braking=Engine.brakingEnvelope(now)
 assert(s.braking.main==80/C.mainMax)
 local later=projected:view();assert(later.braking==s.braking and later.poseRevision==first.poseRevision)

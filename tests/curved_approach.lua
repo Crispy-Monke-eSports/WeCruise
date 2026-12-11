@@ -19,7 +19,7 @@ end
 local s=H.pose({x=0,z=0,y=165,time=1,heading=0,poseValid=true,hasPoseInterval=true,
  pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=0,vxWorld=0,vzWorld=1,speed=1,dt=.1})
 H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=1,headroom=5}
-local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185
+local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=130
 local g=M.step(m,s,{ready=true,time=1},{collective=48,saturated=false},1)
 assert(g.curvedApproach and g.travel and g.alignTurn and not g.arrivalAligned and g.transitDescent and m.approachCurve)
 assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)

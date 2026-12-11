@@ -19,7 +19,24 @@ På Passenger eller Audio kan du vid behov spara skärmens eller högtalarens na
 
 ## Befintlig installation
 
-Gamla A/B-bootloaders från revision 1–3 behöver inte redigeras. Vid ordinarie uppstart hämtar den gamla versionen den nya bootloadern. På följande ordinarie omstart provas den. Efter fungerande appinitialisering ersätts `/wecruise_boot.lua` och hela `/startup.lua` automatiskt. Sparad roll och eventuellt monitornamn eller högtalarnamn behålls. En tillfällig CraftOS-startfil gör den bekräftade versionen startbar om filbytet avbryts. A/B-slotterna och den gamla startfilen under `/.wecruise/` tas bort först när den nya startpunkten är på plats. Ingen automatisk Core-omstart initieras för själva migreringen.
+### Uppgradering när Core-paketet överskrider 512 KiB
+
+Revision 6 höjer den validerade totala paketgränsen till 640 KiB; filgränsen och maximalt antal medlemmar är oförändrade. Äldre bootloaders med 512 KiB-gränsen kan inte automatiskt installera den större Core-versionen. Säkra och parkera skeppet före uppdatering. Avsluta Core, hämta den nya bootloadern till en separat fil, kontrollera Lua-syntax, behåll en kopia av den gamla och ersätt sedan rotfilen:
+
+```lua
+wget https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/main/boot/wecruise_boot.lua /wecruise_boot.next.lua
+lua
+assert(loadfile('/wecruise_boot.next.lua'))
+fs.copy('/wecruise_boot.lua','/wecruise_boot.previous.lua')
+fs.delete('/wecruise_boot.lua')
+fs.move('/wecruise_boot.next.lua','/wecruise_boot.lua')
+exit()
+wecruise_boot
+```
+
+Om rotfilen saknas efter ett avbrott kan den sparade `.previous.lua`-filen kopieras tillbaka. Behåll versioner och Recorder-data. Normal versionstrial och återställning gäller även det större paketet. En gammal loader får inte kringgå sin tidigare storlekskontroll.
+
+Gamla A/B-bootloaders från revision 1–3 behöver inte redigeras för paket inom deras storleksgränser. Vid ordinarie uppstart hämtar den gamla versionen den nya bootloadern. På följande ordinarie omstart provas den. Efter fungerande appinitialisering ersätts `/wecruise_boot.lua` och hela `/startup.lua` automatiskt. Sparad roll och eventuellt monitornamn eller högtalarnamn behålls. En tillfällig CraftOS-startfil gör den bekräftade versionen startbar om filbytet avbryts. A/B-slotterna och den gamla startfilen under `/.wecruise/` tas bort först när den nya startpunkten är på plats. Ingen automatisk Core-omstart initieras för själva migreringen.
 
 Revision 1–3 hämtar den nya bootloadern **efter** att ha kunnat installera den aktuella rollkatalogen. Därför ligger deras obligatoriska rollfiler, inklusive de fyra äldre kopiorna av bus-modulen och Bridge-aliaset, kvar under övergången. Den nya installern hämtar bus-modulen och (för Passenger/Audio) ljudmodulerna från `src/shared/`, från samma commit som resten. Tillfälliga identiska rollkopior finns för äldre installerare; paketkontrollen säkerställer att de matchar källan. Ta inte bort gamla obligatoriska rollfiler förrän de berörda datorerna har migrerats. Datorer som aldrig installerat den gamla A/B-bootloadern behöver engångsinstallationen ovan; deras äldre program saknar en väg att hämta en uppdaterad loader. `set wecruise.autoupdate false` stoppar hämtning och automatisk ersättning av startup; ändra till `true` när datorn får uppdateras.
 

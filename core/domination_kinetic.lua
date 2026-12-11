@@ -46,6 +46,24 @@ end
 -- Parallel writes cannot spend a pending reduction. Check the peak of
 -- acknowledged starting commands and the candidate. A pure reduction
 -- remains permitted even if a newer measurement says we are over budget.
+-- Charge acknowledged increases against the unchanged measured anchor.
+-- A pending or acknowledged decrease never credits extra capacity until
+-- a new coherent meter observation. The allocator sees this rebased room.
+function K.forCommands(budgets,commanded)
+ if not budgets then return nil end
+ local out={}
+ for id,group in pairs(budgets) do
+  local g={};for k,v in pairs(group) do g[k]=v end
+  g.motors={};local spent=0
+  for n,m in pairs(group.motors) do
+   local prior=math.max(m.prior,math.abs(commanded[n] or m.prior))
+   spent=spent+(prior-m.prior)*m.cost
+   g.motors[n]={prior=prior,cost=m.cost}
+  end
+  g.room=math.max(0,group.room-spent);out[id]=g
+ end
+ return out
+end
 function K.transitionFeasible(before,after,budgets)
  for _,group in pairs(budgets or {}) do
   local existing,peak=0,0

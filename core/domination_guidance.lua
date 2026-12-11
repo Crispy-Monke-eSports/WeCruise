@@ -107,7 +107,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachTransitY=math.max(s.y,m.approachTransitY or s.y,floor)
   m.phase='REALIGN';m.aligned=false;m.alignSince=nil
   m.message='Curved approach interrupted - braking and reacquiring'
-  return profile(s,{x=s.x,z=s.z,heading=s.heading,y=m.approachTransitY,brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=0},false)
+  return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor),brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
  end
  if not qualified then return abort() end
  local q=Path.track(active,s)

@@ -80,7 +80,7 @@ def inspect(root=ROOT, syntax=False):
             total += len(data)
             modules[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                              "literalDependencies": deps}
-        if total > 524288:
+        if total > 655360:
             raise ValueError(f"{role}: package exceeds bootloader byte budget")
         report[role] = {"files": len(files), "bytes": total, "members": modules}
     return report

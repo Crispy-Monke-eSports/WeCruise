@@ -342,6 +342,7 @@ function E.update(s,g,lease,decision,generation)
   E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,observed,E.gas,E.cmd,now,generation)
  end
  h.flightModel=flightModel.control
+ h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
  diag.generation=generation

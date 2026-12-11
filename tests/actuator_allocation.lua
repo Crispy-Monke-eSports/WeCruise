@@ -126,6 +126,9 @@ assert(idleBudget['number:9'].motors.T1.prior==0 and not K.feasible({T1=21},idle
 idle.M1.overstress=false
 local retained=assert(K.retain({time=1,budgets=idleBudget},idle,meter,2))
 assert(retained==idleBudget and retained['number:9'].motors.M1.prior==30)
+local charged=K.forCommands(retained,{M1=40,T1=0})
+assert(charged['number:9'].room==30 and charged['number:9'].motors.M1.prior==40)
+assert(K.forCommands(retained,{M1=0,T1=0})['number:9'].room==40,'no credit below measured baseline')
 assert(not K.retain({time=1,budgets=idleBudget},idle,meter,1+C.healthTimeout+.01))
 assert(K.transitionFeasible({M1=70,T1=0},{M1=60,T1=0},idleBudget))
 assert(not K.transitionFeasible({M1=70,T1=0},{M1=30,T1=20},idleBudget),'pending reduction cannot fund a concurrent rise')

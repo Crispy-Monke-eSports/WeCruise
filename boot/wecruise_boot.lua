@@ -1,5 +1,5 @@
 -- wecruise-bootstrap-api: 1
--- wecruise-bootstrap-revision: 5
+-- wecruise-bootstrap-revision: 6
 -- The revision header is only for the old A/B loader to reach this migration.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
 local RAW="https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/"
@@ -57,7 +57,7 @@ local function manifest(dir)
   local p=join(dir,n)
   if not fs.exists(p) or fs.isDir(p) or fs.getSize(p)~=size or not loadfile(p,"t",{}) then return false end
  end
- if count>48 or total>524288 then return false end
+ if count>48 or total>655360 then return false end
  for _,n in ipairs(required) do if not names[n..".lua"] then return false end end
  return true
 end
@@ -139,7 +139,7 @@ local function prepare(commit)
   assert(f.type=="file" and f.name:match("^[%w_]+%.lua$") and f.path==dir.."/"..f.name,"Unexpected Lua path")
   assert(not names[f.name] and hash(f.sha),"Duplicate or invalid blob")
   assert(type(f.size)=="number" and f.size%1==0 and f.size>0 and f.size<=131072,"Invalid size")
-  total=total+f.size;assert(total<=524288,"Role too large")
+  total=total+f.size;assert(total<=655360,"Role too large")
   names[f.name]=true;files[#files+1]=f
  end
  local shared,sharedNames={},{}

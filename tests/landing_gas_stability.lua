@@ -28,7 +28,9 @@ s.vyWorld=-.19
 local _,plan=Z.plan(chambers(8166,8495),s,landing,fast(landing,-.46,29,'ARRIVAL'),nil,.75)
 assert(plan.descentLagLimited and plan.total==8166 and plan.desiredV<0)
 _,plan=Z.plan(chambers(8166,8330),s,landing,fast(landing,-.46,29,'ARRIVAL'),nil,.75)
-assert(plan.descentLagLimited and plan.total>=8330-C.gasFall*C.gasInterval-1e-6 and plan.total<8166)
+assert(plan.coordinated and plan.total==8166,'do not extend an existing vent lead larger than the coordinated limit')
+_,plan=Z.plan(chambers(8166,8200),s,landing,fast(landing,-.46,29,'ARRIVAL'),nil,.75)
+assert(plan.coordinated and plan.total<8166 and plan.total>=8200-C.gasOffloadLead-1e-6)
 -- Actual oscillation entry: shallow excess sink and plenty of verified
 -- room. No climb target and no translation, but the fast loop arrests.
 s.vyWorld=-.77

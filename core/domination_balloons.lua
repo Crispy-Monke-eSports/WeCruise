@@ -306,7 +306,8 @@ function Z.plan(state,s,g,diag,previous,dt)
   if measured and not state.degraded then
    local lead=C.gasOffloadLead
    if step<0 then step=math.max(step,-math.max(0,total-measured+lead)/dt)
-   elseif step>0 and not restoringClearance then
+   elseif step>0 and not restoringClearance and not (verticalBrake and not g.recoveryArrestOnly
+    and (sink>=C.liftRecoverySink or g.arrivalBraking or g.radarDescentBlocked or g.seaRecovery)) then
     -- Mild arrest cancels outstanding venting first. Add new buoyancy
     -- only on a verified high collective / genuine emergency sink.
     local liftNeeded=diag and A.finite(diag.collective) and diag.collective>=C.gasBrakeCollective
