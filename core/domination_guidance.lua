@@ -186,7 +186,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachCurveAbortReason='REPLANNED_'..mismatch;replanned=true
  end
  if dist<=C.approachCaptureDistance and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=C.localManeuverHeading then
-  m.approachCurve=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachPrebrake=nil
+  m.approachCurve=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
@@ -196,7 +196,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if y>C.guardY then return abort('ALTITUDE_GUARD') end
  local rising=y>s.y+.5
  if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
- m.approachTransitY=y;m.approachPrebrake=true
+ m.approachTransitY=y;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=true
  local speed=Path.speedAt(active,active.progress,maximum,yaw,brake,C.brakeDelay,P.approachMainRPM(s))
  -- Correct drift while there is still room, before the tracking abort band.
  speed=speed*A.clamp(1-math.max(0,q.crossTrack-2)/C.approachCurveMaxError,.4,1)
@@ -448,20 +448,43 @@ function G.navigate(M,m,s,gas)
    local lowY=G.approachHeight(s,floor,ground)
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
      and lowY and (m.approachPrebrake or m.approachTransitY or dist<=P.approachWindow(s,s.y-lowY)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
-    if approachReady and (lowY<approachY-1 or m.approachTransitY) then
-     m.approachPrebrake=true
-     local remaining=math.max(0,dist-C.approachDescentDistance)
-     local a=math.min(P.brake(s),C.approachComfortDecel)
-     g.speedLimit=math.max(C.approachDescentSpeed,math.sqrt(C.approachDescentSpeed^2+2*a*remaining)-a*C.brakeDelay)
-    elseif not approachReady and not m.approachTransitY then m.approachPrebrake=nil end
-    if approachReady and s.speed<=C.approachDescentSpeed+.1 then
-    if lowY<approachY-1 or m.approachTransitY then
-     m.approachTransitY=math.min(P.cruise(m),math.max(lowY,m.approachTransitY or lowY))
+   -- A committed transit altitude is not itself a descent request. Keep
+   -- the altitude through a radar interruption, but release the transit
+   -- speed cap after a qualified vertical settle. Wider re-entry bands
+   -- prevent small altitude/velocity noise from rearming the descent.
+   if not m.approachTransitY then
+    m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
+   end
+   if approachReady and m.approachTransitY then
+    -- Never lower a committed straight transit altitude on a new ray.
+    m.approachTransitY=math.min(P.cruise(m),math.max(lowY,m.approachTransitY))
+   end
+   if m.approachTransitY then
+    local error=math.abs(s.y-m.approachTransitY)
+    local vertical=math.abs(s.vyWorld)
+    if error>.5 or vertical>.25 then
+     m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
+    elseif not m.approachTransitSettled then
+     if approachReady and error<=.2 and vertical<=.1 then
+      if not m.approachTransitSettleSince or s.time<m.approachTransitSettleSince then m.approachTransitSettleSince=s.time end
+      if s.time-m.approachTransitSettleSince>=C.approachEntryDwell then m.approachTransitSettled=true end
+     else m.approachTransitSettleSince=nil end
+    end
+   end
+   if approachReady and not m.approachTransitSettled and (lowY<approachY-1 or m.approachTransitY) then
+    m.approachPrebrake=true
+    local remaining=math.max(0,dist-C.approachDescentDistance)
+    local a=math.min(P.brake(s),C.approachComfortDecel)
+    g.speedLimit=math.max(C.approachDescentSpeed,math.sqrt(C.approachDescentSpeed^2+2*a*remaining)-a*C.brakeDelay)
+    if s.speed<=C.approachDescentSpeed+.1 then
+     m.approachTransitY=m.approachTransitY or math.min(P.cruise(m),lowY)
      g.y=m.approachTransitY;g.transitDescent=true;g.speedLimit=C.approachDescentSpeed
      m.message='Cruise approach - descending within observed clearance'
     end
-   elseif m.approachTransitY then
-    -- Hold the acquired altitude; do not keep descending on lost evidence.
+   elseif not m.approachTransitY or m.approachTransitSettled then m.approachPrebrake=nil end
+   if m.approachTransitY and not g.transitDescent then
+    -- With no qualified descent, keep the target and forbid a new sink.
+    -- The existing live radar, vertical and stopping guards still apply.
     g.y=math.max(s.y,m.approachTransitY);g.descentLimit=0
    end
    if m.arrivalReposition then g.heading=course;g.speedLimit=.35;g.precisionDriveLimit=24
@@ -492,7 +515,7 @@ function G.navigate(M,m,s,gas)
    if m.approachTransitY and not g.transitDescent then profiled.descentLimit=0 end
    return profiled
   end
-  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil;m.approachPrebrake=nil
+  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
  end
  return Arrival.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,gap,parked,centerOK,centerReason)
 end
