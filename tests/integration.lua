@@ -312,14 +312,19 @@ run(1);check(status.phase=='SENSOR_RECOVERY' and noDrive(),'three second dwell n
 run(3);check((status.phase=='DEPART' or status.phase=='REALIGN' or status.phase=='ALT_HOLD' or status.phase=='CRUISE')
  and status.movementAuthorized and status.flightId==priorId and not status.faultLatched and status.sensorStats.recoveries==1,
  'timing gap automatically resumes the same authorized route')
--- The preceding overload intentionally leaves a learned lift cap. A healthy
--- network is reprobed after 60 seconds, one RPM at a time; don't bypass reserve.
-for _=1,135 do
+-- The V2 mock has one shared network: overload may teach BOTH lift and
+-- main ceilings. Allow the full 60-second quiet dwell plus the measured
+-- one-RPM/second reprobe from the actual learned ceilings, not a lift-only
+-- timeout. Still require full cruise and the same authorized mission.
+local engine=require('domination_engine')
+local caps=engine.health.stressCaps
+local probeLimit=60+math.max(C.mainMax-(caps.main or C.mainMax),C.liftMax-(caps.lift or C.liftMax))+45
+for _=1,probeLimit do
  if targets.M1==-256 and targets.M2==-256 then break end
  run(1)
 end
 check(targets.M1==-256 and targets.M2==-256 and status.flightId==priorId and not status.faultLatched,
- 'automatic recovery ramps back to cruise after measured lift reserve recovers')
+ 'automatic recovery ramps back to cruise after measured lift reserve recovers: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' mainCap='..tostring(engine.health.stressCaps.main)..' liftCap='..tostring(engine.health.stressCaps.lift)..' '..tostring(engine.health.kineticStatus))
 local function snapshotGas()return table.concat(gas,',')end
 badPose=true;run(1);check(status.phase=='SENSOR_RECOVERY' and not status.leveling and noDrive(),'short sensor failure pauses route');local gasBefore=snapshotGas()
 run(.8);check(snapshotGas()==gasBefore,'gas commands frozen with missing pose')
