@@ -310,7 +310,8 @@ function K.protect(s,g)
    velocity=row and row.velocity,poseRevision=s.poseRevision,radarRevision=s.radarRevision or r and r.radarRevision,
    radarAge=r and A.finite(r.time) and s.time-r.time or nil,source='LIVE_RADAR'}
  end
- local moving=curveBlocked or curveResourceBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local serviceMarginLost=g.brakeOnly and g.motionConstraint and f and f<10+brake(forward,P.brake(s),C.brakeDelay)
+ local moving=serviceMarginLost or curveBlocked or curveResourceBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -321,7 +322,7 @@ function K.protect(s,g)
    or (curveBlocked and 'CURVE_AUTHORITY') or (curveResourceBlocked and 'CURVE_RESOURCE') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
    or (localBlocked and 'LOCAL_TRANSLATION_AUTHORITY') or (searchBlocked and 'SEARCH_AUTHORITY') or (g.reverseCorrection and not reverse and 'REVERSE_AUTHORITY')
    or (not u or u<upLimit) and 'ROOF_CLEARANCE' or (not low and 'DOWN_CLEARANCE') or (rotating and 'SWEPT_TURN_CLEARANCE')
-   or (not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
+   or (serviceMarginLost or not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
    or (not p or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
    or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
   -- A failed precision gate must not cap emergency braking authority.

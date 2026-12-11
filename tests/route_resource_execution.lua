@@ -2,16 +2,16 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local M=require('domination_mission');local V=require('domination_vertical')
 local H=dofile('tests/fixtures/fixed_flight.lua')
-local s=H.pose({x=0,z=0,y=180.33,heading=0,time=1,poseValid=true,hasPoseInterval=true,
+local s=H.pose({x=0,z=0,y=165,heading=0,time=1,poseValid=true,hasPoseInterval=true,
  pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.01,vxWorld=0,vzWorld=1.55,speed=1.55,dt=.1})
 H.scan(s,95)
-local m=M.new();assert(M.start(m,{x=0,z=438,heading=-142,clearance=1},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185
+local m=M.new();assert(M.start(m,{x=0,z=300,heading=-142,clearance=10},s));m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=require('domination_guidance').approachHeight(s,V.floorY(s),true)
 local function step(dt,quality,headroom)
  s.time=s.time+dt;H.refresh(s)
  s.liftReserve={quality=quality,headroom=headroom,estimatedAt=s.time,validUntil=s.time+1}
  return M.step(m,s,{ready=true,time=s.time},{collective=46,saturated=false},s.time)
 end
-local g=step(0,'OBSERVED',6.248);assert(g.curvedApproach and m.approachCurve)
+local g=step(0,'OBSERVED',6.248);assert(g.curvedApproach and m.approachCurve,tostring(m.approachCurveAbortReason)..' '..tostring(m.message))
 local original=m.approachCurve
 -- Actual first failure in be64014: all four read fences conflict and
 -- headroom becomes zero while the vessel is moving 1.67 b/s.
