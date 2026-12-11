@@ -99,6 +99,8 @@ local function rotorLow(b,lx,lz,radius)
   return b.y-math.sqrt(math.max(0,r2-ax*ax))
  end
 end
+local terrainCache={};local terrainCacheCount=0;local terrainCacheOffset
+local function detached(v)local o={};for k,w in pairs(v) do o[k]=w end;return o end
 function G.terrainLocal(s,hit,x,z,heading)
  if not G.validPose(s) or not hit or not A.finite(hit.x) or not A.finite(hit.y) or not A.finite(hit.z)
   or not A.finite(x) or not A.finite(z) or not A.finite(heading) then return nil end
@@ -106,6 +108,12 @@ function G.terrainLocal(s,hit,x,z,heading)
  local dx,dz=hit.x-x,hit.z-z
  local lx=co*dx-si*dz+s.pivot[1]-G.origin[1]
  local lz=si*dx+co*dz+s.pivot[3]-G.origin[3]
+ local offset=G.origin[2]-s.pivot[2]
+ -- Exact numeric local coordinates and offset are the entire geometry
+ -- input. Never cache clearance permissions, radar age or a world hit.
+ if terrainCacheOffset~=offset or terrainCacheCount>=64 then terrainCache={};terrainCacheCount=0;terrainCacheOffset=offset end
+ local cached=terrainCache[lx] and terrainCache[lx][lz]
+ if cached then return detached(cached) end
  local radius=1
  local direct=column(math.floor(lx),math.floor(lz))
  local static
@@ -121,16 +129,17 @@ function G.terrainLocal(s,hit,x,z,heading)
   local exact=rotorLow(b,lx,lz,0)
   if exact then exactRotor=math.min(exactRotor or math.huge,exact) end
  end
- local offset=G.origin[2]-s.pivot[2]
  -- An empty static column is not unknown if the rotor alone occupies it.
  -- A point outside both modeled surfaces still uses conservative fallback.
  local fallback=not static and not rotor
  local sweep=math.min(static or math.huge,rotor or math.huge)
  if fallback then sweep=G.bounds[1][2] end
- return {localX=lx,localZ=lz,staticOffset=static and static+offset,
+ local result={localX=lx,localZ=lz,staticOffset=static and static+offset,
   exactStaticOffset=direct and direct+offset,rotorOffset=rotor and rotor+offset,
   exactRotorOffset=exactRotor and exactRotor+offset,
   sweepOffset=sweep+offset,fallback=fallback}
+ terrainCache[lx]=terrainCache[lx] or {};terrainCache[lx][lz]=result;terrainCacheCount=terrainCacheCount+1
+ return detached(result)
 end
 function G.terrainTiltLoss(s,radius)
  return 2*radius*math.sin(math.rad(math.abs(s.tilt or 0))/2)

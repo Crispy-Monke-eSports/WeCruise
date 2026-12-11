@@ -4,7 +4,7 @@
 local A=require('domination_math')
 local C=require('domination_config')
 local K={}
-function K.budgets(motors,meters)
+function K.budgets(motors,meters,topology)
  local out={}
  for id,r in pairs(meters or {}) do
   if A.finite(r.used) and A.finite(r.capacity) and r.used>=0 and r.capacity>0 then
@@ -12,6 +12,7 @@ function K.budgets(motors,meters)
    for n,m in pairs(motors) do
     local idle=r.idle and r.idle[n] and m.network==nil and m.target==0
      and m.speed==0 and m.hasSource==false and m.overstress==false and not m.error
+     and (not topology or not topology[n] or topology[n].network==nil or topology[n].network==id)
     if m.network==id or idle then
      local coeff=r.impact and r.impact[n]
      if not A.finite(m.target) or m.error or not A.finite(coeff) or coeff<=0 then complete=false

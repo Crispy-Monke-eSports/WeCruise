@@ -68,7 +68,7 @@ De fyra övriga RSC-enheterna (0, 1, 8, 9) ingår inte i flygallokeringen. T1 ä
 
 30 ångmotorer och 30 powered shafts; huvudnätverkets 12 drivaxlar har sammanlagd sparad kapacitet 196 608 SU. De två andra nätverken har vardera 9 drivaxlar och 147 456 SU. Huvudstressometer `ship_Create_Stressometer_1` på (0,14,15) rapporterade 30,4525 % i saven. Stressometer 0 och 2 var stilla utan nätverk. Huvudnätverkets sparade belastning 59 872 SU lämnar 136 736 SU ledigt i just den sparposten, inte en garanti vid fullgas.
 
-Preliminär stressmodell: 336 SU/RPM per S-grupp, 32 SU/RPM för T1, 112 SU/RPM uppskattat för varje M-grupp; uppskattad övrig grundlast 1 408 SU. Kombinationen 64 RPM på fyra lyftgrupper och 256 RPM på båda huvudgrupperna samt T1 ger uppskattat 152 960 SU (77,8 % av den sparade kapaciteten). Verifiera M- och T-växling samt icke-flyglast vid aktiva belastningsprov. Ingen aktivering av stressbudget enbart från sparad kapacitet. Den sparade kinetiska kalibreringsfilen i survey.json är en observation av Core vid sparningen, inte en fysisk effektgräns.
+Preliminär stressmodell: 336 SU/RPM per S-grupp, 32 SU/RPM för T1, 112 SU/RPM uppskattat för varje M-grupp; uppskattad övrig grundlast 1 408 SU. Kombinationen 64 RPM på fyra lyftgrupper och 256 RPM på båda huvudgrupperna samt T1 ger uppskattat 152 960 SU (77,8 % av den sparade kapaciteten). Verifiera M- och T-växling samt icke-flyglast vid aktiva belastningsprov. Prediktiv budget används endast med koherent live-mätning; sparad kapacitet är aldrig auktoritet. Preliminär kostnad för M och T är dubblerad i config som restriktiv modell, inte som en verifierad övre fysisk gräns. Den sparade kinetiska kalibreringsfilen i survey.json är en observation av Core vid sparningen, inte en fysisk effektgräns.
 
 ## Ballonger
 
@@ -80,7 +80,7 @@ Preliminär stressmodell: 336 SU/RPM per S-grupp, 32 SU/RPM för T1, 112 SU/RPM 
 | MID_A | 1603 | 9 | 0.50000, 30.91672, 7.11697 |
 | Totalt | 13 500 | 42 | |
 
-Alla zoner verifierades med sammanhängande luftceller och brännarens cell direkt ovanför. Yttre volymcentrums Z-avstånd är 61,03866 block; mittzonernas 13,23394 block. Geometrisk hävarmskvot: 0.21681236. Detta är en geometrisk kvot, inte en uppmätt kraftkoefficient; gasMidLever i config är en reglerkoefficient som måste verifieras mot spelets respons. Sparad gasmängd och target per zon i survey.json är snapshots. Kapacitet och brännarmappning är verifierade fysiska fakta.
+Alla zoner verifierades med sammanhängande luftceller och brännarens cell direkt ovanför. Yttre volymcentrums Z-avstånd är 61,03866 block; mittzonernas 13,23394 block. Geometrisk hävarmskvot: 0.21681236. Detta är en geometrisk kvot, inte en uppmätt kraftkoefficient; gasMidLever är konfigurerad fallback; vid komplett färsk kammardata kombinerar Core geometrisk hävarm med uppmätt relativt lyft per volym och begränsar ändringstakten. Sparad gasmängd och target per zon i survey.json är snapshots. Kapacitet och brännarmappning är verifierade fysiska fakta.
 
 ## Fysik och drift
 

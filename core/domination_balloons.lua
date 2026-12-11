@@ -13,14 +13,38 @@ Z.capacity=C.burnerCapacity
 local centers=C.balloonCentroids
 local endLever=centers.FORE[3]-centers.AFT[3]
 Z.geometricLever=(centers.MID_A[3]-centers.MID_B[3])/endLever
-function Z.moments(volumes,s)
+-- Fresh per-chamber raw lift/volume establishes the relative effectiveness
+-- of the two pairs. The geometric arm alone is not a measured force.
+function Z.effectiveLever(state,previous,dt)
+ local fallback=C.gasMidLever or Z.geometricLever
+ local coefficients={};local valid=not state.degraded and not state.fault
+ for _,key in ipairs(Z.order) do
+  local z=state.zones[key]
+  if not z or not A.finite(z.volume) or z.volume<100 or not A.finite(z.lift) or z.lift<=0 then valid=false;break end
+  coefficients[key]=z.lift/z.volume
+ end
+ local target=fallback
+ if valid then
+  local ratio=(coefficients.MID_A+coefficients.MID_B)/(coefficients.FORE+coefficients.AFT)
+  -- Pair agreement is essential; individual/partial burner reads must not
+  -- silently become a new physical coefficient.
+  valid=math.abs(coefficients.FORE-coefficients.AFT)<=.1*math.max(coefficients.FORE,coefficients.AFT)
+   and math.abs(coefficients.MID_A-coefficients.MID_B)<=.1*math.max(coefficients.MID_A,coefficients.MID_B)
+   and ratio>=.75 and ratio<=1.25
+  if valid then target=Z.geometricLever*ratio end
+ end
+ local old=previous and previous.effectiveLever
+ if not A.finite(old) then old=fallback end
+ return A.clamp(A.slew(old,target,.02,dt),.05,.95),valid and 'MEASURED_LIFT_GEOMETRY' or 'FALLBACK'
+end
+function Z.moments(volumes,s,lever)
  local com=require('domination_mixer').localCOM(s)
  if not com then return nil end
  local moment,volume=0,0
  for _,key in ipairs(Z.order) do local v=volumes[key];if not A.finite(v) then return nil end
   moment=moment-v*(centers[key][3]-com[3]);volume=volume+v
  end
- return {volume=volume,pitchVolumeMoment=moment,geometricLever=Z.geometricLever,effectiveLever=C.gasMidLever or Z.geometricLever,units='m3*block (not force moment)'}
+ return {volume=volume,pitchVolumeMoment=moment,geometricLever=Z.geometricLever,effectiveLever=lever or C.gasMidLever or Z.geometricLever,units='m3*block (not force moment)'}
 end
 
 -- Legacy equal fractional fill baseline; transfer volume from one end to the other.
@@ -44,11 +68,11 @@ end
 -- e = trim - lever*m. Both pairs preserve volume unless reserve is authorized.
 -- Reserve is the existing per-side budget, SHARED by the two pairs (not doubled).
 -- Prefer no lift sacrifice; when necessary use only bounded, above-half headroom.
-function Z.allocateIndependent(total,trim,reserve)
+function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  total=A.clamp(total,0,Z.capacity)
  local endCap,midCap=Z.zones.FORE.capacity,Z.zones.MID_A.capacity
  local e0,m0=total*endCap/Z.capacity,total*midCap/Z.capacity
- local lever=A.clamp(C.gasMidLever or Z.geometricLever,0.05,0.95)
+ local lever=A.clamp(effectiveLever or C.gasMidLever or Z.geometricLever,0.05,0.95)
  local maxEnd,maxMid=C.gasPitchMax,A.clamp(C.gasMidTrimMax or 250,0,midCap/2)
  local er=math.min(e0,endCap-e0,maxEnd);local mr=math.min(m0,midCap-m0,maxMid)
  local em=er+math.min(math.max(0,e0-endCap/2),maxEnd-er)
@@ -143,8 +167,8 @@ function Z.plan(state,s,g,diag,previous,dt)
  end -- never integrate a stale target below the sea floor
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true
- local allocate=independent and Z.allocateIndependent or Z.allocate
- local lever=A.clamp(C.gasMidLever or Z.geometricLever,0.05,0.95)
+ local lever,leverQuality=Z.effectiveLever(state,p,dt)
+ local allocate=independent and function(total,trim,reserve)return Z.allocateIndependent(total,trim,reserve,lever)end or Z.allocate
  -- Integrate the nominal lift request, not the intentionally withheld trim volume.
  if g and g.fullCruise and p.total and ((p.reserveCut or 0)>0 or p.recoverReserve) then total=p.total end
  if not total then return nil,p end
@@ -261,7 +285,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
  local trim=p.trim or 0
  local main=diag and diag.appliedMain or 0
- local mainFF=C.gasPitchMainFF*A.clamp(main*C.forwardSign/C.mainMax,-1,1)
+ local mainFF=diag and C.gasPitchMainFF*A.clamp(main*C.forwardSign/C.mainMax,-1,1) or p.mainFF or 0
  local bias=p.bias or (trim-(p.mainFF or 0))
  local actualEnd=(A.finite(state.zones.FORE.volume) and A.finite(state.zones.AFT.volume)) and (state.zones.AFT.volume-state.zones.FORE.volume)/2 or nil
  local actualMid=(A.finite(state.zones.MID_A.volume) and A.finite(state.zones.MID_B.volume)) and (state.zones.MID_B.volume-state.zones.MID_A.volume)/2 or nil
@@ -334,6 +358,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,geometry=Z.moments(applied,s)}
+ return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,effectiveLever=lever,leverQuality=leverQuality,geometry=Z.moments(applied,s,lever)}
 end
 return Z

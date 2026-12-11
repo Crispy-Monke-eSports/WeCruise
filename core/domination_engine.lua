@@ -155,7 +155,7 @@ function E.pollHealth()
   jobs[#jobs+1]=function()
    local m={};snapshot.motors[motor]=m
    local expected,revision=E.cmd[motor],revisions[motor]
-   local started=os.clock();m.started=started;local inFlight=writing[motor]
+   local started=os.clock();m.started=started;local inFlight=writing[motor];m.observedRevision=revision;m.inFlight=inFlight or nil
    local ok,err=pcall(function()
     -- Revision capture and health policy stay here; raw reads belong to HAL.
     H.motor(motor,m)
@@ -219,7 +219,13 @@ function E.pollHealth()
  derate(snapshot,snapshot.time)
  calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
  snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups}
- snapshot.kinetic=K.budgets(snapshot.motors,H.kineticMeters())
+ local meters=H.kineticMeters();snapshot.meters=meters
+ -- A meter and its charged targets must describe the same command
+ -- revision. Do not mix a pre-write target with a post-write stress value.
+ local coherent=true
+ for n,m in pairs(snapshot.motors) do if m.inFlight or writing[n] or m.observedRevision~=revisions[n] then coherent=false;break end end
+ snapshot.kinetic=coherent and K.budgets(snapshot.motors,meters,snapshot.topology) or {}
+ snapshot.kineticSampleCoherent=coherent;snapshot.publishedAt=os.clock()
  snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
  if not next(snapshot.kinetic) then snapshot.kinetic=nil end
  local transient=#snapshot.issues>0
@@ -376,7 +382,7 @@ function E.performanceStatus(now,generation,s,ctx)
   collectiveRPM=live and d.collective or nil,
   liftQuality=freshLift and lift.quality or nil,liftHeadroom=freshLift and A.finite(lift.headroom) and lift.headroom or nil,
   caps=caps,overloadRecoverable=overload or nil,kineticRoom=knownKinetic and kinetic.room or nil,
-  kineticPartial=knownKinetic and kinetic.complete~=true or nil}
+  kineticPartial=knownKinetic and (kinetic.complete~=true or kinetic.provisional==true) or nil}
 end
 -- Separate slow hardware sampling, one reading per known chamber for volume accounting.
 local pendingGas={}

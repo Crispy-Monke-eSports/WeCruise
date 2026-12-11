@@ -89,7 +89,7 @@ class TestRecording(unittest.TestCase):
     def test_revision_references_and_recovery(self):
         rows = [
             {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":1, "time":1, "data":{"mission":{"testFlight":{"results":[1,2]}, "phase":"ALIGN"}}},
-            {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":2, "time":2, "revisionRefs":{"mission.testFlight":1}, "data":{"mission":{"phase":"DESCEND"}}},
+            {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":2, "time":2, "revisionRefs":{"mission.testFlight":1}, "data":{"mission":[]}},
             {"stream":"navigation", "flightId":"f", "sessionId":"s", "sequence":3, "time":3, "revisionRefs":{"mission.testFlight":2}, "data":{"mission":{}}},
             {"stream":"navigation", "flightId":"f", "sessionId":"next", "sequence":1, "time":1, "revisionRefs":{"mission.testFlight":1}, "data":{"mission":{}}},
             {"stream":"navigation", "flightId":"f", "sessionId":"next", "sequence":2, "time":2, "data":{"mission":{"testFlight":{"results":[3]}}}},

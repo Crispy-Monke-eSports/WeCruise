@@ -467,14 +467,14 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
  for _,k in ipairs(adaptable) do
   local t=state[k]
   if t and now-t.at>45 then state[k]=nil;expired=true end
-  if state[k] and state[k].n>=6 and state[k].error<(k=='brake' and math.max(.02,.35*state[k].mean) or .35*state[k].mean) then qualified=true end
+  if state[k] and state[k].n>=6 and state[k].error<((k=='brake' or k=='sideBrakePositive' or k=='sideBrakeNegative') and math.max(.02,.35*state[k].mean) or .35*state[k].mean) then qualified=true end
  end
  if not qualified then state.output=nil;state.control=nil;return end
  if not state.output or state.dirty or expired then
   local output={version=1,quality={}}
   for _,k in ipairs(adaptable) do
    local t=state[k]
-   if t and t.n>=6 and t.error<(k=='brake' and math.max(.02,.35*t.mean) or .35*t.mean) then
+   if t and t.n>=6 and t.error<((k=='brake' or k=='sideBrakePositive' or k=='sideBrakeNegative') and math.max(.02,.35*t.mean) or .35*t.mean) then
     output[k]=(k=='brake' or k=='sideBrakePositive' or k=='sideBrakeNegative') and state[k..'Ceiling'] or t.mean
     output.quality[k]={count=t.n,residual=t.error,lastObservation=t.at}
    end

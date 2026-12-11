@@ -95,8 +95,17 @@ def expand_revision_refs(stream, row, sources):
     for path in paths:
         parts = path.split(".")
         parent = row["data"]
+        # CraftOS can encode a table emptied by a reference as []. A marked
+        # map path is sufficient evidence to restore that empty container.
+        if path in refs and parent == []:
+            parent = row["data"] = {}
         for part in parts[:-1]:
-            parent = parent.get(part) if isinstance(parent, dict) else None
+            if not isinstance(parent, dict):
+                parent = None
+                break
+            if path in refs and parent.get(part) == []:
+                parent[part] = {}
+            parent = parent.get(part)
         key = parts[-1]
         if path in refs:
             prior = sources.get(path)

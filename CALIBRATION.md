@@ -11,13 +11,13 @@ Utgå från [aktuell hårdvaruinventering](docs/hardware/lz01-domination/README.
 
 ## 2. Kinetisk kapacitet
 
-Läs den befintliga `ship_Create_Stressometer_1` och nätverksidentiteter under verklig belastning. T1 får normalt sakna nätverksidentitet vid 0 RPM; aktiv motor utan källa kräver felsökning. Verifiera effektmarginal vid enskild och samtidig belastning, först på lågt RPM. Använd aldrig en sparad SU-kapacitet som live tillstånd. `kineticMeters` är ännu inte aktiverat med verifierade koefficienter. Fysisk nätverksändring eller återmontering kräver ny kontroll. Ta inte bort gamla persistenta begränsningar eller höj gränser utan verifierad drivförmåga.
+Läs den befintliga `ship_Create_Stressometer_1` och nätverksidentiteter under verklig belastning. T1 får normalt sakna nätverksidentitet vid 0 RPM; aktiv motor utan källa kräver felsökning. Verifiera effektmarginal vid enskild och samtidig belastning, först på lågt RPM. Använd aldrig en sparad SU-kapacitet som live tillstånd. `kineticMeters` innehåller huvudstressometern. En restriktiv preliminär budget används endast när live-ID, stress/kapacitet, samtliga flyggrupper och kommandorevisioner är koherenta; annars gäller reaktiv begränsning. Koefﬁcienterna för M/T är konservativa uppskattningar, inte uppmätt fullast. Fysisk nätverksändring eller återmontering kräver ny kontroll. Ta inte bort gamla persistenta begränsningar eller höj gränser utan verifierad drivförmåga.
 
 ## 3. Attityd och höjd
 
 Vid säkrad provning börja med begränsat huvudvarv (t.ex. 64) och ordinarie lyftgräns 64. Neutral 48 RPM är reglerreferens, inte ett uppmätt hovringsvarv. Kontrollera att låga hörn får mer lyft, båda riktningarna i pitch/roll, yaw och kombinationer. Vid växande lutning: avbryt och kontrollera tecken och axlar. Verifiera uppmätt native-vinkelhastighet/linjärhastighet mot pose; ställ nativeAngular/nativeLinear till pose om direktmätning är felaktig. Mät faktisk loopfrekvens och `dt`.
 
-Fyra separata ballongzoner: FORE/AFT 5147 m³ vardera och MID_A/MID_B 1603 m³ vardera. Totalt 13 500 m³ och 42 brännare. Mappning verifierad från saven. Kontrollera fyllnad och faktisk fördröjning samt hur gastrim påverkar pitch. Geometrisk mittzonshävarm finns i inventeringen; ändra inte gasMidLever utan kontrollerad jämförelse mot fysikresponsen. Gas, kollektiv och höjdreglering ska samverka, inte jaga varandras transienter. Följ `gasFineRate`, `gasPitchGain`, `gasPitchSlew`, `gasRise`, `gasFall`, kollektiv och mättnad i loggen.
+Fyra separata ballongzoner: FORE/AFT 5147 m³ vardera och MID_A/MID_B 1603 m³ vardera. Totalt 13 500 m³ och 42 brännare. Mappning verifierad från saven. Kontrollera fyllnad och faktisk fördröjning samt hur gastrim påverkar pitch. Geometrisk mittzonshävarm och relativa uppmätta lyft/volym-koefficienter används vid komplett kammarevidens, med begränsad ändringstakt och gasMidLever som fallback. Gas, kollektiv och höjdreglering ska samverka, inte jaga varandras transienter. Följ `gasFineRate`, `gasPitchGain`, `gasPitchSlew`, `gasRise`, `gasFall`, kollektiv och mättnad i loggen.
 
 ## 4. Framdrift, bromsning och ankomst
 

@@ -57,6 +57,13 @@ local ma,mb=0,0;local count=0;for name,x in pairs(targets)do count=count+1;if Z.
 check(count==42 and ma<mb,'separate per-burner output reaches each chamber')
 check(near(sum(p.applied),10000),'coordinated slew preserves total for pitch-only change')
 -- Slow middle chamber must block pitch integral even when overall estimated trim lag cancels.
+local measured=stateFor(10000)
+for _,key in ipairs(Z.order) do measured.zones[key].lift=1.5*measured.zones[key].volume end
+local ratio,quality=Z.effectiveLever(measured,{effectiveLever=Z.geometricLever},1)
+check(near(ratio,Z.geometricLever,1e-8) and quality=='MEASURED_LIFT_GEOMETRY','equal lift per m3 uses surveyed moment arm')
+measured.zones.MID_B.lift=nil
+local fallback,why=Z.effectiveLever(measured,{effectiveLever=Z.geometricLever},1)
+check(why=='FALLBACK' and fallback>Z.geometricLever and fallback-Z.geometricLever<=.020001,'missing chamber data slews toward configured fallback')
 local st2=stateFor(10000);local prior={trim=100,bias=0,mainFF=250,filtered=10,endTrim=100,midTrim=90}
 st2.zones.FORE.volume=st2.zones.FORE.volume-100;st2.zones.AFT.volume=st2.zones.AFT.volume+100
 -- Weighted overall error is small, but the missing 90 m3 middle trim must freeze bias.
