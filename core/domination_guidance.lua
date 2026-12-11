@@ -131,7 +131,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local lowY=G.approachHeight(s,floor,ground)
  local lift=P.lift(s,active~=nil)
  local tangent=active and Path.sample(active,math.min(active.length,active.progress+C.approachCurveLookahead)).heading
- local corridor,corridorReason=G.turnDuringClimb(s,math.huge,tangent)
+ local corridor,corridorReason=G.turnDuringClimb(s,math.huge,tangent or (m.approachCurveCommitted and s.heading or nil))
  local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not lift and 'LIFT_RESERVE_UNKNOWN'
   or lift.headroom<=0 and 'LIFT_RESERVE_LOW' or not corridor and corridorReason or nil
  local qualified=qualificationReason==nil
@@ -161,7 +161,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if m.approachCurvePause then
   if not qualified or s.speed>.3 or math.abs(s.yawRate or 0)>.5 then
    m.approachCurveReadySince=nil
-   if s.time-m.approachCurvePause>20 then local g=hold('REACQUIRE_TIMEOUT');m.approachCurvePause=nil;m.approachCurveFailed=true;m.phase='REALIGN';return g end
+   if s.time-m.approachCurvePause>20 then local g=hold('REACQUIRE_TIMEOUT');m.approachCurvePause=nil;m.approachCurveFailed=true;m.approachCurveRecoveryPending=true;m.phase='REALIGN';return g end
    return hold(m.approachCurveAbortReason or 'REACQUIRE',not m.approachPauseHard)
   end
   m.approachCurveReadySince=m.approachCurveReadySince or s.time
@@ -253,7 +253,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local protected=V.protect(s,checked)
  if protected.radarHold then
   local replan=protected.safetyResult and protected.safetyResult.level=='REPLAN'
-  return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING',replan)
+  return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING',replan,replan)
  end
  return checked
 end
@@ -280,28 +280,64 @@ local function realignEscape(m,s,g)
  end
  local function stop(reason)
   if e then preserveHeight() end
+  if reason:match('complete') and m.approachCurveRecoveryPending then
+   m.approachCurveFailed=nil;m.approachCurveRecoveryPending=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil
+  end
   m.realignEscape=nil;m.realignBlockedSince=nil
   return hold(reason)
  end
  local gaps=R.clearances(s);local lift=P.lift(s)
  local qualified=gaps.ready and P.physics(s) and not s.brakeUnavailable and lift and lift.headroom>=P.reserveRequired(s,false)
-  and s.speed<=.2 and math.abs(s.yawRate)<=.25 and s.tilt<2 and finite(gaps.down) and gaps.down>=C.maneuverMinClearance
+  and s.speed<=(e and e.mode=='TRANSLATE' and C.localManeuverSpeed or .2) and math.abs(s.yawRate)<=.25 and s.tilt<2 and finite(gaps.down) and gaps.down>=C.maneuverMinClearance
  for _,n in ipairs({'fore','aft','port','starboard'}) do
   if not finite(gaps[n]) or gaps[n]<10 then qualified=false end
  end
  for n,h in pairs(s.radar and s.radar.hits or {}) do
   if h.kind=='ship' and not n:match('^down_') then qualified=false end
  end
+ local function translationGoal(candidate)
+  return {x=candidate.x,z=candidate.z,y=candidate.y,heading=candidate.heading,localManeuver=true,
+   localTranslation=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,speedLimit=.18,
+   cruiseAltitudeHold=true,realignEscapeStatus='verified translation escape'}
+ end
  if not e then
   if not m.realignBlockedSince or s.time<m.realignBlockedSince then m.realignBlockedSince=s.time end
   if s.time-m.realignBlockedSince<3 then return hold('waiting for turning clearance') end
-  if not qualified or math.abs(s.vyWorld)>.15 then return hold('no qualified vertical alternative') end
-  if (m.realignEscapeAttempts or 0)>=3 then return hold('vertical escape budget exhausted') end
+  if not qualified or math.abs(s.vyWorld)>.15 then return hold('no qualified escape alternative') end
+  if (m.realignEscapeAttempts or 0)>=3 then return hold('escape budget exhausted') end
   local target=s.y+8
-  if target>C.guardY or not finite(gaps.up) or gaps.up<target-s.y+10 then return hold('roof blocks vertical alternative') end
-  e={y=target,started=s.time};m.realignEscape=e;m.realignEscapeAttempts=(m.realignEscapeAttempts or 0)+1
+  if target<=C.guardY and finite(gaps.up) and gaps.up>=target-s.y+10 then
+   e={mode='CLIMB',y=target,started=s.time}
+  else
+   -- Keep the heading fixed; choose only an independently guarded short
+   -- displacement with the best improvement in the limiting clearance.
+   local h=math.rad(s.heading);local sin,cos=math.sin(h),math.cos(h)
+   local dist=math.min(5,C.localManeuverDistance)
+   local candidates={{name='fore',dx=sin,dz=cos,opposite='aft'},{name='aft',dx=-sin,dz=-cos,opposite='fore'},
+    {name='port',dx=cos,dz=-sin,opposite='starboard'},{name='starboard',dx=-cos,dz=sin,opposite='port'}}
+   local best
+   for _,c in ipairs(candidates) do
+    local candidate={mode='TRANSLATE',x=s.x+dist*c.dx,z=s.z+dist*c.dz,y=s.y,heading=s.heading,started=s.time}
+    local protected=V.protect(s,translationGoal(candidate))
+    if not protected.radarHold and protected.localTranslation and protected.reverseAuthorized then
+     local improvement=math.min(300,gaps[c.name])-math.min(300,gaps[c.opposite])
+     local progress=A.norm(m.dest.x-s.x,m.dest.z-s.z)-A.norm(m.dest.x-candidate.x,m.dest.z-candidate.z)
+     local score=improvement+progress
+     if not best or score>best then best=score;e=candidate end
+    end
+   end
+   if not e then return hold('roof and horizontal escape blocked') end
+  end
+  m.realignEscape=e;m.realignEscapeAttempts=(m.realignEscapeAttempts or 0)+1
  end
- if s.time<e.started or s.time-e.started>40 then return stop('vertical escape timeout') end
+ if s.time<e.started or s.time-e.started>45 then return stop('escape timeout') end
+ if e.mode=='TRANSLATE' then
+  if not qualified or math.abs(s.vyWorld)>.25 or math.abs(s.y-e.y)>.5 then return stop('translation escape evidence lost') end
+  if A.norm(e.x-s.x,e.z-s.z)<.3 and s.speed<=.15 then return stop('translation escape complete; recheck turn') end
+  local escape=translationGoal(e);local protected=V.protect(s,escape)
+  if protected.radarHold or not protected.localTranslation or not protected.reverseAuthorized then return stop('translation escape rejected by live guard') end
+  m.message='REALIGN: verified translation escape';return escape
+ end
  if not qualified or not finite(gaps.up) or gaps.up<math.max(0,e.y-s.y)+10 then return stop('vertical escape evidence lost') end
  if s.y>=e.y-.2 and math.abs(s.vyWorld)<=.15 then return stop('vertical escape complete; recheck turn') end
  local escape=hold('verified vertical escape')
@@ -513,6 +549,7 @@ function G.navigate(M,m,s,gas)
    if safe then m.alignSince=m.alignSince or s.time else m.alignSince=nil end
    if safe and (m.alignSince and s.time-m.alignSince>=C.alignSettle or (not m.aligned and courseError<0.1 and math.abs(s.yawRate)<0.1)) then
     m.phase='CRUISE';m.aligned=true;m.alignSince=nil;m.realignEscape=nil;m.realignBlockedSince=nil
+    if m.approachCurveRecoveryPending then m.approachCurveFailed=nil;m.approachCurveRecoveryPending=nil end
    else
     g.heading=course;g.y=approachY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
     m.message='Aligning for cruise - braking translation'

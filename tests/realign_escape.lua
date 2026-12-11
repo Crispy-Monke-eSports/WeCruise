@@ -15,7 +15,7 @@ local function step(m,dt,roof,unknown)
  local gaps=R.clearances(s);local course=math.deg(math.atan2(200-s.x,300-s.z))
  local margin=R.turnRequirements(s,course,gaps,5).port
  s.radar.groups.port.distance=math.max(10.5,margin-1)
- if roof then s.radar.groups.up.distance=5 end
+ if roof then s.radar.groups.up.distance=roof=='closed' and 0 or 5 end
  if unknown then s.radar.groups.starboard.ready=false end
  return G.navigate(M,m,s,{ready=true,time=s.time})
 end
@@ -27,7 +27,10 @@ local target=g.y
 g=step(m,.1,false,true)
 assert(not m.realignEscape and g.y==s.y and g.descentLimit==0,'sensor loss revokes climb')
 m=mission();step(m,.1,true);g=step(m,3.1,true)
-assert(not m.realignEscape and g.y==s.y,'roof prevents climb')
+assert(m.realignEscape and m.realignEscape.mode=='TRANSLATE' and g.y==s.y and g.localTranslation,'roof prevents climb but safe horizontal escape is possible')
+assert(not V.protect(s,g).radarHold and g.rotationBlocked)
+g=step(m,.1,true,true);assert(not m.realignEscape and g.brakeOnly,'unknown direction revokes translation')
+m=mission();step(m,.1,'closed');g=step(m,3.1,'closed');assert(not m.realignEscape and g.brakeOnly,'no verified alternative holds')
 m=mission();step(m,.1);g=step(m,3.1);assert(m.realignEscape)
 s.y=g.y;s.vyWorld=0
 g=step(m,.1)
