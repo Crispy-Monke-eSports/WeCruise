@@ -25,6 +25,11 @@ def decode_rows(src, name):
     return rows
 
 class HullProfileTest(unittest.TestCase):
+    def test_complete_hardware_archive(self):
+        import subprocess
+        import sys
+        subprocess.run([sys.executable, str(ROOT / 'tools/hardware/inspect_domination.py'), '--verify'], check=True, cwd=ROOT)
+
     def test_exact_extracted_rows(self):
         survey = json.loads((SURVEY / "survey.json").read_text())
         provenance = json.loads((SURVEY / "provenance.json").read_text())

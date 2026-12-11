@@ -1,37 +1,12 @@
-WeCruise FCS v1.6.0 – Blackbox Recovery (local test build)
-Base: v1.5.3 Audio Switch Test + mixed wired/wireless modem patch.
-PASS: 38 Lua files compile (texlua loadfile).
-PASS: 69 control, mission and sensor assertions; 1000-tick synthetic dynamics.
-PASS: 140 Core integration assertions (mock scheduler/peripherals).
-PASS: 140 Core integration assertions (mock scheduler/peripherals, yielding writes).
-PASS: 111 zone allocation assertions.
-PASS: 24 blackbox validation, durability and re-acquisition assertions.
-PASS: 36 v1.4.0 vertical/arrival/trim/envelope assertions.
-PASS: 64 v1.5.0 clearance, announcement and audio checks; 134 mock buffers.
-PASS: 185 v1.5.1 departure gate / phase policy / dashboard / input assertions.
-PASS: 11505 independent-zone allocation, saturation, reserve, feedback and slew assertions.
-PASS: 64 passenger display encoding, phase, coordinates, zone and menu assertions.
-PASS: 18 audio listener/speaker switch assertions.
-PASS: 42 burner assignments and 7 motor IDs match real-world survey.
-PASS: 1072 sea-level safety, arrival, recovery and braking-envelope assertions.
-Total: 13428 counted assertions across twelve runs, plus 49 hardware-map checks.
+Current software verification
+=============================
 
-New actual Core integration tests recreate the Core module state and reset the mock clock, retaining only the mock filesystem and peripherals. Coverage: no writes in an unchanged phase, pending plan survives restart without authorization, explicit mute persists, cleared cruise resumes after fresh pose/radar/health, earlier announcement history skipped, ARRIVED preserved when still in place, displaced ARRIVED reacquires original target via climb, second reboot mid-return remains silent, restored arrival completed without extra events, HOLD survives reboot, failed checkpoint transaction inhibits departure and cannot restore stale clearance. Both direct and yielding peripheral variants passed.
-Additional unit tests reject malformed/unauthorized checkpoints, simulate disk write failure and interrupted replacement, and confirm heading-only displacement forces climb. Audio listener tests confirm silent overlay stops active and trailing speaker buffers, cancels playback, consumes muted events without replay, and permits subsequent new flights. Passenger display suppresses percentage during position recovery. Mixed modem file matches the supplied tested patch byte-for-byte.
+GitHub Actions runs the complete Lua and Python suites on main:
+https://github.com/Crispy-Monke-eSports/WeCruise/actions/workflows/main-diagnostics.yml
 
-Continuous disk telemetry removed from runtime; old logs untouched. The blackbox is a replaceable serialized data checkpoint, not a recorder of full flight time series. Only meaningful state changes write to disk. A failed storage transaction locks out new departure; if all disk writes and quarantine operations fail, a stale file can remain and requires manual review before restart. No obstacle or docking interlock. Arrival clearance is recomputed from fresh terrain radar. No physical Minecraft flight, storage power-loss, or actual UI test has been performed for this version. All PID, engine, balloon, sensor and radar modules are unchanged. No GitHub writes.
+The active physical reference is docs/hardware/lz01-domination/README.md.
+Verify archived geometry and technical state with:
+  python3 tools/hardware/inspect_domination.py --verify
 
-Sea-level guard follow-up: previous synthetic low-altitude fixtures were translated upwards (relative ground clearances preserved); all existing checks pass with the default Y64 floor. New tests cover absolute height vs deep terrain radar (30 blocks remaining), higher terrain or requested clearance taking priority, heading/position/radar/dwell gates, descent braking at multiple heights and velocities, stale lower targets, climb-only recovery without clearance, calibrated hull offset, both normal and yielding actual Core simulations of sea-floor arrival and silent recovery of an older below-floor checkpoint. No Minecraft flight or physical hull-offset measurement has been performed. The vertical/gas goal guards and mission arrival logic changed; PID gains and hardware mapping did not. No changes to the blackbox schema.
-
-Hull calibration follow-up: captain reports pose Y89, terrain top Y70, one block clearance, radar at lowest hull point. Default seaHullOffset=18, pose floor Y82. Generic regression fixtures explicitly use zero offset; calibrated unit tests and both Core integration variants use the actual default of 18. Full suite rerun: 13433 counted assertions, 49 hardware-map checks and 38 Lua syntax checks passed. No physical flight validation; check exact radar clearance, surface coordinate convention and tilt margin.
-
-
-v1.6.1 fixed layout: local texlua runs passed 13,433 legacy assertions, 49 hardware-map checks and 16 new fixed-layout assertions. Existing integration fixtures explicitly use single-ray synthetic mode; new fixed_radar.lua exercises the actual 19-sensor layout, mount-height correction, missing sensors, ship contacts, stale snapshots and moving COM. No in-game testing performed.
-
-
-Merge-preparation update: local texlua runs passed all 13,476 assertions (13,433 legacy, 16 fixed-radar, 19 expedition geometry/performance, 8 fixed-layout Core integration) and 49 hardware-map checks. Commands: all previous test scripts including integration.lua yield, plus tests/fixed_radar.lua, tests/expedition.lua and tests/integration.lua fixed. Fixed Core integration verifies mass and radar data, departure, obstruction hold, sensor loss and route continuation. The tests use mock physics and peripherals, not Minecraft. Propeller radii are provisional and must be verified before flight.
-
-
-Local obstacle avoidance update: 13,511 assertions passed (13,476 prior + 30 obstacle avoidance + 5 additional fixed-layout Core integration checks), plus 49 hardware-map checks. All Lua files passed loadfile syntax validation. tests/avoidance.lua uses geometric mock raycasts and scripted pose changes; tests/integration.lua fixed verifies actual Core output, detour initiation, yaw command, sensor-loss stop and captain cancellation. No physical Minecraft test.
-
-Aft radar update: updated save has 19 radars, six down and one aft (former down_6 remounted facing north). Added regression assertions for rear hull correction, rearward braking, aft sensor loss, yaw inhibition and detour/actual Core hold. New assertions have not yet been executed as part of the full suite. Historical counts above do not include these changes. No physical Minecraft flight test.
+The geometry tests derive the current lower/upper hull and rotor radii from the surveyed data. They do not prove physical collision-free flight or measured thrust.
+Measured flight results are separate from CI; see docs/test-results/README.md.
