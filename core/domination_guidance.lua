@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local finite,clamp=A.finite,A.clamp
 local V=require('domination_vertical');local P=require('domination_performance');local R=require('domination_radar');local L=require('domination_arrival')
-local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local G={}
+local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local Environment=require('domination_environment');local G={}
 local function profile(s,g,arrival)
  g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
 end
@@ -96,6 +96,27 @@ function G.approachHeight(s,floor,ground)
  local _,_,stop=V.stopping(s,math.huge,false,C.seaBrakeDelay+C.gasInterval)
  return math.max(s.radar.surfaceRefY+C.dynamicCruiseBuffer,
   floor+C.dynamicCruiseBuffer,s.y-gaps.down+C.dynamicCruiseBuffer)+math.max(C.approachTerrainMargin,stop)
+end
+-- Observed contacts can only RAISE a planned height. Sample the local
+-- path, never infer clearance of unseen volumes between rays.
+function G.approachTerrainFloor(s,plan,baseline)
+ local contacts=Environment.terrainMemory(s)
+ if #contacts==0 then return baseline end
+ local low,_,radius=R.envelope(s)
+ if not low or not radius then return baseline end
+ local first=plan.progress or 0
+ local last=math.min(plan.length,first+256)
+ local spacing=math.max(1,(last-first)/24)
+ local result=baseline
+ for i=0,24 do
+  local q=Path.sample(plan,math.min(last,first+i*spacing))
+  for _,hit in ipairs(contacts) do
+   if A.norm(q.x-hit.x,q.z-hit.z)<=radius+spacing*.5 then
+    result=math.max(result,hit.y-low+C.dynamicCruiseBuffer+C.approachTerrainMargin)
+   end
+  end
+ end
+ return result
 end
 local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local active=m.approachCurve
@@ -193,13 +214,18 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
+ lowY=G.approachTerrainFloor(s,active,lowY)
  local elapsed=m.approachHeightTime and A.clamp(s.time-m.approachHeightTime,0,.5) or 0
- local y=math.max(lowY,(m.approachTransitY or lowY)-C.approachTerrainLowerRate*elapsed)
+ local descentSeconds=math.max(0,s.y-lowY)/math.max(.05,C.transitSinkMax)
+ local descentWindow=descentSeconds*maximum+C.approachFinalStraight+P.stopDistance(s.speed,brake,C.brakeDelay)
+ local waitForDescent=not m.approachTransitY and q.remaining>descentWindow
+ local y=waitForDescent and math.max(s.y,lowY) or math.max(lowY,(m.approachTransitY or lowY)-C.approachTerrainLowerRate*elapsed)
  m.approachHeightTime=s.time
  if y>C.guardY then return abort('ALTITUDE_GUARD') end
  local rising=y>s.y+.5
  if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
- m.approachTransitY=y;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=true
+ if not waitForDescent or y>s.y+.5 then m.approachTransitY=y end
+ m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=true
  local speed=Path.speedAt(active,active.progress,maximum,yaw,brake,C.brakeDelay,P.approachMainRPM(s))
  -- Correct drift while there is still room, before the tracking abort band.
  speed=speed*A.clamp(1-math.max(0,q.crossTrack-2)/C.approachCurveMaxError,.4,1)

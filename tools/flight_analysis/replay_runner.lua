@@ -204,6 +204,7 @@ local function process(row)
    end
   end
   radar.radarRevision=d.radarRevision;radar.measurementStarted=d.measurementStarted;radar.measurementFinished=d.measurementFinished
+  radar.localMemory=d.localMemory
   if A.finite(d.radarRevision) then
    radars[d.radarRevision]=radar;radarOrder[#radarOrder+1]=d.radarRevision
    if #radarOrder>128 then radars[table.remove(radarOrder,1)]=nil end

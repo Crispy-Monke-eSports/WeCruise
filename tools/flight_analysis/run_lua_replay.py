@@ -70,6 +70,7 @@ def frames(rec):
             data["referenceClearance"] = snap.get("clearance")
             data["referenceKind"] = snap.get("kind")
             data["downSource"] = snap.get("downSource")
+            data["localMemory"] = snap.get("localMemory")
         elif stream == "navigation":
             mission = data.get("mission") or {}
             context = data.get("replay")

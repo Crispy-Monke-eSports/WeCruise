@@ -55,6 +55,56 @@ function E.project(s,readings)
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
+-- Local observation memory, planning context only: points and individual
+-- ray segments, never a voxel/volume clearance certificate.
+local function memoryNear(row,s,ttl)
+ return A.finite(row.time) and s.time>=row.time and s.time-row.time<=ttl and A.norm(row.x-s.x,row.z-s.z)<=300
+end
+function E.observeMemory(previous,scan,s,generation)
+ local out={generation=generation,contacts={},rays={}}
+ if not G.validPose(s) or s.poseValid==false or not A.finite(s.time) then return out end
+ local contacts,rays={},{}
+ if previous and previous.generation==generation then
+  for _,row in ipairs(previous.contacts or {}) do if memoryNear(row,s,row.kind=='terrain' and 6 or 1) then contacts[row.key]=row end end
+  for _,row in ipairs(previous.rays or {}) do if memoryNear(row,s,1) then rays[row.key]=row end end
+ end
+ local function cell(x,y,z)return math.floor(x/4)..':'..math.floor(y/4)..':'..math.floor(z/4) end
+ for n,row in pairs(scan.readings or {}) do
+  local src=n:match('^down_') and scan.downSource or scan
+  local ray=row.ray
+  if src and A.finite(src.time) and s.time>=src.time and s.time-src.time<=1
+   and A.finite(row.raw) and row.raw>=0 and ray and ray.worldOrigin and ray.worldDirection then
+   local x,y,z=table.unpack(ray.worldOrigin);local dx,dy,dz=table.unpack(ray.worldDirection)
+   if A.finite(x) and A.finite(y) and A.finite(z) and A.finite(dx) and A.finite(dy) and A.finite(dz) then
+    local h=row.hit or (scan.hits and scan.hits[n])
+    if h and A.finite(h.x) and A.finite(h.y) and A.finite(h.z) then
+     local kind=h.kind=='terrain' and 'terrain' or h.kind=='ship' and 'ship' or 'unknown'
+     local key=kind=='terrain' and kind..':'..cell(h.x,h.y,h.z) or kind..':'..n
+     contacts[key]={key=key,kind=kind,x=h.x,y=h.y,z=h.z,time=src.time,poseRevision=src.poseRevision,beam=n}
+    end
+    -- A hit terminates the observed free ray; leave a full block at the
+    -- endpoint. Unknown readings never imply a free segment.
+    if row.kind=='NO RETURN' or row.kind=='terrain' or row.kind=='ship' then
+     local key=n..':'..cell(x,y,z);local d=math.max(0,row.raw-1)
+     rays[key]={key=key,x=x,y=y,z=z,ex=x+dx*d,ey=y+dy*d,ez=z+dz*d,time=src.time,poseRevision=src.poseRevision,beam=n}
+    end
+   end
+  end
+ end
+ local function bounded(src,dst,limit)
+  for _,row in pairs(src) do dst[#dst+1]=row end
+  table.sort(dst,function(a,b)return a.time>b.time or a.time==b.time and a.key<b.key end)
+  while #dst>limit do dst[#dst]=nil end
+ end
+ bounded(contacts,out.contacts,48);bounded(rays,out.rays,32)
+ return out
+end
+function E.terrainMemory(s)
+ local out={};local m=s.radar and s.radar.localMemory
+ if not m or m.generation~=s.radar.generation then return out end
+ for _,row in ipairs(m.contacts or {}) do if row.kind=='terrain' and memoryNear(row,s,6) then out[#out+1]=row end end
+ return out
+end
 -- Shared snapshot correction for the planner and fast actuator guard.
 -- A partial scan may still provide independent vertical protection, but never
 -- authorizes translation or yaw. Local scan time is not a source timestamp.

@@ -2,7 +2,7 @@
 -- Native position is borrowed read-only for the existing pressure driver.
 local C=require('domination_config')
 local A=require('domination_math')
-local R=require('domination_radar')
+local R=require('domination_radar');local Environment=require('domination_environment')
 local P=require('domination_performance')
 local State=require('domination_state')
 local E={};E.__index=E
@@ -23,6 +23,7 @@ function E:publishPose(raw,started,finished)
  return self:view()
 end
 function E:invalidatePose(reason,now)
+ self.localMemory=nil
  self.revision=self.revision+1
  if self.pose then
   local p=shallow(self.pose);p.poseValid=false;p.poseError=reason;p.invalidatedAt=now;self.pose=p
@@ -73,7 +74,9 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  self.radarRevision=self.radarRevision+1;self.revision=self.revision+1
  r.time=reference.time;r.poseRevision=reference.poseRevision
  r.measurementStarted=started;r.measurementFinished=finished;r.radarRevision=self.radarRevision
- r.generation=generation;self.radar=r
+ r.generation=generation
+ self.localMemory=Environment.observeMemory(self.localMemory,r,reference,generation)
+ r.localMemory=self.localMemory;self.radar=r
  -- Keep the first identical sample as the displacement baseline even when
  -- individual sub-threshold scans are accepted. Reset on genuinely new evidence.
  if not identical then self.downAnchor=r end
