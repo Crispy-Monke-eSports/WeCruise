@@ -149,6 +149,48 @@ function M.physicalWrench(out,s,rows,observedAt)
  return result
 end
 
+-- Independent rotor dynamics model. The observed thrust is signed in the
+-- actual bearing frame; conversion to body axes uses the surveyed mount.
+-- Predict raw API force, not pressure/airflow-adjusted applied force.
+-- The input ticks are simulation ticks, never a wall-clock duration.
+function M.rotorResponse(kind,initial,target,ticks)
+ local sails=C.rotorSailPower[kind]
+ if not sails or not A.finite(initial) or not A.finite(target) or not A.finite(ticks) or ticks<0 then return nil end
+ local retention=(1-.4/math.sqrt(sails))^ticks
+ return target+(initial-target)*retention
+end
+function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
+ local result={version=C.rotorModelVersion,quality='UNKNOWN',usableForMotion=false,sourceAt=sourceAt,predictionTicks=ticks,rows={},missing={}}
+ if not A.finite(sourceAt) or not A.finite(now) or now<sourceAt or now-sourceAt>=C.bearingMaxAge or not A.finite(ticks) or ticks<0 then return result end
+ local forecast={}
+ for _,n in ipairs(names) do
+  local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
+  local gain=C.rotorForcePerDegree[kind]
+  local motorSign=C.liftSign[n] or (kind=='main' and C.forwardSign or C.sideSign)
+  for _,suffix in ipairs(C.bearingGroups[n]) do
+   local spec=rotorProfile[suffix];local key='ship_propeller_bearing_'..suffix;local row=rows and rows[key]
+   local normal=spec.axialMin>0 and 1 or -1
+   local target=commands and commands[n]
+   -- Reject missing/contradictory samples instead of inventing a rotor.
+   if not row or not A.finite(row.rotation) or not A.finite(row.thrust) or not A.finite(target)
+    or math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02)
+    or math.abs(target)>(kind=='lift' and C.liftMax or kind=='main' and C.mainMax or C.sideMax)
+    or (kind=='lift' and target*motorSign<0) then
+    result.missing[#result.missing+1]=suffix
+   else
+    local actual=-normal*row.thrust
+    local steady=target*motorSign*C.bearingRotationPerRPM*gain
+    local predicted=M.rotorResponse(kind,actual,steady,ticks)
+    result.rows[suffix]={group=n,kind=kind,actual=actual,steady=steady,predicted=predicted,rotation=row.rotation}
+    forecast[key]={thrust=-normal*predicted,rotation=predicted/gain}
+   end
+  end
+ end
+ result.quality=#result.missing==0 and 'MODEL_SHADOW' or 'PARTIAL'
+ if pose then result.wrench=M.physicalWrench(nil,pose,forecast,sourceAt) end
+ return result
+end
+
 local function cap(n,op)
  if op.available and op.available[n]==false then return 0 end
  if n=='T1' then return op.sideCap or C.sideMax end

@@ -98,13 +98,38 @@ function S.resetPose()
  S.previous=nil;S.poseWindow=nil
  for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil end end
 end
+-- Pure validation of the independent physics API, with explicit time and
+-- reference-point provenance. CFC's COM velocity is not assumed to be
+-- the velocity of the logical pose pivot. No new actuator authority.
+function S.bodyEvidence(row,s,started,finished)
+ local result={quality='UNKNOWN',source='CFC_BODY_STATE',started=started,finished=finished,usableForMotion=false}
+ if type(row)~='table' or not A.finite(started) or not A.finite(finished) or finished<started or not A.finite(s.time) then return result end
+ local ok,vx,vy,vz,wx,wy,wz,px,py,pz=pcall(function()
+  local x,y,z=A.xyz(row.vWorld);local a,b,c=A.xyz(row.wWorld);local i,j,k=A.xyz(row.position)
+  return x,y,z,a,b,c,i,j,k
+ end)
+ if not ok or not A.finite(row.mass) or row.mass<=0 then result.reason='INVALID_BODY_STATE';return result end
+ result.linear={vx,vy,vz};result.angularRadians={wx,wy,wz};result.position={px,py,pz};result.mass=row.mass
+ result.skew=math.max(math.abs(started-s.time),math.abs(finished-s.time));result.positionDifference=A.norm(px-s.x,py-s.y,pz-s.z)
+ if result.skew>C.bodyStateMaxSkew then result.reason='TIME_SKEW';return result end
+ if s.physics and A.finite(s.physics.mass) and math.abs(row.mass-s.physics.mass)>.02*s.physics.mass then result.reason='MASS_MISMATCH';return result end
+ local p,q,r=A.rot(A.conj(s.q),wx,wy,wz)
+ result.angularBodyDegrees={math.deg(p),math.deg(q),math.deg(r)}
+ result.quality='OBSERVED_SHADOW';result.reason='REFERENCE_POINT_UNVALIDATED'
+ return result
+end
 function S.sample()
- local pose,poseTime,ax,ay,az,vx,vy,vz,angularTime,linearTime
+ local pose,poseTime,ax,ay,az,vx,vy,vz,angularTime,linearTime,body
  local acquisition={}
  local function readPose() acquisition.poseStarted=os.clock();pose=sublevel.getLogicalPose();poseTime=os.clock();acquisition.poseFinished=poseTime end
  local function angular() if C.nativeAngular~='pose' then acquisition.angularStarted=os.clock();ax,ay,az=vectorCall(sublevel.getAngularVelocity);angularTime=os.clock();acquisition.angularFinished=angularTime end end
  local function linear() if C.nativeLinear~='pose' then acquisition.linearStarted=os.clock();vx,vy,vz=vectorCall(sublevel.getLinearVelocity);linearTime=os.clock();acquisition.linearFinished=linearTime end end
- if parallel then parallel.waitForAll(readPose,angular,linear) else readPose();angular();linear() end
+ local function readBody()
+  if C.bodyStateMode~='shadow' or type(createfc)~='table' or type(createfc.getBodyState)~='function' then return end
+  acquisition.bodyStarted=os.clock();local ok,row=pcall(createfc.getBodyState);acquisition.bodyFinished=os.clock()
+  if ok then body=row else acquisition.bodyError=tostring(row) end
+ end
+ if parallel then parallel.waitForAll(readPose,angular,linear,readBody) else readPose();angular();linear();readBody() end
  local s={time=poseTime,nativePosition=pose.position,acquisition=acquisition}
  s.x,s.y,s.z=A.xyz(pose.position);s.q=A.quat(pose.orientation)
  if pose.rotationPoint then local ok,x,y,z=pcall(A.xyz,pose.rotationPoint);if ok then s.pivot={x,y,z} end end
@@ -169,6 +194,7 @@ function S.sample()
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil
  s.physics=S.physics
+ if acquisition.bodyStarted then s.bodyEvidence=S.bodyEvidence(body,s,acquisition.bodyStarted,acquisition.bodyFinished) end
  -- Native pose and slow physics reads can finish on different ticks.
  s.observedAt=os.clock()
  S.previous=s;return s

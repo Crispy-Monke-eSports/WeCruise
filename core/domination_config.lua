@@ -54,6 +54,10 @@ return {
  -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
+ -- CFC 0.8.5 body-state observations are independent of pose differencing.
+ -- Shadow until reference-point/frame/units are validated in Minecraft.
+ bodyStateMode='shadow',bodyStateMaxSkew=.10,
+ rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorSailPower={lift=84,main=56,side=8},
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaHullOffset=18,

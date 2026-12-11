@@ -4,7 +4,7 @@ local P=require('domination_performance')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
 local KineticCalibration=require('domination_kinetic_calibration')
 local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware');local Replay=require('domination_replay_context')
-local K=require('domination_kinetic');local State=require('domination_state')
+local K=require('domination_kinetic');local State=require('domination_state');local Mix=require('domination_mixer')
 local E={cmd={},driveStop={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function validConfig()
@@ -477,6 +477,9 @@ function E.pollBearings()
   end
  end
  E.bearingState={time=started,publishedAt=now,rows=rows,commands=commands,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
+ -- Forecast under a fixed hypothetical command. Do not equate the target
+ -- with actual kinetic RPM; the raw prediction is descriptive only.
+ E.bearingState.forecast=Mix.rotorForecast(rows,commands,C.rotorTickHz,nil,started,now)
  return E.bearingState
 end
 function E.setGas(g,s,stillValid,refresh,reconcile,generation)

@@ -1,0 +1,14 @@
+# Private local analysis material; never commit binaries or raw recordings.
+*.jar
+*.zip
+*.mrpack
+*.mca
+*.slvls
+*.nbt
+*.jsonl
+mods/
+world/
+worlds/
+saves/
+private-analysis/
+__pycache__/
