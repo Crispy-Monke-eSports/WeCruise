@@ -92,3 +92,7 @@ This document is a migration contract, not evidence that the full new flight
 system exists. Slice 1 is deliberately bounded. Slice 2 has a command-interval
 prototype in shadow; independent kinetic/rotor capability and motion admission
 remain open, as do slices 3–5.
+
+## World-backed verification inputs (2026-12-11)
+
+See [verified world survey and campaign findings](domination-world-evidence-20261211.md). The uploaded world and recording are now available for offline analysis. The current evidence confirms the exact mounts and static bounds, a real near-field terrain contact, and repeated test-admission timing failures. Do not use the test campaign as evidence of v2 performance: its installed commit predates v2. The offline active-sector reader does not add onboard authority.
