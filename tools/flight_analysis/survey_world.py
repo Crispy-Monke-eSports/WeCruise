@@ -164,7 +164,147 @@ def relative(pos, origin):
     return tuple(a - b for a, b in zip(pos, origin))
 
 
-def survey(world, recording):
+def region_chunks(raw):
+    """Decode allocated Anvil chunks only; no stale sector scanning."""
+    if len(raw) < 8192 or len(raw) % SECTOR:
+        raise ValueError("Invalid Anvil region")
+    for slot in range(1024):
+        i = slot * 4
+        sector, count = int.from_bytes(raw[i:i + 3], "big"), raw[i + 3]
+        if not sector and not count:
+            continue
+        off = sector * SECTOR
+        if sector < 2 or not count or off + count * SECTOR > len(raw):
+            raise ValueError("Invalid Anvil sector")
+        length = int.from_bytes(raw[off:off + 4], "big")
+        if length <= 1 or length + 4 > count * SECTOR:
+            raise ValueError("Invalid Anvil chunk length")
+        kind = raw[off + 4]
+        payload = raw[off + 5:off + 4 + length]
+        if kind == 1:
+            data = inflate(payload)
+        elif kind == 2:
+            obj = zlib.decompressobj()
+            data = obj.decompress(payload, MAX_NBT + 1)
+            if not obj.eof or len(data) > MAX_NBT:
+                raise ValueError("Invalid zlib chunk")
+        elif kind == 3:
+            data = payload
+        else:
+            raise ValueError("Unsupported Anvil compression")
+        yield slot, nbt(data)
+
+
+def signed(value, bits):
+    return value - (1 << bits) if value & (1 << (bits - 1)) else value
+
+
+def block_pos(value):
+    value &= (1 << 64) - 1
+    return signed(value >> 38, 26), signed(value & 4095, 12), signed((value >> 12) & 0x3ffffff, 26)
+
+
+def rotor_envelope(entity, mount):
+    c = entity["Contraption"]
+    anchor = c["Anchor"]
+    axis = "XYZ".index(entity["Axis"])
+    offsets = [block_pos(row["Pos"]) for row in c["Blocks"]["BlockList"]]
+    if not offsets:
+        raise ValueError("Empty propeller contraption")
+    points = [tuple(a + b - m for a, b, m in zip(anchor, pos, mount)) for pos in offsets]
+    radial = [i for i in range(3) if i != axis]
+    return {"axis": axis + 1, "radiusSquared": max(sum((abs(p[i]) + .5) ** 2 for i in radial)
+                                                    for p in points),
+            "axialMin": min(p[axis] - .5 for p in points),
+            "axialMax": max(p[axis] + .5 for p in points), "cells": len(points)}
+
+
+def rotor_survey(archive, root, cfg):
+    origin = cfg["radarOrigin"]
+    wanted = {tuple(a + b for a, b in zip(origin, p)): n for n, p in cfg["bearingLayout"].items()}
+    # A contraption is one block from its bearing; account for a possible
+    # region boundary at the mount. Do not scan unrelated player entities.
+    regions = {(int((x + dx) // 512), int((z + dz) // 512))
+               for x, y, z in wanted for dx in (-1, 0, 1) for dz in (-1, 0, 1)}
+    out = {}
+    for rx, rz in sorted(regions):
+        path = f"{root}/entities/r.{rx}.{rz}.mca"
+        if path not in archive.namelist():
+            continue
+        for _, chunk in region_chunks(archive.read(path)):
+            for entity in chunk.get("Entities", []):
+                if entity.get("id") != "aeronautics:propeller_bearing_contraption":
+                    continue
+                mount = tuple(a + b for a, b in zip(entity["Contraption"]["Anchor"], entity["ControllerRelative"]))
+                name = wanted.get(mount)
+                if name is None:
+                    continue
+                if name in out:
+                    raise ValueError("Duplicate rotor " + name)
+                out[name] = rotor_envelope(entity, mount)
+    if set(out) != set(cfg["bearingLayout"]):
+        raise ValueError("Missing linked rotor contraptions")
+    return out
+
+
+def terrain_cell(archive, root, pos):
+    """One saved overworld block, not a loaded-world or collision-shape API."""
+    x, y, z = pos
+    cx, cz = x // 16, z // 16
+    slot = (cx % 32) + 32 * (cz % 32)
+    path = f"{root}/region/r.{cx // 32}.{cz // 32}.mca"
+    for index, chunk in region_chunks(archive.read(path)):
+        if index != slot:
+            continue
+        for sec in chunk["sections"]:
+            if sec["Y"] == y // 16:
+                states = unpack_palette(sec["block_states"])
+                return states[(x % 16) + 16 * (z % 16) + 256 * (y % 16)]
+        return {"Name": "minecraft:air"}
+    raise ValueError("Unobserved terrain chunk")
+
+
+def rotation(q):
+    w, x, y, z = (q[k] for k in ("w", "x", "y", "z"))
+    if abs(w*w+x*x+y*y+z*z-1) > 1e-4:
+        raise ValueError("Non-unit quaternion")
+    return ((1-2*(y*y+z*z), 2*(x*y-z*w), 2*(x*z+y*w)),
+            (2*(x*y+z*w), 1-2*(x*x+z*z), 2*(y*z-x*w)),
+            (2*(x*z-y*w), 2*(y*z+x*w), 1-2*(x*x+y*y)))
+
+
+def contact_clearance(blocks, rotors, origin, pose, contact):
+    """Conservative distance to ONE full terrain cube at ONE pose.
+
+    Each static cube and swept rotor cylinder is enclosed by a world AABB.
+    The minimum AABB separation is a lower bound on geometric distance,
+    not proof of an entire corridor, actual voxel shape or moving contact.
+    """
+    R = rotation(pose["q"])
+    position = [pose[k] for k in ("x", "y", "z")]
+    pivot = pose["pivot"]
+    obstacle = [v+.5 for v in contact]
+
+    def distance(center, half):
+        c = [position[i] + sum(R[i][j]*(center[j]-pivot[j]) for j in range(3)) for i in range(3)]
+        return math.sqrt(sum(max(0, abs(c[i]-obstacle[i])-half[i]-.5)**2 for i in range(3)))
+
+    cube_half = [sum(abs(v) for v in row)/2 for row in R]
+    static = min(distance([v+.5 for v in p], cube_half) for p in blocks)
+    rotating = math.inf
+    for name, rotor in rotors.items():
+        axis = rotor["axis"]-1
+        center = [a+b+.5 for a,b in zip(origin, rotor["mount"])]
+        center[axis] += (rotor["axialMin"]+rotor["axialMax"])/2
+        axial_half = (rotor["axialMax"]-rotor["axialMin"])/2
+        half = [abs(row[axis])*axial_half +
+                math.sqrt(max(0, 1-row[axis]**2))*math.sqrt(rotor["radiusSquared"]) for row in R]
+        rotating = min(rotating, distance(center, half))
+    return {"staticLowerBound": static, "rotorLowerBound": rotating if math.isfinite(rotating) else None,
+            "usableForMotion": False, "scope": "one terrain cube at one recorded pose"}
+
+
+def survey(world, recording, contact=None, pose=None):
     with zipfile.ZipFile(recording) as archive:
         cfg = json.loads(archive.read("latest/configuration.json"))
     origin = cfg["radarOrigin"]
@@ -194,7 +334,10 @@ def survey(world, recording):
                                       "facing": blocks[tuple(a + b for a, b in zip(p, origin))]
                                       .get("Properties", {}).get("facing")}
                                    for n, p in cfg[key].items()}
-                matches.append({"sourceFile": parts[-1], "sector": sector,
+                rotors = rotor_survey(archive, parts[0], cfg)
+                for name, rotor in rotors.items():
+                    rotor['mount'] = cfg['bearingLayout'][name]
+                result = {"sourceFile": parts[-1], "sector": sector,
                                 "chunks": len(plot["chunks"]), "staticCells": len(blocks),
                                 "blockEntities": len(entities), "bounds": bounds,
                                 "boundsMatchConfiguration": bounds == cfg["hullBounds"],
@@ -202,7 +345,13 @@ def survey(world, recording):
                                 "blockCounts": dict(sorted(Counter(s["Name"] for s in blocks.values()).items())),
                                 "mounts": mounts, "savedPose": record["pose"],
                                 "savedWorldBounds": record["world_bounds"],
-                                "scope": "static plot only; excludes moving rotor blades; not clearance authority"})
+                                "rotors": rotors, "rotatingCells": sum(r['cells'] for r in rotors.values()),
+                                "scope": "static plot and linked swept rotors; not clearance authority"}
+                if contact is not None:
+                    result['contact'] = {'position': contact, 'block': terrain_cell(archive, parts[0], contact)}
+                    if pose is not None:
+                        result['contact'].update(contact_clearance(blocks, rotors, origin, pose, contact))
+                matches.append(result)
     if len(matches) != 1:
         raise ValueError("Expected exactly one active sublevel matching configured mounts")
     return matches[0]
@@ -212,5 +361,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("world")
     parser.add_argument("recording")
+    parser.add_argument('--contact', nargs=3, type=int, help='One saved world block X Y Z')
+    parser.add_argument('--pose', help='JSON file with recorded x/y/z, q and pivot (optional)')
     args = parser.parse_args()
-    print(json.dumps(survey(args.world, args.recording), indent=2))
+    pose = None
+    if args.pose:
+        with open(args.pose, encoding='utf-8') as file:
+            pose = json.load(file)
+    print(json.dumps(survey(args.world, args.recording, args.contact, pose), indent=2))

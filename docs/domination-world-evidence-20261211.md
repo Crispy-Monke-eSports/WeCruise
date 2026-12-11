@@ -16,9 +16,11 @@ match the block palette namespace at their saved coordinates. Static hull
 bounds relative to radar origin (half-open): x [-28,29), y [0,41),
 z [-49,53), exactly the installed hullBounds. All 19 radar mounts and 12
 propeller bearing mounts match installed configuration; directions match
-the block states. Rotating blade contraptions are not included in the static
-cell count. Keep the separately surveyed rotating envelopes until their
-attached entity data has been independently decoded.
+the block states. Rotating blade contraptions are not included in the static cell count.
+All 12 linked contraption entities were independently decoded from the
+Anvil entity regions: 8 × 85 lift cells, 2 × 57 main cells, 2 × 9 side cells
+(812 total). All mounted axes, radiusSquared (74.5 / 32.5 / 6.5), and signed
+axial intervals match the installed rotor profile exactly.
 
 42 adjustable burners, 9 speed controllers (7 flight groups; do not infer
 the remaining controllers are propulsion), 12 steam engines, 9,238
@@ -77,8 +79,9 @@ a real terrain contact, not a phantom reading.
 
 Offline full-cell static ship distance to that terrain cube at the logged
 pose is at least 19.448 blocks (conservative per-cell world AABBs).
-This one-cube query excludes moving blade geometry, other terrain and
-dynamic contacts; it is NOT a flight clearance certificate. It explains
+The minimum independently decoded swept-rotor-cylinder AABB separation
+is 21.247 blocks. This one-cube query excludes other terrain and dynamic
+contacts; it is NOT a flight clearance certificate. It explains
 why applying a global hull support to an isolated ray may greatly
 overestimate the near-field risk. Do not remove the conservative guard
 until a local swept-volume model and adversarial replay qualify it.
@@ -93,7 +96,10 @@ During BAND, 340 retained pose samples (141 OBSERVED, 84 RETAINED,
 direct reserve >=2, saturation/shortfall gates from retained navigation
 replay yielded only 2.85 s maximum contiguous qualification, vs required
 3 s. This is an upper bound because all other freshness/clearance gates
-were not reconstructed. The recording ends 26 s into BAND, so no
+were not reconstructed. A replay of this partial gate with the previous
+bounded RETAINED pause policy still reaches only 2.85 s, because real
+UNKNOWN intervals reset qualification. Another dwell adjustment alone
+will not fix the source of the instability. The recording ends 26 s into BAND, so no
 timeout or permanent deadlock is proven. Earlier saved journal records
 a MAINS_ONLY yaw probe interrupted after 10.85 s due to height/clearance
 at Y182.998; its peak yaw 2.642 deg/s is not a completed yaw benchmark.

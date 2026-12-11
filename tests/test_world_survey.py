@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"/"flight_analysis"))
-from survey_world import active_records, nbt, unpack_palette
+from survey_world import active_records, nbt, unpack_palette, block_pos, rotor_envelope, contact_clearance
 
 
 class SurveyTest(unittest.TestCase):
@@ -28,6 +28,25 @@ class SurveyTest(unittest.TestCase):
         self.assertEqual((out[11]["Name"],out[12]["Name"]),("16","7"))
         with self.assertRaises(ValueError):
             unpack_palette({"palette":palette,"data":[0]})
+
+    def test_signed_block_pos_and_rotor_envelope(self):
+        def bp(x, y, z):
+            return ((x & 0x3ffffff) << 38) | ((z & 0x3ffffff) << 12) | (y & 4095)
+        self.assertEqual(block_pos(bp(-3,-1,2)),(-3,-1,2))
+        entity={"Axis":"Y","Contraption":{"Anchor":[0,1,0],"Blocks":{"BlockList":[{"Pos":bp(-2,0,1)},{"Pos":bp(0,0,0)}]}}}
+        env=rotor_envelope(entity,[0,0,0])
+        self.assertEqual(env,{"axis":2,"radiusSquared":8.5,"axialMin":.5,"axialMax":1.5,"cells":2})
+
+    def test_local_contact_not_global_bounding_box(self):
+        # The global box has a distant extremity in X, but the contact is
+        # at a different Z. The local cube/rotor support preserves that.
+        blocks={(0,0,0):{},(-20,0,30):{}}
+        pose={"x":0,"y":0,"z":0,"q":{"w":1,"x":0,"y":0,"z":0},"pivot":[0,0,0]}
+        rotors={"r":{"mount":[-20,0,30],"axis":2,"radiusSquared":4,"axialMin":.5,"axialMax":1.5}}
+        result=contact_clearance(blocks,rotors,[0,0,0],pose,[-10,0,0])
+        self.assertEqual(result["staticLowerBound"],9)
+        self.assertGreater(result["rotorLowerBound"],20)
+        self.assertFalse(result["usableForMotion"])
 
     def test_truncated_nbt(self):
         with self.assertRaises(ValueError):
