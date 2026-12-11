@@ -276,10 +276,10 @@ function E.healthForFlight(now,g)
  local budget=interval and interval.budgets or not stale and kineticFresh and h.kinetic or nil
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and 'INTERVAL_ESTIMATED' or h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,capabilityValidUntil=interval and interval.validUntil or nil,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and 'INTERVAL_ESTIMATED' or h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
 end
 -- A lease includes the constraints used by the allocator, not just
-local function allocationLease(initial,out,original,initialDegraded,onReject)
+local function allocationLease(initial,out,original,initialDegraded,onReject,capabilityValidUntil)
  local observed=initial;local before=State.copy(E.cmd)
  local function reject(reason) if onReject then onReject(reason) end;return false end
  return function()
@@ -287,6 +287,7 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
   -- Rotor evidence can change independently of the RSC health revision.
   if not initialDegraded and E.healthForFlight(os.clock()).degraded
    and math.max(math.abs(out.M1 or 0),math.abs(out.M2 or 0),math.abs(out.T1 or 0))>C.degradedMax then return reject('HARDWARE_DEGRADED') end
+  if capabilityValidUntil and os.clock()>capabilityValidUntil then return reject('CAPABILITY_INTERVAL_EXPIRED') end
   local h=E.health
   if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return reject('HEALTH_STALE') end
   if h==observed then return true end
@@ -375,7 +376,7 @@ function E.update(s,g,lease,decision,generation)
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local leaseReason
- local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end),diag.testOverride and diag.testActuation or nil)
+ local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end,h.capabilityValidUntil),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  local motion={verticalReference=diag.desiredV,referenceAcceleration=diag.components and diag.components.vertical and diag.components.vertical.referenceAcceleration}
  local prior=lastMotion;local elapsed=prior and s.time-prior.time

@@ -22,3 +22,9 @@ promotion; no direct CFC force/impulse methods are used.
 
 Next: coherent source/command/kinetic envelope, unified route and continuous
 reference, independent local swept safety, and physical plant/allocator.
+
+## Capability interval and allocation integration
+
+A separate validation of 326 coherent motor-health records from the supplied flight log found measured stress exceeding the sum of the configured target-magnitude contributions by 960–1408 SU (median 1408 SU). This supports conservative use of these coefficients for the recorded configuration; it is not proof of capacity under every network topology or operating load. The live interval uses measured stress, charges the worst possible increase over the observation window and retains a reserve. Incomplete history, unknown sources, external commands and stale evidence cannot qualify a new interval. The older shadow-only command envelope has been removed in favour of this shared interval implementation.
+
+The predictive wrench optimizer compares candidates with the existing allocation over a 20-tick horizon. It uses signed per-rotor response, observed raw thrust, COM-relative force application and hard command/kinetic limits. It remains shadow-only pending applied-force and closed-loop flight verification; a lower model cost does not constitute authority to fly.

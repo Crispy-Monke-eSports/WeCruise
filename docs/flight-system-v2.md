@@ -98,3 +98,15 @@ remain open, as do slices 3–5.
 See [verified world survey and campaign findings](domination-world-evidence-20261211.md). The uploaded world and recording are now available for offline analysis. The current evidence confirms the exact mounts and static bounds, a real near-field terrain contact, and repeated test-admission timing failures. Do not use the test campaign as evidence of v2 performance: its installed commit predates v2. The offline active-sector reader does not add onboard authority.
 
 The next shadow evidence slice exposes six signed-axis stopping margins separately from stand-off reserves in restricted safety results. Legacy collision/lease authority remains unchanged. Recorder retains the peak speed's source, pose, revision, before/after samples and detail segment even after eviction. This does not turn an isolated extreme into a validated speed calibration.
+
+## Implementation status — 2026-12-11
+
+The second-generation capability path is now active when a complete, fresh motor/network/meter observation and all eight lift bearings qualify. Command revisions are no longer treated as source changes. The interval charges possible increases without crediting pending decreases; incomplete data does not qualify the new path. Existing measured fallback and hardware-fault guards remain. Both the motion decision and motor allocation lease expire with the evidence used.
+
+A single route identity now spans departure, transit and terminal tracking; local curve replacement increments its leg revision, and transient corridor loss suspends execution without immediately discarding the geometry. The same admission helper is used by normal and test flight. This is not yet a globally mapped 3D route: the existing radar and terminal clearance guard remain authoritative.
+
+Radar reads include the nominal ten-tick internal cache period and measured acquisition skew. The six-axis guard distinguishes stationary positive terrain stand-off from an emergency outward stopping violation. Dynamic/unknown contacts, rotation, motion and invalid geometry still require the appropriate stopping or hold response. The cache period assumes the configured simulation tick rate; variable server timing and full swept-volume coverage still need validation.
+
+Independent CFC body-state observations, signed rotor response and the constrained predictive six-axis allocator are logged in shadow mode. They do not issue commands. No direct physics impulses are used. The existing motor gateway remains the only actuator writer. Applied-force calibration, CFC reference-point/frame checks, lag-aware control tuning, and full-flight Minecraft validation remain open.
+
+Private archives, mods, raw world saves and decompiled implementations are excluded from the repository. Only original project implementation, tests and derived engineering parameters are committed.

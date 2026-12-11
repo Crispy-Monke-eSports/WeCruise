@@ -3,6 +3,8 @@ package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local A=require('domination_math');local R=require('domination_radar');local D=require('domination_avoidance');local M=require('domination_mission');local V=require('domination_vertical');local X=require('domination_blackbox')
 local count=0;local function check(x,msg)assert(x,msg);count=count+1 end
 local s={x=0,y=185,z=0,heading=0,tilt=0,vyWorld=0,speed=0,yawRate=0,time=1,pressure=1,q={w=1,x=0,y=0,z=0},unitScale=true,pivot={20481039.5,119,20485128.5},physics={mass=C.referenceMass,time=1,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}}
+-- Radar acquisition and pose use the same simulated clock.
+os.clock=function() return s.time end
 local dirs={down={0,-1,0},fore={0,0,1},aft={0,0,-1},port={1,0,0},starboard={-1,0,0},up={0,1,0}}
 local mountain={xmin=-65,xmax=65,zmin=175,zmax=320};local missing,ship,forced
 local function contact(n)
