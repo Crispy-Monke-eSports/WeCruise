@@ -84,7 +84,7 @@ local function derate(snapshot,now)
    if stressCaps[group]>=max then stressCaps[group]=nil end
   end
  end
- snapshot.stressCaps={lift=stressCaps.lift,main=stressCaps.main,side=stressCaps.side}
+ snapshot.stressCaps=calibration:effectiveCaps(stressCaps)
 end
 local function apply(out,refresh,lease,experiment,stop)
  local jobs,errors={},{};local stale=false

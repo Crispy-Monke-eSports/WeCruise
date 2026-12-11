@@ -90,4 +90,12 @@ assert(normal and not normal.arrestOnly,'an emergency must not downgrade before 
 s.y=92;s.time=s.time+.1;H.refresh(s)
 local low=V.liftRecovery(nil,s,intent,ctx,s.time)
 assert(low and not low.arrestOnly)
+-- Reproduce the clipped-collective yaw test: requested 56, delivered 47.
+s.y=183.5;s.vyWorld=-.14;s.time=s.time+1;H.refresh(s)
+local turn={x=s.x,z=s.z,y=185,heading=170,alignTurn=true,brakeOnly=true,testStage='YAW_AB',climbLimit=.6,descentLimit=.3}
+local observed=fast(turn,0,47,'OTHER');observed.requestedCollective=56;observed.collectiveShortfall=9
+local state=chambers(11385,11475)
+local _,protectedPlan=Z.plan(state,s,turn,observed,{offloadEffort=-9},.75)
+assert(protectedPlan.liftDeficitProtected and protectedPlan.total>=state.totalTarget,'clipped collective must never cause net deflation')
+for _,key in ipairs(Z.order) do assert(protectedPlan.applied[key]>=state.zones[key].commanded-1e-8) end
 print('PASS: landing gas follows observed fill, mild overspeed arrests without climbing, emergency response unchanged')

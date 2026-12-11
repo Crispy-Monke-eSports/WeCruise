@@ -111,7 +111,9 @@ local function normalize(self,cfg,motors)
   row.expectedIdle=idle
   -- A sample crossing a command revision cannot establish a changed physical identity.
   -- Retain the last live-confirmed identity only for comparison, never to grant a new budget.
-  if m.identityCoherent==false and not m.error and m.overstress==false and not idle then
+  if m.identityCoherent==false and not m.error and m.overstress==false and not idle
+   and (not prev or not finiteId(row.network) or finiteId(row.network)~=prev.network
+    or finiteId(row.anchor) and prev.anchor~='' and finiteId(row.anchor)~=prev.anchor) then
    pending=true
    if self.hardwareId and prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor)
    else row.network=nil;row.anchor=nil end
@@ -138,13 +140,11 @@ function K:observe(cfg,motors,caps,now)
  if not self.loaded then self:load() end
  local identity,pending,activeUnknown=normalize(self,cfg,motors)
  if pending and not activeUnknown and (not identity or not self.hardwareId or compatible(self.hardwareId,identity)) then
-  if not self.hardwareId and (self.saved or self.loadReason~='missing') then conservative(caps,self.limits) end
   self.state='NETWORK_SAMPLE_PENDING';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  if not identity then
   -- Missing coherent identity freezes upward probing and persistence;
   -- live health separately handles absent source, failed reads and actual overload.
-  if not self.hardwareId and (self.saved or self.loadReason~='missing') then conservative(caps,self.limits) end
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  local restored=false
@@ -156,7 +156,7 @@ function K:observe(cfg,motors,caps,now)
    for _,g in ipairs(groups) do if saved[g] then caps[g]=math.min(caps[g] or self.limits[g],saved[g]) end end
    self.state=self.loadReason=='backup' and 'RESTORED_BACKUP' or 'RESTORED';restored=true
   elseif old and compatible(old,identity) then
-   self.state='REVALIDATED';restored=wasUnverified or false
+   self.state='REVALIDATED';restored=false
   elseif old or self.loadReason~='missing' or self.saved then
    -- A mapping change/invalid file cannot buy a higher limit. Reprobe
    -- from below the normal ceiling; keep any even stricter cap already live.
@@ -173,6 +173,15 @@ function K:observe(cfg,motors,caps,now)
   self.changedAt=now;self.dirtySince=self.dirtySince or now
  end
  return restored
+end
+-- Startup restriction is an effective, temporary bound, not a learned cap.
+function K:effectiveCaps(caps)
+ local out={};for _,g in ipairs(groups) do out[g]=caps[g] end
+ if not self.hardwareId and (self.saved or self.loadReason~='missing') then
+  conservative(out,self.limits)
+  for _,g in ipairs(groups) do if self.saved and self.saved.caps[g] then out[g]=math.min(out[g],self.saved.caps[g]) end end
+ end
+ return out
 end
 function K:flush(now)
  local row=self.candidate

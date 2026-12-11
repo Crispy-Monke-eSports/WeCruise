@@ -23,10 +23,26 @@ local m=M.new();assert(M.start(m,{x=0,z=150,heading=-142,clearance=10},s));m.pha
 local g=M.step(m,s,{ready=true,time=1},{collective=48,saturated=false},1)
 assert(g.curvedApproach and g.travel and g.alignTurn and not g.arrivalAligned and g.transitDescent and m.approachCurve)
 assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)
+-- Terrain rises four blocks while the ship is still tracking the curve.
+local original=m.approachCurve;s.y=g.y-.7;s.time=1.1;H.scan(s,74);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
+local raised=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(raised.curvedApproach and raised.curveClimb and raised.descentLimit==0 and m.approachCurve==original and not m.approachCurveFailed,'terrain correction preserves horizontal plan')
+g=raised
 s.radar.groups.port.ready=false
 local safe=V.protect(s,g)
 assert(safe.radarHold and not safe.curvedApproach and not safe.transitDescent and safe.descentLimit==0)
-H.refresh(s);s.y=165;s.speed=4;s.vzWorld=4;H.refresh(s)
+local paused=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(paused.brakeOnly and paused.approachAbortReason and m.approachCurvePause and not m.approachCurveFailed)
+s.y=165;s.speed=0;s.vzWorld=0;s.yawRate=0;s.time=2;H.refresh(s);s.liftReserve.estimatedAt=s.time
+M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+s.time=2+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+local retry=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(retry.curvedApproach and m.approachCurve and m.approachCurve~=original,'replan from a newly verified stopped pose')
+local faster=Path.arcSpeed(40,math.rad(5),C.approachCurveMaxSpeed)
+local slower=Path.arcSpeed(40,math.rad(2),C.approachCurveMaxSpeed)
+assert(faster>slower and faster<=C.approachCurveMaxSpeed)
+assert(Path.speedAt(m.approachCurve,m.approachCurve.length,C.approachCurveMaxSpeed,.05,.4,3)==0)
+H.refresh(s);s.time=1;s.liftReserve.estimatedAt=1;s.y=165;s.speed=4;s.vzWorld=4;H.refresh(s)
 local level=M.new();assert(M.start(level,{x=0,z=190,heading=-142,clearance=10},s));level.phase='ALT_HOLD';level.effectiveCruiseY=165
 local entry=M.step(level,s,{ready=true,time=1},{collective=48,saturated=false},1)
 assert(entry.travel and not entry.curvedApproach and entry.speedLimit<=C.approachDescentSpeed,'prepare turn entry before the curve, including level flight')

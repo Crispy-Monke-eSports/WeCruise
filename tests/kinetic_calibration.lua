@@ -50,6 +50,8 @@ local original=copy(rc)
 race:observe(C,transition,rc,1)
 assert(race.state=='NETWORK_SAMPLE_PENDING' and rc.lift==original.lift and rc.main==original.main and rc.side==original.side and not race.candidate)
 race:observe(C,motors,rc,1.6);assert(race.state=='REVALIDATED' and rc.lift==original.lift)
+local unchanged=copy(motors);unchanged.S2.identityCoherent=false;unchanged.S2.overstress=false
+race:observe(C,unchanged,rc,1.7);assert(not race.networkUnverified,'matching observations do not block cap recovery')
 transition.S2.identityCoherent=true;race:observe(C,transition,rc,2)
 assert(race.state=='NETWORK_UNVERIFIED' and rc.lift==original.lift and not race.candidate)
 transition.S2.network='new-confirmed';race:observe(C,transition,rc,3)
