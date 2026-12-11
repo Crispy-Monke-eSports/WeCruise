@@ -35,6 +35,9 @@ assert(not m.approachTransitSettled and g.transitDescent and g.speedLimit==C.app
 s.y=146.18;s.vyWorld=0
 g=goal(.1);g=goal(C.approachEntryDwell+.05)
 assert(m.approachTransitSettled)
-g=goal(.1,130)
+-- Raise the surface while retaining 25 blocks of hull clearance: a
+-- qualified change of altitude, not a deliberately obstructed radar scan.
+local raisedGround=s.y+s.radar.lowest-25
+g=goal(.1,raisedGround)
 assert(not m.approachTransitSettled and g.y>146.18 and g.speedLimit==C.approachDescentSpeed,'higher terrain requires renewed qualification')
 print('PASS: settled transit speed, vertical hysteresis and terrain requalification')
