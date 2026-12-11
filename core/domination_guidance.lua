@@ -219,6 +219,59 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if protected.radarHold then return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING') end
  return checked
 end
+-- REALIGN may be unable to turn even when the ship is stationary and
+-- vertical clearance is available. Propose only a bounded vertical escape
+-- through the existing live guard, never a new actuator authority.
+local function realignEscape(m,s,g)
+ if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.liftHold or m.localManeuver or m.siteSearch then
+  m.realignBlockedSince=nil;m.realignEscape=nil;return nil
+ end
+ local checked=V.protect(s,g)
+ local blocked=checked.radarHoldReason=='SWEPT_TURN_CLEARANCE'
+ local e=m.realignEscape
+ if not blocked and not e then m.realignBlockedSince=nil;return nil end
+ local function hold(reason)
+  m.message='REALIGN: '..reason
+  return {x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,realignEscapeStatus=reason}
+ end
+ local function preserveHeight()
+  if m.approachTransitY then
+   m.approachTransitY=math.max(m.approachTransitY,s.y)
+   m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
+  else m.effectiveCruiseY=math.max(P.cruise(m),s.y) end
+ end
+ local function stop(reason)
+  if e then preserveHeight() end
+  m.realignEscape=nil;m.realignBlockedSince=nil
+  return hold(reason)
+ end
+ local gaps=R.clearances(s);local lift=P.lift(s)
+ local qualified=gaps.ready and P.physics(s) and not s.brakeUnavailable and lift and lift.headroom>=P.reserveRequired(s,false)
+  and s.speed<=.2 and math.abs(s.yawRate)<=.25 and s.tilt<2 and finite(gaps.down) and gaps.down>=C.maneuverMinClearance
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  if not finite(gaps[n]) or gaps[n]<10 then qualified=false end
+ end
+ for n,h in pairs(s.radar and s.radar.hits or {}) do
+  if h.kind=='ship' and not n:match('^down_') then qualified=false end
+ end
+ if not e then
+  if not m.realignBlockedSince or s.time<m.realignBlockedSince then m.realignBlockedSince=s.time end
+  if s.time-m.realignBlockedSince<3 then return hold('waiting for turning clearance') end
+  if not qualified or math.abs(s.vyWorld)>.15 then return hold('no qualified vertical alternative') end
+  if (m.realignEscapeAttempts or 0)>=3 then return hold('vertical escape budget exhausted') end
+  local target=s.y+8
+  if target>C.guardY or not finite(gaps.up) or gaps.up<target-s.y+10 then return hold('roof blocks vertical alternative') end
+  e={y=target,started=s.time};m.realignEscape=e;m.realignEscapeAttempts=(m.realignEscapeAttempts or 0)+1
+ end
+ if s.time<e.started or s.time-e.started>40 then return stop('vertical escape timeout') end
+ if not qualified or not finite(gaps.up) or gaps.up<math.max(0,e.y-s.y)+10 then return stop('vertical escape evidence lost') end
+ if s.y>=e.y-.2 and math.abs(s.vyWorld)<=.15 then return stop('vertical escape complete; recheck turn') end
+ local escape=hold('verified vertical escape')
+ escape.y=math.max(s.y,e.y);escape.cruiseAltitudeHold=true
+ local protected=V.protect(s,escape)
+ if protected.radarHold or protected.radarClimbBlocked then return stop('vertical escape rejected by live guard') end
+ return escape
+end
 function G.navigate(M,m,s,gas)
  m.departBlocker=nil;m.arrivalBlocker=nil
  if not m.dest then
@@ -421,7 +474,7 @@ function G.navigate(M,m,s,gas)
    -- Already aligned departure can start without an unnecessary stationary dwell.
    if safe then m.alignSince=m.alignSince or s.time else m.alignSince=nil end
    if safe and (m.alignSince and s.time-m.alignSince>=C.alignSettle or (not m.aligned and courseError<0.1 and math.abs(s.yawRate)<0.1)) then
-    m.phase='CRUISE';m.aligned=true;m.alignSince=nil
+    m.phase='CRUISE';m.aligned=true;m.alignSince=nil;m.realignEscape=nil;m.realignBlockedSince=nil
    else
     g.heading=course;g.y=approachY;g.alignTurn=true;g.brakeOnly=true;g.preferGas500=false
     m.message='Aligning for cruise - braking translation'
@@ -434,6 +487,8 @@ function G.navigate(M,m,s,gas)
      g.heading=s.heading;g.alignTurn=false;g.overlapTurn=nil;g.brakeOnly=true;g.y=math.min(C.guardY,math.max(s.y,radar.surfaceRefY+C.takeoffClearance));m.alignSince=nil
      m.message='Low clearance - climb before turning'
     end
+    local escape=g.alignTurn and realignEscape(m,s,g)
+    if escape then return escape end
     return profile(s,g,false)
    end
   end
