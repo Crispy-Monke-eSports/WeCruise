@@ -10,7 +10,7 @@ local g,d=s:evaluate(pose,intent,ctx,1.1)
 assert(d.mode=='NORMAL' and d.permissions.translate and d.permissions.stabilize and d.permissions.brake)
 assert(d.validUntil==1.5 and d.generation==4 and d.sensorRevision==3)
 assert(S.valid(d,pose,4,1.2,{}) and not S.valid(d,pose,5,1.2,{}) and not S.valid(d,pose,4,1.51,{}))
-assert(not S.valid(d,pose,4,1.2,{blockDrive=true}))
+local valid,reason=S.valid(d,pose,4,1.2,{blockDrive=true});assert(not valid and reason=='HARDWARE_AUTHORITY')
 ctx.bootResume=true;ctx.movementAuthorized=false
 g,d=s:evaluate(pose,intent,ctx,1.1)
 assert(d.mode=='RECOVERY' and not d.permissions.translate and not d.permissions.rotate and d.permissions.brake and g.recoveryHold and g.brakeOnly and g.emergencyBrake and g.rotationBlocked and g.descentLimit==0)

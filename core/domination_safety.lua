@@ -134,9 +134,11 @@ function S:view() return self.last end
 -- Recheck the lease at each actuator write. A newer radar scan can invalidate
 -- a previously feasible command, without requiring identical scan IDs.
 function S.valid(d,pose,generation,now,health,out)
- if not d or d.generation~=generation or not Estimator.fresh(pose,now)
-  or now<d.producedAt or now>d.validUntil or pose.poseRevision~=d.poseRevision then return false end
- if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false end
+ if not d or d.generation~=generation then return false,'GENERATION' end
+ if not Estimator.fresh(pose,now) then return false,'POSE_INVALID_OR_STALE' end
+ if now<d.producedAt or now>d.validUntil then return false,'LEASE_EXPIRED' end
+ if pose.poseRevision~=d.poseRevision then return false,'POSE_REVISION' end
+ if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
  -- Intentional crash pulses are not collision-limited. Pose freshness,
  -- real hardware health and the generation lease above remain mandatory.
  if d.goal and d.goal.testActuation then return true end
@@ -148,24 +150,25 @@ function S.valid(d,pose,generation,now,health,out)
     if limit<(old or math.huge)-.01 then
      local w=out and Mix.wrench(out)
      local demand=w and ({fore=w.forward,aft=-w.forward,port=w.side,starboard=-w.side})[n]
-     if not demand or demand>1e-8 then return false end
+     if not demand or demand>1e-8 then return false,'AXIS_LIMIT_'..n end
     end
    end
   end
-  if not safe or (not d.goal.radarHold and safe.radarHold)
-   or (not d.goal.rotationBlocked and safe.rotationBlocked)
-   or (d.goal.turnSideAuthorized and not safe.turnSideAuthorized)
-   or (not d.goal.radarClimbBlocked and safe.radarClimbBlocked)
-   or (not d.goal.radarDescentBlocked and safe.radarDescentBlocked)
-   or (d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)))
-   or (not d.goal.seaRecovery and safe.seaRecovery)
-   or (d.goal.reverseAuthorized and not safe.reverseAuthorized)
-   or (d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y)
-   or (d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking)
-   or (A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge))
-   or (A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01)
-   or (A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01)
-   or (A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01) then return false end
+  if not safe then return false,'NO_SAFE_GOAL' end
+  if not d.goal.radarHold and safe.radarHold then return false,'RADAR_HOLD' end
+  if not d.goal.rotationBlocked and safe.rotationBlocked then return false,'ROTATION_BLOCKED' end
+  if d.goal.turnSideAuthorized and not safe.turnSideAuthorized then return false,'TURN_ASSIST_REVOKED' end
+  if not d.goal.radarClimbBlocked and safe.radarClimbBlocked then return false,'CLIMB_BLOCKED' end
+  if not d.goal.radarDescentBlocked and safe.radarDescentBlocked then return false,'DESCENT_BLOCKED' end
+  if d.goal.arrivalAligned and (not safe.arrivalAligned or not V.arrivalSafe(pose,d.goal)) then return false,'ARRIVAL_PERMISSION_LOST' end
+  if not d.goal.seaRecovery and safe.seaRecovery then return false,'SEA_FLOOR_RECOVERY' end
+  if d.goal.reverseAuthorized and not safe.reverseAuthorized then return false,'REVERSE_REVOKED' end
+  if d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y then return false,'ARRIVAL_FLOOR_RAISED' end
+  if d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking then return false,'ARRIVAL_BRAKING' end
+  if A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge) then return false,'PRECISION_CAP' end
+  if A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01 then return false,'HORIZONTAL_SPEED_CAP' end
+  if A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01 then return false,'FORWARD_MANEUVER_CAP' end
+  if A.finite(safe.sideManeuverSpeed) and safe.sideManeuverSpeed<(d.goal.sideManeuverSpeed or math.huge)-.01 then return false,'SIDE_MANEUVER_CAP' end
  end
  return true
 end

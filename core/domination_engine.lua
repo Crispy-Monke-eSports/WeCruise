@@ -263,30 +263,30 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
  local observed=initial;local before=State.copy(E.cmd)
  local function reject(reason) if onReject then onReject(reason) end;return false end
  return function()
-  if original and not original(out) then return reject('SAFETY_LEASE') end
+  if original then local ok,reason=original(out);if not ok then return reject(reason or 'SAFETY_LEASE') end end
   -- Rotor evidence can change independently of the RSC health revision.
   if not initialDegraded and E.healthForFlight(os.clock()).degraded
    and math.max(math.abs(out.M1 or 0),math.abs(out.M2 or 0),math.abs(out.T1 or 0))>C.degradedMax then return reject('HARDWARE_DEGRADED') end
   local h=E.health
-  if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return false end
+  if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return reject('HEALTH_STALE') end
   if h==observed then return true end
-  if not A.finite(h.time) then return false end
+  if not A.finite(h.time) then return reject('HEALTH_UNAVAILABLE') end
   local function value(map,n) return map and map[n] or nil end
   for _,n in ipairs(names) do
    local prior=observed.availability and observed.availability[n]~=false
    local current=h.availability and h.availability[n]~=false
-   if prior~=current or (observed.commandable and observed.commandable[n])~=(h.commandable and h.commandable[n]) then return false end
+   if prior~=current or (observed.commandable and observed.commandable[n])~=(h.commandable and h.commandable[n]) then return reject('MOTOR_AVAILABILITY') end
    local prevMotor=(observed.topology or observed.motors or {})[n]
    local motor=(h.topology or h.motors or {})[n]
    if prevMotor and motor then
-    if prevMotor.network~=nil and motor.network~=nil and prevMotor.network~=motor.network then return false end
-    if prevMotor.anchor~=nil and motor.anchor~=nil and prevMotor.anchor~=motor.anchor then return false end
+    if prevMotor.network~=nil and motor.network~=nil and prevMotor.network~=motor.network then return reject('NETWORK_CHANGED') end
+    if prevMotor.anchor~=nil and motor.anchor~=nil and prevMotor.anchor~=motor.anchor then return reject('NETWORK_ANCHOR_CHANGED') end
    end
    local old=value(observed.stressCaps,stressGroup(n))
    local cap=value(h.stressCaps,stressGroup(n))
    -- Raw test overrides can exceed normal hard caps, never evade a
    -- newly tightened measured stress cap in the middle of a write.
-   if cap and (not old or cap<old) and math.abs(out[n] or 0)>cap then return false end
+   if cap and (not old or cap<old) and math.abs(out[n] or 0)>cap then return reject('STRESS_CAP_'..stressGroup(n)) end
   end
   for id,prior in pairs(observed.kinetic or {}) do
    local current=h.kinetic and h.kinetic[id]
@@ -295,7 +295,7 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
    if not current and (h.kineticStatus=='CAPACITY_CHANGED_OR_LOW' or h.kineticStatus=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
    if current then
    for n,m in pairs(prior.motors) do
-    if not current.motors[n] or current.motors[n].cost~=m.cost then return false end
+    if not current.motors[n] or current.motors[n].cost~=m.cost then return reject('KINETIC_COEFFICIENT_OR_TOPOLOGY') end
    end
    for n in pairs(current.motors) do if not prior.motors[n] then return reject('KINETIC_TOPOLOGY') end end
    end
@@ -306,6 +306,7 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
  end
 end
 local flightModel={}
+local lastMotion
 local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
@@ -350,8 +351,17 @@ function E.update(s,g,lease,decision,generation)
  local leaseReason
  local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
+ local motion={verticalReference=diag.desiredV,referenceAcceleration=diag.components and diag.components.vertical and diag.components.vertical.referenceAcceleration}
+ local prior=lastMotion;local elapsed=prior and s.time-prior.time
+ if prior and prior.generation==generation and prior.source==s.linearSource and elapsed>=.02 and elapsed<=C.sensorTimeout and s.hasPoseInterval
+  and A.finite(s.vxWorld) and A.finite(s.vyWorld) and A.finite(s.vzWorld) and A.finite(prior.vx) and A.finite(prior.vy) and A.finite(prior.vz) then
+  motion.acceleration={x=(s.vxWorld-prior.vx)/elapsed,y=(s.vyWorld-prior.vy)/elapsed,z=(s.vzWorld-prior.vz)/elapsed}
+  if prior.acceleration then motion.jerk={x=(motion.acceleration.x-prior.acceleration.x)/elapsed,y=(motion.acceleration.y-prior.acceleration.y)/elapsed,z=(motion.acceleration.z-prior.acceleration.z)/elapsed} end
+  motion.interval=elapsed
+ end
+ lastMotion={time=s.time,generation=generation,source=s.linearSource,vx=s.vxWorld,vy=s.vyWorld,vz=s.vzWorld,acceleration=motion.acceleration}
  E.controlObservation=observation
- Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation})
+ Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation,motion=motion,leaseRejection=leaseReason})
  Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale,
   poseRevision=observation.poseRevision,decisionRevision=observation.decisionRevision,generation=observation.generation})
  if stale or not ok then

@@ -211,6 +211,7 @@ function K.protect(s,g)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
    or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
+   or not A.finite(g.approachSampleX) or not A.finite(g.approachSampleZ)
   local stop=brake(speed,P.brake(s),C.brakeDelay)
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true end

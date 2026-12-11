@@ -26,4 +26,8 @@ assert(g.y>=V.floorY(s)+C.dynamicCruiseBuffer)
 s.radar.groups.port.ready=false
 local safe=V.protect(s,g)
 assert(safe.radarHold and not safe.curvedApproach and not safe.transitDescent and safe.descentLimit==0)
+H.refresh(s);s.y=165;s.speed=4;s.vzWorld=4;H.refresh(s)
+local level=M.new();assert(M.start(level,{x=0,z=190,heading=-142,clearance=10},s));level.phase='ALT_HOLD';level.effectiveCruiseY=165
+local entry=M.step(level,s,{ready=true,time=1},{collective=48,saturated=false},1)
+assert(entry.travel and not entry.curvedApproach and entry.speedLimit<=C.approachDescentSpeed,'prepare turn entry before the curve, including level flight')
 print('PASS: forward-only terminal path, tangent heading, bounded curvature and live corridor revocation')

@@ -31,7 +31,8 @@ end
 -- or move the charged RPM baseline. Only a verified new anchor credits reductions.
 function K.retain(anchor,motors,meters,now)
  if not anchor or not A.finite(anchor.time) or now<anchor.time or now-anchor.time>C.healthTimeout then return nil,'EXPIRED' end
- for _,group in pairs(anchor.budgets) do
+ local retained={}
+ for key,group in pairs(anchor.budgets) do
   local meter=meters and meters[group.network]
   if not meter or not A.finite(meter.used) or not A.finite(meter.capacity) then return nil,'METER_UNAVAILABLE' end
   if meter.capacity~=group.capacity or meter.used>=meter.capacity*(1-C.kineticHeadroom) then return nil,'CAPACITY_CHANGED_OR_LOW' end
@@ -40,8 +41,13 @@ function K.retain(anchor,motors,meters,now)
    local idle=m and meter.idle and meter.idle[n] and m.network==nil and m.target==0 and m.speed==0 and m.hasSource==false
    if not m or m.error or m.overstress~=false or (m.network~=group.network and not idle) then return nil,'TOPOLOGY_OR_HEALTH_CHANGED' end
   end
+  local view={};for k,v in pairs(group) do view[k]=v end
+  -- A newer, incoherent meter can restrict further increases but cannot
+  -- move the measurement anchor or credit a reduction.
+  view.observedRoom=math.max(0,meter.capacity*(1-C.kineticHeadroom)-meter.used)
+  retained[key]=view
  end
- return anchor.budgets,'RETAINED'
+ return retained,'RETAINED'
 end
 -- Parallel writes cannot spend a pending reduction. Check the peak of
 -- acknowledged starting commands and the candidate. A pure reduction
@@ -60,7 +66,7 @@ function K.forCommands(budgets,commanded)
    spent=spent+(prior-m.prior)*m.cost
    g.motors[n]={prior=prior,cost=m.cost}
   end
-  g.room=math.max(0,group.room-spent);out[id]=g
+  g.room=math.min(math.max(0,group.room-spent),group.observedRoom or math.huge);out[id]=g
  end
  return out
 end
@@ -75,7 +81,7 @@ function K.transitionFeasible(before,after,budgets)
    existing=existing+old
    peak=peak+math.max(old,math.max(0,math.abs(b)-m.prior)*m.cost)
   end
-  if peak>math.max(group.room,existing)+1e-7 then return false end
+  if peak>math.max(group.room,existing)+1e-7 or peak-existing>(group.observedRoom or math.huge)+1e-7 then return false end
  end
  return true
 end

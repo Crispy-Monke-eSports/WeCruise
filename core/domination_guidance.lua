@@ -109,7 +109,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.message='Curved approach interrupted - braking and reacquiring'
   return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor),brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
  end
- if not qualified then return abort() end
+ if not qualified or lowY>s.y+.5 then return abort() end
  local q=Path.track(active,s)
  if q.crossTrack>C.approachCurveMaxError or math.abs(A.angle(q.heading,s.heading))>35 then return abort() end
  if dist<=1 and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=5 then
@@ -336,6 +336,14 @@ function G.navigate(M,m,s,gas)
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
+   -- Brake for the terminal turn even on a level approach. Do not wait
+   -- for a need to descend before making the curve's entry speed feasible.
+   local curveWindow=C.approachCurveDistance+P.stopDistance(s.speed,P.brake(s),C.brakeDelay)
+   if not parked and not m.approachCurveFailed and not m.testFlight and not m.arrivalReposition and not m.liftHold and not m.avoid and not m.avoidBlocked
+    and dist>=C.approachCurveMinDistance and dist<=curveWindow and courseError<=10 and math.abs(A.angle(m.arrivalHeading,s.heading))>=30
+    and P.lift(s) and P.lift(s).headroom>0 and G.turnDuringClimb(s,math.huge) then
+    g.speedLimit=C.approachDescentSpeed;m.message='Preparing entry speed for planned terminal turn'
+   end
    -- Begin a conservative transit descent before final docking alignment.
    -- This is never landing authorization: stop above a 30-block buffer.
    local lowY=ground and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer) or nil
