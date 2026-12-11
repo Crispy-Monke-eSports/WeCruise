@@ -107,7 +107,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  end
  if not active and (m.approachCurveFailed or m.approachCurveComplete or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
  local lowY=G.approachHeight(s,floor,ground)
- local lift=P.lift(s)
+ local lift=P.lift(s,active~=nil)
  local corridor,corridorReason=G.turnDuringClimb(s,math.huge)
  local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not lift and 'LIFT_RESERVE_UNKNOWN'
   or lift.headroom<=0 and 'LIFT_RESERVE_LOW' or not corridor and corridorReason or nil
@@ -178,6 +178,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local q=Path.track(active,s)
  local mismatch=q.crossTrack>C.approachCurveMaxError and 'CROSS_TRACK' or math.abs(A.angle(q.heading,s.heading))>35 and 'HEADING_TRACK' or nil
  local replanned=false
+ if mismatch and lift.quality=='RETAINED' then return abort(mismatch,true,true) end
  if mismatch then
   -- Replan from actual position, course and speed while still moving.
   -- The new goal must pass the same corrected swept/stopping guard below.
@@ -203,6 +204,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  -- Correct drift while there is still room, before the tracking abort band.
  speed=speed*A.clamp(1-math.max(0,q.crossTrack-2)/C.approachCurveMaxError,.4,1)
  if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,brake,C.brakeDelay)) end
+ local retained=lift.quality=='RETAINED'
  local lowReserve=lift.headroom<P.reserveRequired(s,true)
  if rising or lowReserve then speed=math.min(speed,math.max(C.approachDescentSpeed,s.speed)) end
  local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
@@ -213,8 +215,13 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   approachDirectSeconds=active.directSeconds,approachStatus=replanned and 'REPLANNED' or rising and 'ALTITUDE_CORRECTION' or lowReserve and 'LIFT_RESERVE_MANAGED' or q.finalStraight and 'FINAL_STRAIGHT' or 'TRACKING'}
  m.phase='ALT_HOLD';m.message=rising and 'Curved approach - correcting altitude' or 'Planned curved approach - coordinating heading, speed and altitude'
  local checked=profile(s,g,false)
+ if retained then
+  checked.approachSpeedTarget=math.min(checked.approachSpeedTarget,s.speed)
+  checked.y=math.max(s.y,y);checked.transitDescent=nil;checked.descentLimit=0
+  checked.climbLimit=math.min(checked.climbLimit,.35);checked.approachStatus='LIFT_RESERVE_RETAINED'
+ end
  if rising then checked.descentLimit=0;checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
- if lowReserve and not rising then checked.descentLimit=math.min(checked.descentLimit,math.max(.18,-s.vyWorld));checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
+ if lowReserve and not rising and not retained then checked.descentLimit=math.min(checked.descentLimit,math.max(.18,-s.vyWorld));checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
  local protected=V.protect(s,checked)
  if protected.radarHold then return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING') end
  return checked

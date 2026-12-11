@@ -15,7 +15,8 @@ end
 -- Estimate only spare propeller command authority, not total buoyancy or
 -- measured thrust. Gas/pressure/mass qualify it; observed acceleration is
 -- independently derived from consecutive fresh kinematic samples.
-function P.observeLift(state,s,gas,health,diag,now,bearings)
+function P.observeLift(state,s,gas,health,diag,now,bearings,generation)
+ if state.generation~=generation then state.anchor=nil;state.last=nil;state.acceleration=nil;state.generation=generation end
  local last=state.last
  local dt=last and s.time-last.time
  local acceleration
@@ -27,7 +28,10 @@ function P.observeLift(state,s,gas,health,diag,now,bearings)
  end
  state.acceleration=acceleration
  state.last=s.hasPoseInterval and A.finite(s.vyWorld) and {time=s.time,vy=s.vyWorld,source=s.linearSource} or nil
- local result={quality='UNKNOWN',estimatedAt=now,observedAcceleration=acceleration}
+ local result={quality='UNKNOWN',estimatedAt=now,observedAcceleration=acceleration,generation=generation}
+ -- Fail closed unless the complete snapshot below explicitly establishes
+ -- a bounded revision race; an unknown observation never refreshes a reserve.
+ local anchor=state.anchor;state.anchor=nil
  if diag and diag.testActuation then state.last=nil;state.acceleration=nil;result.observedAcceleration=nil;return result end
  local p=P.physics(s,now)
  local up=P.upProjection(s)
@@ -42,26 +46,55 @@ function P.observeLift(state,s,gas,health,diag,now,bearings)
  end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
- local headroom=0;local candidate={}
+ local headroom=0;local candidate={};local rows={};local race=false;local evidenceAt=health.time
  for n,m in pairs(health.motors or {}) do if A.finite(m.target) then candidate[n]=m.target end end
  for _,n in ipairs({'S1','S2','S3','S4'}) do candidate[n]=cap*C.liftSign[n] end
  Kinetic.limit(candidate,health.kinetic,nil,true)
  for _,name in ipairs({'S1','S2','S3','S4'}) do
   local motor=health.motors and health.motors[name]
-  if not motor or motor.error or motor.hasSource~=true or motor.overstress~=false
+  if not motor or motor.error or motor.overstress~=false
    or not A.finite(motor.target) or motor.target*C.liftSign[name]<0 or math.abs(motor.target)>C.liftMax then return result end
-  headroom=headroom+math.max(0,Mix.force(math.abs(candidate[name]))-Mix.force(math.abs(motor.target)))/4
+  local target=math.abs(motor.target)
+  if A.finite(motor.started) then evidenceAt=math.min(evidenceAt,motor.started) end
+  local incoherent=motor.inFlight or motor.identityCoherent==false
+  if incoherent then
+   -- Only an observed, still rotating network with the same identity and
+   -- a real write overlap can be treated as a race. It may nevertheless
+   -- be a real failure; the affected group's spare force is zero.
+   local old=anchor and anchor.rows[name]
+   if not old or old.network==nil or motor.network~=old.network or not A.finite(motor.speed) or math.abs(motor.speed)<.1
+    or type(motor.hasSource)~='boolean' then return result end
+   race=true;target=C.liftMax
+  elseif motor.hasSource~=true then return result end
+  rows[name]={network=motor.network,target=target}
+  headroom=headroom+math.max(0,Mix.force(math.abs(candidate[name]))-Mix.force(target))/4
  end
  result.rpmCap=cap;result.projection=up
  result.headroom=headroom*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
- result.quality=acceleration and 'OBSERVED' or 'ESTIMATED'
+ result.evidenceAt=evidenceAt
+ if race then
+  if not anchor or now<anchor.time or now-anchor.time>1.25 or anchor.generation~=generation then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
+  -- No credit for a lower command while the read/write fence is open.
+  -- This reserve is only for an already active curve; new departure,
+  -- new descent and acceleration remain forbidden.
+  result.headroom=math.min(result.headroom,anchor.headroom*.5)
+  result.quality='RETAINED';result.estimatedAt=anchor.time;result.evidenceAt=anchor.time;result.validUntil=anchor.time+1.25
+  state.anchor=anchor
+ else
+  result.quality=acceleration and 'OBSERVED' or 'ESTIMATED'
+  state.anchor={time=evidenceAt,generation=generation,headroom=result.headroom,rows=rows}
+ end
  return result
 end
-function P.lift(s)
+function P.lift(s,active)
  local r=s.liftReserve
  local now=s.observedAt or s.time
- if r and r.quality~='UNKNOWN' and A.finite(r.estimatedAt) and A.finite(now) and math.abs(now-r.estimatedAt)<=C.sensorTimeout
-  and A.finite(r.headroom) then return r end
+ if not r or not A.finite(now) or not A.finite(r.estimatedAt) or not A.finite(r.headroom)
+  or (s.liftGeneration~=nil and r.generation~=s.liftGeneration) then return nil end
+ if r.quality=='RETAINED' then
+  if active and A.finite(r.validUntil) and now>=r.estimatedAt and now<=r.validUntil then return r end
+ elseif (r.quality=='ESTIMATED' or r.quality=='OBSERVED') and math.abs(now-r.estimatedAt)<=C.sensorTimeout
+  and (not A.finite(r.evidenceAt) or now>=r.evidenceAt and now-r.evidenceAt<=C.healthTimeout) then return r end
 end
 function P.factor(s)
  local p=P.physics(s);local pressure=A.finite(s.pressure) and A.clamp(s.pressure/C.pressureReference,.1,1) or .5

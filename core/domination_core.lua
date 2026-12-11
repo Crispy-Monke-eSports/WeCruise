@@ -221,9 +221,10 @@ end
 local function freshBrakePose(s)
  if not s then return nil end
  local braking=E.brakingEnvelope(os.clock())
- if braking==s.braking then return s end
+ if braking==s.braking and (s.liftGeneration==nil or s.liftGeneration==flight.generation) then return s end
  local view={};for k,v in pairs(s) do view[k]=v end
  view.braking=braking;view.brakeUnavailable=P.brakeUnavailable(braking)
+ if s.liftGeneration~=nil and s.liftGeneration~=flight.generation then view.liftReserve=nil;view.liftGeneration=flight.generation end
  return view
 end
 local function evaluateRecorded(s,intent)
@@ -249,7 +250,7 @@ local function stabilize()
   else
    local test=flight:view().testFlight
    if test and not Test.measuring(test) then liftState={}
-   else s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock(),E.bearingState or {}) end
+   else s.liftGeneration=flight.generation;s.liftReserve=P.observeLift(liftState,s,E.gas,E.health,E.diag,os.clock(),E.bearingState or {},flight.generation) end
    sample=estimator:publishPose(s,start,os.clock());s=sample;radar=s.radar
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)

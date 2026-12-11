@@ -205,8 +205,9 @@ function K.protect(s,g)
  -- room to stop and sweep in EVERY observed direction on each fast tick.
  local curveBlocked=false
  if g.curvedApproach then
+  local curveLift=P.lift(s,true)
   curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
-   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<=0
+   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not curveLift or curveLift.headroom<=0
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
    or not A.finite(g.y) or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
@@ -254,9 +255,14 @@ function K.protect(s,g)
   -- A heading disagreement with an otherwise clear swept corridor calls
   -- for a lower reference and replanning, not an emergency stop.
   if turnAngle>25 then safe.approachSpeedTarget=safe.approachSpeedTarget*A.clamp((45-turnAngle)/20,0,1) end
-  if P.lift(s) and P.lift(s).headroom<P.reserveRequired(s,true) then
+  if curveLift and curveLift.headroom<P.reserveRequired(s,true) then
    safe.approachSpeedTarget=math.min(safe.approachSpeedTarget,math.max(C.approachDescentSpeed,speed))
    safe.descentLimit=math.min(safe.descentLimit or C.transitSinkMax,math.max(.18,-vy))
+  end
+  if curveLift and curveLift.quality=='RETAINED' then
+   safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or speed,speed)
+   safe.y=math.max(s.y,safe.y or s.y);safe.transitDescent=nil;safe.descentLimit=0
+   safe.climbLimit=math.min(safe.climbLimit or .35,.35);safe.approachStatus='LIFT_RESERVE_RETAINED'
   end
  end
  local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
