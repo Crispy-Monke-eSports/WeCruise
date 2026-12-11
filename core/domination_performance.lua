@@ -42,12 +42,15 @@ function P.observeLift(state,s,gas,health,diag,now,bearings)
  end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
- local headroom=0
+ local headroom=0;local candidate={}
+ for n,m in pairs(health.motors or {}) do if A.finite(m.target) then candidate[n]=m.target end end
+ for _,n in ipairs({'S1','S2','S3','S4'}) do candidate[n]=cap*C.liftSign[n] end
+ Kinetic.limit(candidate,health.kinetic,nil,true)
  for _,name in ipairs({'S1','S2','S3','S4'}) do
   local motor=health.motors and health.motors[name]
   if not motor or motor.error or motor.hasSource~=true or motor.overstress~=false
    or not A.finite(motor.target) or motor.target*C.liftSign[name]<0 or math.abs(motor.target)>C.liftMax then return result end
-  headroom=headroom+math.max(0,Mix.force(cap)-Mix.force(math.abs(motor.target)))/4
+  headroom=headroom+math.max(0,Mix.force(math.abs(candidate[name]))-Mix.force(math.abs(motor.target)))/4
  end
  result.rpmCap=cap;result.projection=up
  result.headroom=headroom*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
@@ -67,8 +70,8 @@ end
 -- Project existing reactive/predictive actuator limits, with no new
 -- hardware reads. Account for the opposite axis/lift RPM already commanded:
 -- a proposed decrease provides no credit while hardware writes can yield.
-function P.brakingEnvelope(h,coefficient,stale,degraded)
- local env={version=1,coefficient=coefficient,main=0,side=0}
+function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings)
+ local env={version=1,coefficient=coefficient,sideCoefficient=sideCoefficient,main=0,side=0}
  if stale or h.blockDrive or h.gyroFault then
   env.reason=stale and 'HEALTH_STALE' or 'DRIVE_BLOCKED';return env
  end
@@ -89,6 +92,11 @@ function P.brakingEnvelope(h,coefficient,stale,degraded)
  end
  if available.M1~=false and available.M2~=false then env.main=math.min(1,wrench('main',1),wrench('main',-1)) end
  if available.T1~=false then env.side=math.min(1,wrench('side',1),wrench('side',-1)) end
+ local groups=bearings and bearings.groups or {}
+ if groups.M1 then env.main=env.main*.5 end
+ if groups.M2 then env.main=env.main*.5 end
+ if groups.M1 and groups.M2 then env.main=0 end
+ if groups.T1 then env.side=0 end
  return env
 end
 function P.brakeUnavailable(env)
@@ -104,9 +112,13 @@ function P.brake(s,emergency,axis)
  local learned=env and env.coefficient
  if (not env or env.legacy) and A.finite(s.brakeFactor) then calibration=calibration*A.clamp(s.brakeFactor,0,1) end
  if A.finite(learned) then calibration=math.min(calibration,math.max(0,learned)) end
+ if axis=='side' then
+  calibration=calibration*(C.sideBrakeRatio or .05)
+  if env and A.finite(env.sideCoefficient) then calibration=math.min(calibration,math.max(0,env.sideCoefficient)) end
+ end
  local power=env and (axis=='side' and env.side or env.main)
  local fraction=A.finite(power) and A.clamp(power,0,1) or (env and 0 or 1)
- local nominal=calibration*P.factor(s)*fraction*(axis=='side' and (C.sideBrakeRatio or .05) or 1)
+ local nominal=calibration*P.factor(s)*fraction
  return nominal>0 and nominal or 1e-9 -- positive sentinel for stopping equations
 end
 function P.brakeWeaker(previous,next)
@@ -115,6 +127,7 @@ function P.brakeWeaker(previous,next)
  local before=previous.coefficient or math.huge
  local after=next.coefficient or math.huge
  return next.main<previous.main or next.side<previous.side or after<before
+  or (next.sideCoefficient or math.huge)<(previous.sideCoefficient or math.huge)
 end
 function P.turn(s)
  local p=P.physics(s);local row=p and p.inertia and p.inertia[2];local inertia=type(row)=='table' and row[2]
@@ -326,9 +339,9 @@ end
 -- Bounded observations of one Domination, not an extra control authority.
 -- Readback is an RPM setpoint, not measured thrust. Rates come from pose;
 -- learn only if there are no signs of stalled/overloaded drive or saturation.
-local adaptable={'accel','brake','yaw','vertical','mainForward','mainReverse','sidePositive','sideNegative'}
+local adaptable={'accel','brake','yaw','vertical','mainForward','mainReverse','sidePositive','sideNegative','sideBrakePositive','sideBrakeNegative'}
 local motors={'M1','M2','S1','S2','S3','S4','T1'}
-local coefficients={accel=4,brake=5,yaw=45,vertical=4,mainForward=256,mainReverse=256,sidePositive=1000,sideNegative=1000}
+local coefficients={accel=4,brake=5,yaw=45,vertical=4,mainForward=256,mainReverse=256,sidePositive=1000,sideNegative=1000,sideBrakePositive=4,sideBrakeNegative=4}
 local function whenFresh(timestamp,now,window)
  return A.finite(timestamp) and timestamp<=now and now-timestamp<=window
 end
@@ -355,7 +368,10 @@ local function modelRow(s,g,d,h,gas,cmd,now,generation)
     (math.abs(m.target)<=5 or m.hasSource==true and A.finite(m.speed) and math.abs(m.speed)>=.1)) then return end
  end
  local heading=math.rad(s.heading)
- return {time=s.time,mass=physics.mass,pressure=s.pressure,gas=gas.volume,factor=P.factor(s),
+ local rotor=h.propulsion;local lateral=rotor and rotor.groups and rotor.groups.T1
+ local qualifiedSide=rotor and rotor.quality=='OBSERVED' and whenFresh(rotor.time,now,1.5) and lateral and lateral.count==2
+  and h.bearingCommands and A.finite(h.bearingCommands.T1) and math.abs(h.bearingCommands.T1-rows.T1.target)<=C.motorTolerance
+ return {sideThrust=qualifiedSide and lateral.force[1] or nil,sideThrustTime=qualifiedSide and rotor.time or nil,time=s.time,mass=physics.mass,pressure=s.pressure,gas=gas.volume,factor=P.factor(s),
   forward=s.vxWorld*math.sin(heading)+s.vzWorld*math.cos(heading),
   side=s.vxWorld*math.cos(heading)-s.vzWorld*math.sin(heading),
   vertical=s.vyWorld,yaw=s.yawRate,heading=s.heading,
@@ -368,7 +384,7 @@ local function modelRow(s,g,d,h,gas,cmd,now,generation)
   noTranslate=g.noTranslate,generation=generation}
 end
 local function measure(state,key,value,now)
- if not A.finite(value) or value<0 or (key~='brake' and value==0) or value>coefficients[key] then return end
+ if not A.finite(value) or value<0 or (key~='brake' and key~='sideBrakePositive' and key~='sideBrakeNegative' and value==0) or value>coefficients[key] then return end
  local entry=state[key]
  if not entry or now-entry.at>45 then
   entry={n=1,mean=value,error=0,at=now};state[key]=entry
@@ -379,10 +395,11 @@ local function measure(state,key,value,now)
   entry.error=entry.error+(math.abs(delta)-entry.error)/math.min(8,entry.n)
   entry.at=now
  end
- if key=='brake' and entry.n>=6 and entry.error<math.max(.02,.35*entry.mean) then
+ if (key=='brake' or key=='sideBrakePositive' or key=='sideBrakeNegative') and entry.n>=6 and entry.error<math.max(.02,.35*entry.mean) then
   -- Poor or absent response stays relevant until explicit service/reboot.
   -- Expiring the descriptive fit never makes the envelope optimistic again.
-  state.brakeCeiling=math.min(state.brakeCeiling or math.huge,math.max(0,.75*(entry.mean-entry.error)))
+  local ceiling=key..'Ceiling'
+  state[ceiling]=math.min(state[ceiling] or math.huge,math.max(0,.75*(entry.mean-entry.error)))
  end
  state.dirty=true
 end
@@ -420,6 +437,17 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
       math.abs(q.main/q.forward)*math.sqrt(factor/C.localSideReferenceFactor),now)
     end
    end
+   -- Signed lateral braking requires actual counter-thrust from a fresh
+   -- independent bearing sample. Never infer it solely from RSC RPM.
+   if straight and math.abs(q.main)<16 and math.abs(q.forward)<.25 and q.side*prev.side>0
+    and math.abs(q.side)>.08 and q.side*q.sideRPM<0 and A.finite(q.sideThrust) and q.side*q.sideThrust<0
+    and q.sideThrustTime~=state.lastSideBrakeSample and math.abs(q.sideRPM)>=32 and math.abs(ds)<=4 then
+    local response=-ds*(q.side>0 and 1 or -1)/factor
+    if response<=.01 or math.abs(q.sideRPM)>=.9*C.sideMax then
+     measure(state,q.side>0 and 'sideBrakePositive' or 'sideBrakeNegative',math.max(0,response),now)
+     state.lastSideBrakeSample=q.sideThrustTime
+    end
+   end
    if q.sideTravel and straight and math.abs(q.main)<16 and math.abs(q.forward)<.25 and q.side*q.sideRPM>0
      and math.abs(q.side)>.08 and math.abs(ds)<.06 and math.abs(q.sideRPM)>=16 and math.abs(q.sideRPM)<C.sideMax-8 then
     measure(state,q.side>0 and 'sidePositive' or 'sideNegative',
@@ -447,7 +475,7 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
   for _,k in ipairs(adaptable) do
    local t=state[k]
    if t and t.n>=6 and t.error<(k=='brake' and math.max(.02,.35*t.mean) or .35*t.mean) then
-    output[k]=k=='brake' and state.brakeCeiling or t.mean
+    output[k]=(k=='brake' or k=='sideBrakePositive' or k=='sideBrakeNegative') and state[k..'Ceiling'] or t.mean
     output.quality[k]={count=t.n,residual=t.error,lastObservation=t.at}
    end
   end

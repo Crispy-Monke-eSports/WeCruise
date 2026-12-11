@@ -18,6 +18,7 @@ function K.budgets(motors,meters)
      else rows[n]={prior=math.abs(m.target),cost=coeff} end
     elseif r.impact and r.impact[n]~=nil then complete=false end
    end
+   for n in pairs(r.impact or {}) do if not rows[n] then complete=false end end
    if complete and next(rows) then
     out[type(id)..':'..tostring(id)]={room=math.max(0,r.capacity*(1-C.kineticHeadroom)-r.used),motors=rows,provisional=r.provisional or nil}
    end

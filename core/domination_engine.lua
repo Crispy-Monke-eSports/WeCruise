@@ -242,10 +242,13 @@ end
 -- movement permission. Harmless new polls do not cause propulsion churn;
 -- a batch is rechecked against tighter/new constraints before and after each
 -- yielding call and again before committing the completed cycle.
-local function allocationLease(initial,out,original)
+local function allocationLease(initial,out,original,initialDegraded)
  local observed=initial
  return function()
   if original and not original(out) then return false end
+  -- Rotor evidence can change independently of the RSC health revision.
+  if not initialDegraded and E.healthForFlight(os.clock()).degraded
+   and math.max(math.abs(out.M1 or 0),math.abs(out.M2 or 0),math.abs(out.T1 or 0))>C.degradedMax then return false end
   local h=E.health
   if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return false end
   if h==observed then return true end
@@ -288,9 +291,11 @@ function E.brakingEnvelope(now)
  local bearing=E.bearingState
  local degraded=not not (h.degraded or not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited)
  local coefficient=flightModel.brakeCeiling
+ local sideCoefficient=math.min(flightModel.sideBrakePositiveCeiling or math.huge,flightModel.sideBrakeNegativeCeiling or math.huge)
+ if sideCoefficient==math.huge then sideCoefficient=nil end
  local p=publishedBrake
- if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient then
-  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,env=P.brakingEnvelope(h,coefficient,stale,degraded)}
+ if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient or p.sideCoefficient~=sideCoefficient or p.bearing~=bearing then
+  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,sideCoefficient=sideCoefficient,bearing=bearing,env=P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearing)}
   publishedBrake=p
  end
  return p.env
@@ -303,18 +308,20 @@ function E.update(s,g,lease,decision,generation)
  -- Observe before issuing a new command, against the independently read
  -- previous verified targets. Do not retain or learn across stale leases.
  local now=os.clock()
+ local b=E.bearingState
+ if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=require('domination_mixer').physicalWrench(b.commands,s,b.rows,b.time) end
  if not flightModel.checked or now-flightModel.checked>=.45 then
   local ready=not lease or lease()
-  E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,E.health,E.gas,E.cmd,now,generation)
+  local observed={};for k,v in pairs(E.health) do observed[k]=v end
+  observed.propulsion=h.propulsion;observed.bearingCommands=b and b.commands
+  E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,observed,E.gas,E.cmd,now,generation)
  end
  h.flightModel=flightModel.control
- local b=E.bearingState
- if b and s.time>=b.time and s.time-b.time<C.bearingMaxAge then h.propulsion=require('domination_mixer').physicalWrench(b.commands,s,b.rows,b.time) end
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
- local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease),diag.testOverride and diag.testActuation or nil)
+ local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  E.controlObservation=observation
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation})
@@ -326,7 +333,9 @@ function E.update(s,g,lease,decision,generation)
   local c=E.controller
   c.main=(E.cmd.M1 or 0)/2+(E.cmd.M2 or 0)/2;c.side=E.cmd.T1 or 0
   c.yaw=((E.cmd.M1 or 0)-(E.cmd.M2 or 0))/2
-  c.vTrim,c.pTrim,c.rTrim,c.yTrim=0,0,0,0;c.desiredV=0
+  -- Preserve previously committed hover/attitude trim through an aborted
+  -- propulsion batch. Only unknown lift writes invalidate those integrators.
+  for _,n in ipairs({'S1','S2','S3','S4'}) do if E.cmd[n]==nil then c.vTrim,c.pTrim,c.rTrim=0,0,0;break end end
   E.diag=nil;E.collective=nil
  end
  if stale then
@@ -382,9 +391,10 @@ function E.pollBearings()
    local target=commands[motor]
    local expected=target and math.abs(target)*C.bearingRotationPerRPM or 0
    local stable=rev[motor]==revisions[motor] and not writing[motor] and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
-   if not r or not A.finite(r.rotation) then missing[#missing+1]=bn;groups[motor]='UNKNOWN';stallSince[bn]=nil
+   if not r or not A.finite(r.rotation) or not A.finite(r.thrust) then missing[#missing+1]=bn;groups[motor]='UNKNOWN';stallSince[bn]=nil
    elseif active and active<=started-C.bearingGrace and (math.abs(r.rotation)<C.bearingStopDegPerTick
-    or stable and math.abs(r.rotation)<expected*C.bearingMinimumFraction) then
+    or stable and (math.abs(r.rotation)<expected*C.bearingMinimumFraction
+     or math.abs(r.thrust)<expected*C.rotorForcePerDegree[C.liftSign[motor] and 'lift' or motor=='T1' and 'side' or 'main']*.25)) then
     local prior=stallSince[bn]
     if not prior or prior.active~=active then prior={active=active,since=now};stallSince[bn]=prior end
     if now-prior.since>=C.bearingStallDwell then stalled[#stalled+1]=motor..'/'..suffix;groups[motor]='LIMITED' end

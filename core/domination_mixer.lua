@@ -70,11 +70,11 @@ end
 local function fromForce(n,v)
  return sign(v)*limitOf(n)*(math.abs(v)/coefficient(n,v))^(1/exponent)
 end
-function M.wrench(out,nominal)
+function M.wrench(out,nominal,yawSide)
  local f1=signedForce('M1',out.M1 or 0,nominal)
  local f2=signedForce('M2',out.M2 or 0,nominal)
  local side=signedForce('T1',out.T1 or 0,nominal)
- local w={forward=(f1+f2)*.5*C.forwardSign,side=side*C.sideSign,yaw=(f1-f2)*.5*C.yawSign+side*C.alignAssistYaw,
+ local w={forward=(f1+f2)*.5*C.forwardSign,side=side*C.sideSign,yaw=(f1-f2)*.5*C.yawSign+side*(yawSide or C.alignAssistYaw),
   pitch=0,roll=0,collective=0}
  for i,n in ipairs(lift) do
   local rpm=(out[n] or 0)*C.liftSign[n]
@@ -105,6 +105,17 @@ local function localCOM(s)
  return out
 end
 M.localCOM=localCOM
+-- Normalize the physical T1 yaw arm to the calibrated main differential
+-- basis. Bound its effect; unknown COM keeps the established controller.
+function M.sideYawCoefficient(s)
+ local com=localCOM(s);if not com then return C.alignAssistYaw end
+ local main1,main2=rotorProfile.aft_port_1.mount,rotorProfile.aft_starboard_2.mount
+ local side1,side2=rotorProfile.aft_port_0.mount,rotorProfile.aft_starboard_3.mount
+ local arm=(main1[1]-main2[1])*.5
+ local sideArm=math.abs((side1[3]+side2[3])*.5+.5-com[3])
+ local k=sideArm*C.rotorForcePerDegree.side*C.sideMax/(arm*C.rotorForcePerDegree.main*C.mainMax)
+ return A.clamp(k,C.alignAssistYaw*.75,C.alignAssistYaw*1.25)
+end
 function M.physicalWrench(out,s,rows,observedAt)
  local com=localCOM(s);if not com then return nil end
  local result={quality=rows and 'OBSERVED' or 'MODEL',units='API-thrust, API-thrust*block',force={0,0,0},moment={0,0,0},center=com,time=observedAt or s.time,groups={},missing={}}
@@ -214,7 +225,7 @@ local function mainBounds(n,op,targets)
  return -max,max
 end
 local function fitMains(d,op,out)
- local yaw=(op.initialYaw or d.yaw)-signedForce('T1',out.T1)*C.alignAssistYaw
+ local yaw=(op.initialYaw or d.yaw)-signedForce('T1',out.T1)*(op.yawSide or C.alignAssistYaw)
  local common=d.forward*C.forwardSign;local diff=yaw*C.yawSign
  local lo1,hi1=mainBounds('M1',op,out);local lo2,hi2=mainBounds('M2',op,out)
  local l1,h1=signedForce('M1',lo1),signedForce('M1',hi1)
@@ -265,7 +276,7 @@ local function fitMains(d,op,out)
 end
 
 function M.allocate(d,op)
- op.override=op.override or {}
+ op.override=op.override or {};op.yawSide=M.sideYawCoefficient(op.pose)
  local fixed={}
  for _,n in ipairs(names) do if op.override[n]~=nil and exists(n,op) then fixed[n]=op.override[n] end end
  op.override=fixed
@@ -281,14 +292,14 @@ function M.allocate(d,op)
  limited=limited or mainsLimited
  local assistRPM
  if op.assistRPM and fixed.T1==nil and wantSide==0 and out.T1==0 then
-  local w=M.wrench(out)
+  local w=M.wrench(out,false,op.yawSide)
   local remaining=d.yaw-w.yaw
   if remaining*d.yaw>0 and remaining*w.yaw>=0 then
    local room=K.reservation(op.kinetic,out,'T1')
    local upper=math.min(cap('T1',op),room.T1 or C.sideMax,math.floor(op.assistRPM))
    -- Supplemental T1 fills an outstanding yaw demand. It never replaces
    -- differential main moment, drives against a side request, or overshoots.
-   assistRPM=sign(remaining)*math.min(upper,math.floor(math.abs(fromForce('T1',remaining/C.alignAssistYaw))))
+   assistRPM=sign(remaining)*math.min(upper,math.floor(math.abs(fromForce('T1',remaining/op.yawSide))))
    if assistRPM~=0 then out.T1=assistRPM end
   end
  end
@@ -303,10 +314,10 @@ function M.allocate(d,op)
   -- The second lift allocation must not sacrifice its attitude authority
   -- for a previously reserved normal-drive command. Retry only on budget
   -- pressure; the ordinary unconstrained calibrated path is unchanged.
-  if liftLimited and op.kinetic and not op.brakeFirst then
+  if liftLimited and op.kinetic then
    local desired=copy(held);local best,bestUse,bestScale=out,use,scale
    local function score(candidate,pitch,roll)
-    local w=M.wrench(candidate);return 16*((pitch-w.pitch)^2+(roll-w.roll)^2)+(d.collective-w.collective)^2
+    local w=M.wrench(candidate);return 16*((pitch-w.pitch)^2+(roll-w.roll)^2)+(op.brakeFirst and 0 or (d.collective-w.collective)^2)
    end
    local cost=score(out,p,r)
    for _,fraction in ipairs({.75,.5,.25,0}) do
@@ -325,7 +336,7 @@ function M.allocate(d,op)
   end
   limited=limited or liftLimited
  end
- local actual=M.wrench(out)
+ local actual=M.wrench(out,false,op.yawSide)
  local residual,unavailable={},{}
  for _,k in ipairs({'forward','side','yaw','pitch','roll','collective'}) do residual[k]=requested[k]-actual[k] end
  for _,n in ipairs(names) do if not exists(n,op) then unavailable[#unavailable+1]=n end end
@@ -335,7 +346,7 @@ function M.allocate(d,op)
   requested=requested,achieved=actual,residual=residual,limits={main=op.mainCap,side=op.sideCap,kinetic=limited or nil},
   infeasible=infeasible,motors=copy(out),unavailable=unavailable,assistRPM=assistRPM and assistRPM~=0 and assistRPM or nil,
   lift={pitchResidual=residual.pitch,rollResidual=residual.roll,collectiveResidual=residual.collective,infeasible=liftInfeasible},utilization=use,liftScale=scale}
- if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical end
+ if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical;diag.sideYawCoefficient=op.yawSide end
  return out,diag
 end
 return M

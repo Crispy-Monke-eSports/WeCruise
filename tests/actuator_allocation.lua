@@ -132,6 +132,11 @@ s.physics.time=s.time
 local physical=Mix.physicalWrench({M1=-256,M2=-256,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},s)
 assert(physical.quality=='MODEL' and physical.force[2]>0 and physical.force[3]>0 and math.abs(physical.moment[2])<1e-6)
 local lateral=Mix.physicalWrench({M1=0,M2=0,T1=256,S1=0,S2=0,S3=0,S4=0},s)
-assert(lateral.force[1]<0 and lateral.moment[2]>0 and math.abs(lateral.force[1]/physical.force[3]-.054)<.001)
+assert(lateral.force[1]<0 and lateral.moment[2]>0 and math.abs(math.abs(lateral.force[1]/physical.force[3])-.054)<.001)
 assert(Mix.physicalWrench({},s,{},s.time).quality=='PARTIAL')
+assert(Mix.sideYawCoefficient(s)>.18 and Mix.sideYawCoefficient(s)<.21)
+local demand2=demand(240,0,0,0,0,40)
+local budget2={shared={room=240,motors={M1={prior=0,cost=1},M2={prior=0,cost=1},S1={prior=0,cost=1},S2={prior=0,cost=1},S3={prior=0,cost=1},S4={prior=0,cost=1}}}}
+local fit,diag2=Mix.allocate(demand2,{kinetic=budget2,liftFeedforward=function(v)return 15*math.abs((v.M1 or 0)+(v.M2 or 0))/512,0 end})
+assert(K.feasible(fit,budget2) and math.abs(diag2.residual.pitch)<1.5)
 print('PASS: allocation saturation, signed trim, side leases, predictive counter-yaw, degraded lift and measured budgets')

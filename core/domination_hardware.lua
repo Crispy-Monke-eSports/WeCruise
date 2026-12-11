@@ -28,10 +28,15 @@ function H.kineticMeters()
   local net,meter=id,spec
   jobs[#jobs+1]=function()
    local ok,dev=pcall(peripheral.wrap,meter.name)
-   if ok and dev and optional(dev,'getNetworkId')==net then
-    local used=optional(dev,'getStress')
-    local capacity=optional(dev,'getStressCapacity')
-    rows[net]={used=used,capacity=capacity,impact=meter.impact,idle=meter.idle,provisional=meter.provisional}
+   if ok and dev then
+    local id=optional(dev,'getNetworkId')
+    if id~=nil then
+     local used,capacity
+     parallelJobs({function() used=optional(dev,'getStress') end,function() capacity=optional(dev,'getStressCapacity') end})
+     if optional(dev,'getNetworkId')==id then
+      rows[id]={used=used,capacity=capacity,impact=meter.impact,idle=meter.idle,provisional=meter.provisional,surveyNetwork=net}
+     end
+    end
    end
   end
  end
