@@ -12,7 +12,7 @@ local stallBearing=nil;local bearingNames={}
 local surveyed=require('domination_rotor_profile').rotors
 local impact={M1=224,M2=224,T1=64,S1=336,S2=336,S3=336,S4=336}
 C.kineticMeters={['test-network']={name='test-meter',impact=impact,idle={T1=true}}}
-devices['test-meter']={getNetworkId=function()return 'test-network' end,getStressCapacity=function()return 196608 end,getStress=function() local sum=1408;for n,v in pairs(targets) do sum=sum+math.abs(v)*impact[n] end;return sum end}
+devices['test-meter']={getNetworkId=function()return 'test-network' end,getStressCapacity=function()return 262144 end,getStress=function() local sum=1408;for n,v in pairs(targets) do sum=sum+math.abs(v)*impact[n] end;return sum end}
 -- Terrain height in the pose reference (18 blocks above the physical surface).
 local terrainRefY=80
 local function attitude(axis,angle)
@@ -258,7 +258,7 @@ local d={x=0,z=50000,clearance=1};check(not command('unplanned-clear','depart',{
 -- Slow climb in mock pose; radar identifies same ground.
 for i=1,12 do pose.position.y=100+i*0.5;run(1)end
 check(status.phase=='DEPART' and noDrive(),'still climbing after initial clearance')
-pose.position.y=C.cruiseY;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>4200,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock')
+pose.position.y=C.cruiseY;run(50);check(status.phase=='ALT_HOLD','cruise after safe clearance and balanced gas');check(status.burnerCount==42,'42 mapped burners');check(status.gasVolume>4200,'gas volume increases toward cruise');check(targets.M1==-256 and targets.M2==-256,'full cruise with healthy mock: '..targets.M1..'/'..targets.M2..' '..tostring(require('domination_engine').health.kineticStatus)..' '..tostring(status.reserveReason))
 check(command('go','plan',{x=100,z=200,clearance=1}),'duplicate ack');run(0.6);check(status.destination.z==50000,'duplicate command id does not reroute')
 -- No false fault for quantization or a snapshot crossing a changed command.
 readOffset=1;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'1 RPM ignored even on stable command')

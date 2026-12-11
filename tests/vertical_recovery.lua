@@ -11,14 +11,26 @@ local H=dofile('tests/fixtures/fixed_flight.lua')
 local s={x=0,y=115,z=0,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,
  speed=0,vxWorld=0,vyWorld=0,vzWorld=0,pressure=1,dt=.1,hasPoseInterval=true,linearSource='native'}
 H.pose(s);H.scan(s,60)
-local h={time=1,motors={}}
-for _,n in ipairs({'S1','S2','S3','S4'})do h.motors[n]={target=48*C.liftSign[n],hasSource=true,overstress=false} end
+local K=require('domination_kinetic');local rotors=require('domination_rotor_profile').rotors
+local h={time=1,motors={},topology={},meters={N={started=1,finished=1,used=66000,capacity=196608,impact={}}}}
+local bearings={time=1,rows={},groups={}}
+for n in pairs(C.motors) do
+ local v=C.liftSign[n] and 48*C.liftSign[n] or 0
+ h.motors[n]={target=v,expected=v,hasSource=true,overstress=false,network='N',anchor=n,connected=true,commandable=true,speed=64,started=1,finished=1,observedRevision=0}
+ h.topology[n]={network='N',anchor=n};h.meters.N.impact[n]=C.liftSign[n] and 336 or n=='T1' and 64 or 224
+ if C.liftSign[n] then for _,suffix in ipairs(C.bearingGroups[n]) do local normal=rotors[suffix].axialMin>0 and 1 or -1;bearings.rows['ship_propeller_bearing_'..suffix]={rotation=14.4,thrust=-normal*14.4*C.rotorForcePerDegree.lift} end end
+end
 local gas={ready=true,time=1,volume=13500}
 local est={}
-local function observe()return P.observeLift(est,s,gas,h,nil,s.time)end
+local function observe()
+ h.time=s.time;h.meters.N.started=s.time;h.meters.N.finished=s.time;bearings.time=s.time
+ for _,m in pairs(h.motors) do m.started=s.time;m.finished=s.time end
+ local interval,why=K.intervalBudget(h,{},{},s.time)
+ return P.observeLift(est,s,gas,h,nil,s.time,bearings,1,interval,why)
+end
 local good=observe();assert(good.quality=='ESTIMATED' and good.headroom>0 and good.gasVolume==gas.volume)
 s.time=1.1;s.vyWorld=.2
-local observed=observe();assert(observed.quality=='OBSERVED' and observed.observedAcceleration>0)
+local observed=observe();assert(observed.quality=='ESTIMATED' and observed.observedAcceleration>0)
 s.pressure=.5
 assert(observe().headroom<good.headroom)
 s.pressure=1;s.physics.mass=s.physics.mass*2

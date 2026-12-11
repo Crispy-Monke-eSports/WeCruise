@@ -98,5 +98,14 @@ assert(S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=0}),'unused side cap
 assert(not S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=-20}),'tightened side cap still revokes a sideward command')
 pose.radar.groups.port.ready=false;pose.radarRevision=105
 assert(not S.valid(axisDecision,pose,4,2.1,{},{M1=-20,M2=-20,T1=0}),'missing geometry still revokes the batch')
+-- Loss of the new resource interval must revoke ordinary movement, not
+-- remove the independent braking/stabilization permission.
+H.scan(pose,70);pose.radarRevision=106;ctx.health={capabilityAvailable=true}
+local _,qualified=s:evaluate(pose,straight,ctx,2)
+assert(qualified.permissions.translate)
+ctx.health={capabilityAvailable=false}
+assert(not S.valid(qualified,pose,4,2.1,ctx.health))
+local stopped,restricted=s:evaluate(pose,straight,ctx,2)
+assert(stopped.brakeOnly and stopped.rotationBlocked and not restricted.permissions.translate and restricted.permissions.stabilize and restricted.permissions.brake)
 pose.poseValid=false;g,d=s:evaluate(pose,intent,ctx,1.1);assert(not g and d.stopDrive and not d.permissions.stabilize)
 print('PASS: Safety Supervisor decisions, authority, freshness, gas lease and arrival revocation')

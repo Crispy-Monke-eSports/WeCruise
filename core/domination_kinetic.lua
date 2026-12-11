@@ -42,7 +42,7 @@ function K.transitionFeasible(before,after,budgets)
 end
 function K.summary(budgets,motors)
  local room,known,provisional
- for _,group in pairs(budgets) do
+ for _,group in pairs(budgets or {}) do
   room=math.min(room or math.huge,group.room);provisional=provisional or group.provisional
   known=known or {}
   for n in pairs(group.motors) do known[n]=true end
