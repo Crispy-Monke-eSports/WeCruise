@@ -13,5 +13,17 @@
     20485128
   ],
   "source_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d",
-  "comparison_commit": "68378cb6103112cac200507f74c605ae9c7d8f86"
+  "comparison_commit": "68378cb6103112cac200507f74c605ae9c7d8f86",
+  "block_state_grid_uncompressed_sha256": "e8811916b4e1544a8c62e3a80fe7890a3aa52381bbe3cf9cc2fdb9d273e885cf",
+  "block_entities_uncompressed_sha256": "28c8c9e3b2953916f4fd2f157c9f8094d3c20ceab8a9f7b44b9d4e7d27c07d24",
+  "block_state_grid_git_blob": "38f40984707bbe805445633126dd92561ee5ae6e",
+  "block_entities_git_blob": "73087364b9cea5e79420f580b34ce7ac4630071b",
+  "source_commit_note": "Core installed version observed in supplied save; not the active source tree for later documentation.",
+  "sublevel_header_slot": 1,
+  "chunk_origin": [
+    1280000,
+    1280256
+  ],
+  "section_y_offset": -64,
+  "coordinate_note": "Minecraft plot-local coordinates relative to down_0; not a world-space flight target."
 }

@@ -1,0 +1,296 @@
+{
+  "fore_port_1": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0112111121112212221122211112211212221112111111112122121221121112111111121121121122122",
+    "saved_angle": -287.50799560546875,
+    "saved_stalled": false,
+    "contraption_facing": 1,
+    "source_region": "entities/r.40002.40010.mca",
+    "source_chunk_header_slot": 66
+  },
+  "fore_port_0": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0121111111221112111211111121111221122221211111111211212211212111121122112111222222222",
+    "saved_angle": 288.55108642578125,
+    "saved_stalled": false,
+    "contraption_facing": 0,
+    "source_region": "entities/r.40002.40010.mca",
+    "source_chunk_header_slot": 66
+  },
+  "aft_starboard_0": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0112111121112212221122211112211212221112111111112122121221121112111111121121121122122",
+    "saved_angle": -72.85979461669922,
+    "saved_stalled": false,
+    "contraption_facing": 0,
+    "source_region": "entities/r.40001.40009.mca",
+    "source_chunk_header_slot": 991
+  },
+  "aft_starboard_1": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0121111111221112111211111121111221122221211111111211212211212111121122112111222222222",
+    "saved_angle": 72.85979461669922,
+    "saved_stalled": false,
+    "contraption_facing": 1,
+    "source_region": "entities/r.40001.40009.mca",
+    "source_chunk_header_slot": 991
+  },
+  "fore_starboard_0": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0112111121112212221122211112211212221112111111112122121221121112111111121121121122122",
+    "saved_angle": -82.53571319580078,
+    "saved_stalled": false,
+    "contraption_facing": 0,
+    "source_region": "entities/r.40001.40010.mca",
+    "source_chunk_header_slot": 95
+  },
+  "fore_starboard_1": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0121111111221112111211111121111221122221211111111211212211212111121122112111222222222",
+    "saved_angle": 82.53571319580078,
+    "saved_stalled": false,
+    "contraption_facing": 1,
+    "source_region": "entities/r.40001.40010.mca",
+    "source_chunk_header_slot": 95
+  },
+  "aft_starboard_3": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "x"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "x"
+        }
+      }
+    ],
+    "state_indices": "011111111",
+    "saved_angle": 173.71302795410156,
+    "saved_stalled": false,
+    "contraption_facing": 4,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 960
+  },
+  "aft_starboard_2": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "z"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "z"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "011111111111212121122112211212211112222111122111122111122",
+    "saved_angle": 338.5809326171875,
+    "saved_stalled": false,
+    "contraption_facing": 2,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 960
+  },
+  "aft_port_0": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "x"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "x"
+        }
+      }
+    ],
+    "state_indices": "011111111",
+    "saved_angle": 96.90259552001953,
+    "saved_stalled": false,
+    "contraption_facing": 5,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 961
+  },
+  "aft_port_1": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "z"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "z"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "011111111112111211111212122111122222121112222212111212111",
+    "saved_angle": 205.6899871826172,
+    "saved_stalled": false,
+    "contraption_facing": 2,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 961
+  },
+  "aft_port_3": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0112111121112212221122211112211212221112111111112122121221121112111111121121121122122",
+    "saved_angle": -94.25091552734375,
+    "saved_stalled": false,
+    "contraption_facing": 1,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 962
+  },
+  "aft_port_2": {
+    "palette": [
+      {
+        "Name": "minecraft:oak_log",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "simulated:white_symmetric_sail",
+        "Properties": {
+          "axis": "y"
+        }
+      },
+      {
+        "Name": "minecraft:brown_wool"
+      }
+    ],
+    "state_indices": "0121111111221112111211111121111221122221211111111211212211212111121122112111222222222",
+    "saved_angle": 93.26629638671875,
+    "saved_stalled": false,
+    "contraption_facing": 0,
+    "source_region": "entities/r.40002.40009.mca",
+    "source_chunk_header_slot": 962
+  }
+}
