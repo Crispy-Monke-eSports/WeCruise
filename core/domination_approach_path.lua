@@ -148,7 +148,7 @@ function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  while at<p.length-1e-8 do
   local ds=math.min(6,p.length-at);local cap=B.speedAt(p,at+ds,maximum,yawRate,brake,delay,mainRPM)
   local nextV=math.min(cap,math.sqrt(v*v+2*math.min(brake,C.approachComfortDecel)*ds))
-  if v>cap then nextV=math.max(nextV,math.sqrt(math.max(0,v*v-2*brake*ds))) end
+  if v>cap then nextV=math.max(nextV,math.sqrt(math.max(0,v*v-2*math.min(brake,C.approachComfortDecel)*ds))) end
   seconds=seconds+2*ds/math.max(.05,v+nextV);v=nextV;at=at+ds
  end
  return seconds+v/brake

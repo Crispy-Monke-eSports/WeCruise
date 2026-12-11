@@ -59,4 +59,12 @@ for _,v in ipairs(level.approachCurve.blends) do
   assert(A.norm(a.x-b.x,a.z-b.z)<.001 and math.abs(A.angle(a.heading,b.heading))<.001 and math.abs(a.curvature-b.curvature)<.001,'geometric transitions match tangent and curvature')
  end
 end
+-- Reproduce the actual failed terminal pose from cea91f5. Do not turn
+-- 77 degrees toward the target and then back to the required heading.
+local near=H.pose({x=431.17,z=62.27,y=161.06,time=10,heading=14.03,speed=.19,vxWorld=.05,vzWorld=.18,vyWorld=0,yawRate=.2,dt=.1,poseValid=true,hasPoseInterval=true})
+H.scan(near,70);near.liftReserve={quality='OBSERVED',estimatedAt=10,headroom=5}
+local terminal=M.new();assert(M.start(terminal,{x=433,z=63,heading=0,clearance=1},near))
+terminal.phase='ALIGN';terminal.approachCapture=true;terminal.approachCaptureSince=10;terminal.approachCaptureY=near.y
+local capture=M.step(terminal,near,{ready=true,time=10},{collective=48,saturated=false},10)
+assert(capture.localTranslation and capture.heading==0 and terminal.phase=='ALIGN' and not capture.radarHold and not capture.arrivalAligned,'terminal capture preserves the final heading')
 print('PASS: forward-only terminal path, tangent heading, bounded curvature and live corridor revocation')

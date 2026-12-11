@@ -174,7 +174,9 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK') end
- local y=math.max(lowY,m.approachTransitY or lowY)
+ local elapsed=m.approachHeightTime and A.clamp(s.time-m.approachHeightTime,0,.5) or 0
+ local y=math.max(lowY,(m.approachTransitY or lowY)-C.approachTerrainLowerRate*elapsed)
+ m.approachHeightTime=s.time
  if y>C.guardY then return abort('ALTITUDE_GUARD') end
  local rising=y>s.y+.5
  if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
@@ -296,12 +298,16 @@ function G.navigate(M,m,s,gas)
    else m.message='Climbing vertically to cruise altitude' end
    -- Start turning while still climbing, only after the swept hull has
    -- room, healthy gas/physics and usable stabilization reserve.
-   if not m.localManeuver and not m.testFlight and radarOK and canDepart and gas and gas.ready and not m.liftHold
-    and (m.reserveReady or m.reserveReason=='DWELL' or m.reserveReason=='VERTICAL_SPEED') and G.turnDuringClimb(s) then
+   local turnQualified=not m.localManeuver and not m.testFlight and radarOK and canDepart and gas and gas.ready and not m.liftHold
+    and (m.reserveReady or m.reserveReason=='DWELL' or m.reserveReason=='VERTICAL_SPEED') and G.turnDuringClimb(s)
+   if turnQualified then m.departTurnSince=m.departTurnSince or s.time else m.departTurnSince=nil end
+   if turnQualified and (not m.departTurnInterrupted or s.time-m.departTurnSince>=C.approachEntryDwell) then
+    m.departTurnInterrupted=nil
     m.departTurnHeading=dist>1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or m.arrivalHeading
     g.heading=m.departTurnHeading;g.alignTurn=true;g.departureTurn=true;g.brakeOnly=true
     m.message='Climbing and aligning concurrently'
    elseif m.departTurnHeading then
+    if not m.departCruising then m.departTurnInterrupted=true end
     -- Do not turn back toward the old heading on a transient lost corridor.
     m.departTurnHeading=s.heading;g.heading=s.heading;g.rotationBlocked=true
    end

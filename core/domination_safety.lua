@@ -104,7 +104,7 @@ function S:evaluate(pose,intent,ctx,now)
  end
  local radar=pose.radar
  if not radar or not A.finite(radar.time) or now<radar.time or now-radar.time>1 then reason('RADAR_STALE') end
- if safe and safe.radarHold then reason('RADAR_HOLD') end
+ if safe and safe.radarHold then reason('RADAR_HOLD');d.radarHoldReason=safe.radarHoldReason or 'UNSPECIFIED' end
  if safe and safe.radarClimbBlocked then reason('CLIMB_BLOCKED') end
  if safe and safe.radarDescentBlocked then reason('DESCENT_BLOCKED') end
  if safe and safe.arrivalClearanceRecovery then reason('ARRIVAL_CLEARANCE_RECOVERY') end
@@ -173,7 +173,8 @@ function S.valid(d,pose,generation,now,health,out)
   if A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge) then return false,'PRECISION_CAP' end
   if A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01 then
    local w=out and Mix.wrench(out);local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
-   local counter=w and (w.forward*forward+w.side*side<=0) and (pose.speed or 0)>.05
+   local function opposing(force,velocity) return math.abs(force)<1e-8 or math.abs(velocity)>.05 and force*velocity<0 end
+   local counter=w and opposing(w.forward,forward) and opposing(w.side,side) and (pose.speed or 0)>.05
    if not w or not counter and (pose.speed or 0)+C.leaseSpeedReserve>=safe.speedLimit then return false,'HORIZONTAL_SPEED_CAP' end
   end
   if A.finite(safe.forwardManeuverSpeed) and safe.forwardManeuverSpeed<(d.goal.forwardManeuverSpeed or math.huge)-.01 then return false,'FORWARD_MANEUVER_CAP' end

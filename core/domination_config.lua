@@ -136,7 +136,7 @@ return {
  approachCurveSpeed=1.6,approachCurveDriveMax=256,approachCurveMaxRatio=3.5,approachCurveMaxError=6,
  approachCurveMaxSpeed=5,approachFinalStraight=32,approachComfortDecel=.16,approachComfortAccel=.18,approachCaptureDistance=6,approachYawShare=.55,approachStraightMax=8,approachYawRPMPerRate=45,approachForwardRPMPerSpeed=36,
  approachCaptureTimeout=60,approachEntryDwell=.8,leaseSpeedReserve=1.2,approachCurveRetryDelay=4,approachCurveRetries=3,
- approachTerrainMargin=4,approachCurveTimeAllowance=60,
+ approachTerrainMargin=4,approachTerrainLowerRate=.35,approachCurveTimeAllowance=60,
  gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,

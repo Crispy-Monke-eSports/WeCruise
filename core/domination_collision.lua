@@ -45,6 +45,7 @@ function K.protect(s,g)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
  safe.turnSideAuthorized=nil;safe.axisLimits=nil
+ if not g.radarHold then safe.radarHoldReason=nil end
  local brake=P.stopDistance
  local speed=s.speed or 0;local vy=s.vyWorld or 0;local yaw=math.abs(s.yawRate or 0)
  local heading=g.heading or s.heading

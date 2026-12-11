@@ -300,10 +300,19 @@ function P.remaining(m,s,g,target)
  local route
  if phase=='ALIGN' or phase=='DESCEND' then
   route=(m.arrivalAligned and 0 or turnSeconds(s,s.heading,m.arrivalHeading or s.heading))
+  if m.approachCapture and A.norm(d.x-s.x,d.z-s.z)>1 then route=P.routeSeconds(s,d,m.arrivalHeading,'local') end
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s)) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
+  if g.curvedApproach and m.approachCurve then
+   local path=m.approachCurve;local cache=path.eta
+   if not cache or s.time-cache.time>=2 or math.abs(s.speed-cache.speed)>.5 or math.abs(P.brake(s)-cache.brake)>.02 then
+    local seconds=require('domination_approach_path').seconds(path,path.progress,s.speed,P.approachSpeed(s),P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
+    local coupling=(path.couplingSeconds or 0)*math.max(0,path.turnEnd-path.progress)/math.max(1,path.turnEnd)
+    cache={time=s.time,speed=s.speed,brake=P.brake(s),seconds=seconds+coupling};path.eta=cache
+   end
+   route=math.max(0,cache.seconds-math.max(0,s.time-cache.time))
+  else route=P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap) end
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))
