@@ -59,7 +59,7 @@ return {
  bodyStateMode='shadow',bodyStateMaxSkew=.10,
  capabilityMaxAge=1.0,capabilityJournalSize=64,
  radarCacheTicks=10,simulationTicksPerSecond=20,
- rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorSailPower={lift=84,main=56,side=8},
+ rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorPredictionMaxAge=.85,rotorSailPower={lift=84,main=56,side=8},
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaHullOffset=18,
@@ -165,5 +165,5 @@ return {
  recorderSegmentBytes=16*1024*1024,recorderSegmentLimit=8,
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,
- buildId='passenger-performance-20261209',
+ buildId='flight-v2-20261211',
 }

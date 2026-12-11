@@ -62,7 +62,10 @@ function F.step(f,s,g,health)
   and math.abs(err)<=20 and s.tilt<2 and f.main*C.forwardSign>0
  local allocation
  out,allocation=Mix.allocate(request,{mainCap=mainCap,sideCap=sideCap,liftCap=caps.lift,available=health.availability,
-  kinetic=health.kinetic,assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,curveDrive=curveDrive,override=override,pose=s,observedPhysical=health.propulsion,
+  kinetic=health.kinetic,driveDisabled=health.blockDrive or health.gyroFault,bearing=health.bearing,now=health.now,
+  predictive=curveDrive and g and A.finite(g.speedLimit) and s.speed+C.leaseSpeedReserve<g.speedLimit and A.finite(g.y) and math.abs(g.y-s.y)<1
+   and math.abs(s.vyWorld)<.25 and s.tilt<1 and not g.climbTransit and not g.transitDescent and not g.curveClimb and not g.arrivalAligned,
+  assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,curveDrive=curveDrive,override=override,pose=s,observedPhysical=health.propulsion,
   liftFeedforward=function(drives)
    newForward=(drives.M1+drives.M2)*.5*C.forwardSign/C.mainMax
    newSide=drives.T1*C.sideSign/C.sideMax

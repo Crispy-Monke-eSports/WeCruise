@@ -35,10 +35,15 @@ assert(n==12)
 local pose={time=1.1,physics={time=1.1,center={C.radarOrigin[1]+.58,C.radarOrigin[2]+17.97,C.radarOrigin[3]+1}}}
 local budget={N={room=100000,motors={}}};for n,rpm in pairs(commands) do budget.N.motors[n]={prior=math.abs(rpm),cost=336} end
 local request=Mix.wrench(commands)
-local candidate=Mix.dynamicAllocate(request,commands,pose,{rows=rows,time=1},{main=256,side=256,lift=56},budget,1.1,false)
-assert(candidate.quality=='MODEL_SHADOW' and not candidate.usableForMotion and candidate.cost<=candidate.baselineCost)
-assert(require('domination_kinetic').feasible(candidate.candidate,budget))
-for n,v in pairs(candidate.candidate) do if C.liftSign[n] then assert(v*C.liftSign[n]>=1 and math.abs(v)<=56) end end
+local candidate,diag=Mix.allocate(request,{pose=pose,bearing={rows=rows,time=1},mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.1,predictive=true})
+assert(diag.version==2 and diag.model.mode=='MEASURED_ROTOR_PREDICTION' and diag.model.cost<=diag.model.baselineCost)
+assert(diag.model.applied,'fresh measured rotor lag changes the actual allocated command')
+assert(require('domination_kinetic').feasible(candidate,budget))
+for n,v in pairs(candidate) do if C.liftSign[n] then assert(v*C.liftSign[n]>=1 and math.abs(v)<=56) else assert(v==0,'prediction cannot create a new propulsion axis') end end
+local old,stale=Mix.allocate(request,{pose=pose,bearing={rows=rows,time=1},liftCap=56,kinetic=budget,now=3,predictive=true})
+assert(stale.model.mode=='STEADY_MODEL' and not stale.model.applied)
+local blocked,disabled=Mix.allocate(Mix.demand(-128,80,40,0,0,48),{driveDisabled=true,kinetic=budget,predictive=true,pose=pose,bearing={rows=rows,time=1},now=1.1})
+assert(blocked.M1==0 and blocked.M2==0 and blocked.T1==0)
 rows.ship_propeller_bearing_fore_port_0.thrust=0
 assert(Mix.rotorForecast(rows,commands,20,nil,1,1.1).quality=='PARTIAL')
 assert(Mix.rotorForecast(rows,commands,20,nil,1,6).quality=='UNKNOWN')

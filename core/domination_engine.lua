@@ -328,7 +328,6 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
 end
 local flightModel={}
 local lastMotion
-local lastDynamicAllocation
 local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
@@ -356,7 +355,7 @@ function E.update(s,g,lease,decision,generation)
  -- Observe before issuing a new command, against the independently read
  local now=os.clock()
  local b=E.bearingState
- if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=require('domination_mixer').physicalWrench(b.commands,s,b.rows,b.time) end
+ if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=Mix.physicalWrench(b.commands,s,b.rows,b.time);h.bearing=b;h.now=now end
  if not flightModel.checked or now-flightModel.checked>=.45 then
   local ready=not lease or lease()
   local observed={};for k,v in pairs(E.health) do observed[k]=v end
@@ -367,12 +366,6 @@ function E.update(s,g,lease,decision,generation)
  h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
- -- Evaluate the new physical optimizer at a bounded slow cadence. The
- if b and g and g.travel and not g.radarHold and not g.brakeOnly and not h.degraded and not diag.emergencyBrake and not diag.testOverride
-  and (not lastDynamicAllocation or now-lastDynamicAllocation>=.5) then
-  lastDynamicAllocation=now
-  diag.dynamicAllocation=Mix.dynamicAllocate(diag.allocation.requested,out,s,b,{main=diag.allocation.limits.main,side=diag.allocation.limits.side,lift=h.stressCaps and h.stressCaps.lift},h.kinetic,now,g.curvedApproach)
- end
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local leaseReason
