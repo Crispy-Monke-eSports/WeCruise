@@ -148,8 +148,19 @@ end
 function E.sample() return S.sample() end
 -- Poll target AND network state. RSC getSpeed is network RPM, not actual propeller RPM.
 -- Never equate it with the requested shaft target. Optional bearing mapping logs actual rotation/thrust.
-function E.pollHealth()
- local snapshot={time=os.clock(),motors={},commandable={},availability={},verified={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
+-- During an otherwise healthy departure, prefer a natural gap between
+-- lift writes. A single scheduler yield is the entire delay budget. Never
+-- hold a motor write, retry indefinitely or defer fault/stale-health reads.
+function E.pollHealth(preferQuiet)
+ local queuedAt=os.clock()
+ local old=E.health
+ local busy=false
+ for n in pairs(C.liftSign) do if writing[n] then busy=true;break end end
+ local deferred=preferQuiet and busy and old and not old.gyroFault and not old.blockDrive and not old.degraded
+  and A.finite(old.time) and queuedAt>=old.time and queuedAt-old.time<=C.healthInterval+.1
+ if deferred then sleep(0) end
+ local snapshot={time=os.clock(),queuedAt=queuedAt,quietYield=not not deferred,motors={},commandable={},availability={},verified={},degraded=false,blockDrive=false,gyroFault=false,issues={}}
+ snapshot.quietWait=snapshot.time-queuedAt
  local jobs={}
  for _,n in ipairs(names) do
   local motor=n
@@ -160,6 +171,8 @@ function E.pollHealth()
    local ok,err=pcall(function()
     -- Revision capture and health policy stay here; raw reads belong to HAL.
     H.motor(motor,m)
+    m.readFinished=os.clock();m.readRevision=revisions[motor];m.readInFlight=writing[motor] or nil
+    m.readCoherent=not inFlight and not writing[motor] and revision==revisions[motor]
     m.expected=expected
     assert(A.finite(m.target),m.targetError or 'invalid target')
     if m.overstress==true then
@@ -213,9 +226,15 @@ function E.pollHealth()
  parallelJobs(jobs)
  snapshot.time=os.clock()
  snapshot.topology={}
+ snapshot.liftReadConflicts=0;snapshot.liftPublishConflicts=0
  for n,m in pairs(snapshot.motors) do
   local known=observedTopology[n] or {}
+  m.publishRevision=revisions[n];m.publishInFlight=writing[n] or nil
   m.identityCoherent=not m.inFlight and not writing[n] and m.observedRevision==revisions[n]
+  if C.liftSign[n] then
+   if not m.readCoherent then snapshot.liftReadConflicts=snapshot.liftReadConflicts+1
+   elseif not m.identityCoherent then snapshot.liftPublishConflicts=snapshot.liftPublishConflicts+1 end
+  end
   local row={network=m.identityCoherent and m.network~=nil and m.network or known.network,
              anchor=m.identityCoherent and m.anchor~=nil and m.anchor or known.anchor}
   observedTopology[n]=row;snapshot.topology[n]=row

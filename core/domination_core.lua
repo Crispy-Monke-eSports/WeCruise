@@ -404,7 +404,9 @@ end
 local function monitorHealth()
  while true do
   local cycleStarted=os.clock()
-  local ok,h=pcall(E.pollHealth)
+  local mission=flight:view()
+  local preferQuiet=mission.phase=='DEPART' and mission.dest~=nil and not flight.holdPending and not flight.faultLatched
+  local ok,h=pcall(E.pollHealth,preferQuiet)
   if ok then Rec.record('motor_health',h);report('Hardware',#h.issues>0 and table.concat(h.issues,'; ') or h.degraded and 'Kinetic telemetry incomplete - limited cruise' or nil)
   else report('Hardware',tostring(h)) end
   runtime:heartbeat('Health',cycleStarted);sleep(math.max(0,C.healthInterval-(os.clock()-cycleStarted)))
