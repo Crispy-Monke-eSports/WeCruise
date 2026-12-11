@@ -74,6 +74,21 @@ for _,v in ipairs(level.approachCurve.blends) do
   assert(A.norm(a.x-b.x,a.z-b.z)<.001 and math.abs(A.angle(a.heading,b.heading))<.001 and math.abs(a.curvature-b.curvature)<.001,'geometric transitions match tangent and curvature')
  end
 end
+-- B04: the ship is moving almost entirely forward, not toward the port
+-- contact. A clear static side corridor must not inherit the full forward
+-- stopping distance. A real lateral or missing-contact hazard still stops.
+local sample=H.pose({x=0,z=0,y=165,time=20,heading=0,poseValid=true,hasPoseInterval=true,
+ pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=0,vxWorld=.068,vzWorld=3.17,speed=3.17,dt=.1})
+H.scan(sample,70);sample.liftReserve={quality='OBSERVED',estimatedAt=20,headroom=7}
+local proposal={x=0,z=300,y=165,heading=0,travel=true,alignTurn=true,curvedApproach=true,
+ approachRemaining=300,approachCurvature=1/128,approachRadius=128,approachEndX=0,approachEndZ=300,approachSampleX=0,approachSampleZ=0,approachSpeedTarget=3}
+sample.radar.groups.port.distance=96.30+sample.speed*.5
+local sideSafe=V.protect(sample,proposal)
+assert(not sideSafe.radarHold and sideSafe.sweepMargins.port.required<96.30,'signed stopping preserves safe forward curve')
+sample.vxWorld=2;sample.vzWorld=2.46
+assert(V.protect(sample,proposal).radarHold,'real sideways momentum still requires stopping margin')
+sample.vxWorld=.068;sample.vzWorld=3.17;sample.radar.groups.port.ready=false
+assert(V.protect(sample,proposal).radarHold,'unknown side is not permission')
 -- A tracking displacement in open air is a soft planning error.
 local originalLevel=level.approachCurve;s.x=s.x+12;s.time=1.2;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local rolling=M.step(level,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)

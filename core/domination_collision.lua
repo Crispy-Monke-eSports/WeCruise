@@ -90,6 +90,7 @@ function K.protect(s,g)
  local vx,vz=s.vxWorld or 0,s.vzWorld or 0
  local longitudinal,lateral=P.body(s,vx,vz)
  local rearward=math.max(0,-longitudinal)
+ local forward=math.max(0,longitudinal)
  local precision=K.arrivalPrecision(s,g,gaps)
  safe.reverseAuthorized=false
  local reverse=K.reverseAllowed(s,g,gaps)
@@ -212,9 +213,33 @@ function K.protect(s,g)
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
    or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
    or not A.finite(g.approachSampleX) or not A.finite(g.approachSampleZ)
-  local stop=brake(speed,P.brake(s),C.brakeDelay)
+  -- Bound the commanded and residual yaw, including reaction and braking.
+  -- Translational stop is signed by radar axis; allow cross-axis projection
+  -- as the braking axes rotate. Unknown or moving contacts retain the
+  -- original full-radius/full-speed conservative envelope.
+  local yawStop=yaw*C.alignReaction+yaw*yaw/(2*math.max(.1,C.alignAccel*P.factor(s)))
+  local signed=A.angle(heading,s.heading)
+  local sweep=G.yawSweep(s,math.min(0,signed)-yawStop,math.max(0,signed)+yawStop)
+  local angle=math.min(90,math.abs(signed)+yawStop)
+  local cross=math.sin(math.rad(angle))
+  local mainStop=brake(math.abs(longitudinal),P.brake(s),C.brakeDelay)
+  local sideStop=brake(math.abs(lateral),P.brake(s,false,'side'),C.brakeDelay)
+  local stops={fore=brake(forward,P.brake(s),C.brakeDelay)+cross*sideStop,
+   aft=brake(rearward,P.brake(s),C.brakeDelay)+cross*sideStop,
+   port=brake(math.max(0,lateral),P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop,
+   starboard=brake(math.max(0,-lateral),P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop}
+  local dynamic={}
+  for n,row in pairs(r and r.readings or {}) do
+   if row.kind~='terrain' and row.kind~='NO RETURN' then dynamic[G.group(n) or 'unknown']=true end
+  end
+  safe.sweepMargins={}
   for _,n in ipairs({'fore','aft','port','starboard'}) do
-   if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
+   -- Keep the surveyed full radius as a conservative blind-volume buffer
+   -- until the static/rotor world-volume replay can justify reducing it.
+   local margin=sweep and not dynamic[n] and not dynamic.unknown and math.max(radius,sweep[n])+10+stops[n]
+    or radius+10+math.max(brake(speed,P.brake(s),C.brakeDelay),stops[n])
+   safe.sweepMargins[n]={required=margin,available=gaps[n],yawExtension=sweep and sweep[n],directionalStop=stops[n]}
+   if not A.finite(gaps[n]) or gaps[n]<margin then curveBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
   end
   -- Revalidate vertical profile independently of the tangent.
   local terrainY=r and r.ready and r.kind=='terrain' and A.finite(r.surfaceRefY) and r.surfaceRefY+C.dynamicCruiseBuffer+C.approachTerrainMargin

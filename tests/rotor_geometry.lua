@@ -30,4 +30,9 @@ local old=point(25.5,30.5)
 s.pivot[2]=s.pivot[2]+2
 local moved=point(25.5,30.5)
 assert(near(moved.rotorOffset,old.rotorOffset-2),'moving COM transforms rotor geometry')
+local zero=assert(G.yawSweep(s,0,0))
+for _,v in pairs(zero) do assert(v<1e-8) end
+local a=assert(G.yawSweep(s,0,10));local b=assert(G.yawSweep(s,0,90))
+for n,v in pairs(a) do assert(v>=0 and b[n]+1e-8>=v,'sweep support grows monotonically with interval') end
+local reverse=assert(G.yawSweep(s,-90,0));assert(reverse.port>0 and b.starboard>0)
 print('PASS: measured signed rotor sweeps, current static faces and empty columns, current radar mounts and live pivot')

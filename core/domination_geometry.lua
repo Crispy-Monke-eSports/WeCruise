@@ -57,6 +57,34 @@ function G.envelope(s)
  lastEnvelope={p[1],p[2],p[3],q.w,q.x,q.y,q.z,low,high,radius}
  return low,high,radius
 end
+-- Extra support of the surveyed hull+rotor enclosing box over a signed
+-- world-yaw interval, in each current body radar direction. The continuous
+-- sinusoidal extrema are evaluated analytically, not just at endpoints.
+-- The result is a conservative swept extension, not a certificate that
+-- unobserved volume is free.
+function G.yawSweep(s,first,last)
+ if not G.validPose(s) or not A.finite(first) or not A.finite(last) then return nil end
+ local lo,hi=math.rad(math.min(0,first,last)),math.rad(math.max(0,first,last))
+ local out={}
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  local d=G.dirs[n];local dx,dy,dz=A.rot(s.q,d[1],d[2],d[3])
+  local initial,swept=-math.huge,-math.huge
+  for _,x in ipairs({G.bounds[1][1],G.bounds[2][1]}) do
+   for _,y in ipairs({G.bounds[1][2],G.bounds[2][2]}) do
+    for _,z in ipairs({G.bounds[1][3],G.bounds[2][3]}) do
+     local wx,wy,wz=G.offset(s,x,y,z)
+     local a,b,c=dx*wx+dz*wz,dx*wz-dz*wx,dy*wy
+     local function at(t)return a*math.cos(t)+b*math.sin(t)+c end
+     initial=math.max(initial,a+c);swept=math.max(swept,at(lo),at(hi))
+     local peak=math.atan2(b,a)
+     if peak+2*math.pi*math.ceil((lo-peak)/(2*math.pi))<=hi then swept=math.max(swept,A.norm(a,b)+c) end
+    end
+   end
+  end
+  out[n]=math.max(0,swept-initial)
+ end
+ return out
+end
 function G.lowest(s) local low=G.envelope(s);return low end
 function G.worldPoint(s,x,y,z)
  if not G.validPose(s) then return end
