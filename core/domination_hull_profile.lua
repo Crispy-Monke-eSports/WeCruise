@@ -1,14 +1,10 @@
--- Original LZ01 exterior vertical column envelope, not a solid bounding box.
--- Extracted from aerob_v02_charlie(1).nbt (32930 occupied blocks).
--- Coordinates relative to the present down_0 mount: schematic (33,0,49).
--- Both maps are exactly mirror symmetric. Each line starts a run of Z rows
--- and gives X=-33..0; mirror X=-33..-1 for the other half. '.' = empty.
--- Digits/letters encode Y=0..61; upper is the top block face (max Y+1).
-local H={sourceSha256='4b0a4719bddc5b557426c9a3eca7b0aa570722800e5d9f6ec086f85e5e75e611',
- source='aerob_v02_charlie(1).nbt',profileId='lz01-original-charlie-columns-v1',
- size={67,41,102},origin={33,0,49},occupiedColumns=3850,occupiedBlocks=32930,
- lowerSha256='26773d8cf2405ba212084a190bafb5cfae70d14dca10d606de7ce3a75da52ab0',
- upperSha256='44e8b92c0a36b77204d306e07682a1168c81019a2331a0ad6ea9c1dd7c54b23d'}
+-- Generated from the current world-save static voxel grid. No moving rotor blocks.
+-- Full non-air block faces; partial blocks conservatively treated as full.
+-- Coordinates relative to down_0. Rows may be half-symmetric or complete.
+local H={sourceSha256='a5a65e80820db6955a43e8001b928bd964e2e1878e98cdaa7a192bb090f022f7',
+ source='sublevels/r.1.0.0.slvls',profileId='lz01-domination-20261210-static',
+ occupiedBlocks=32715,occupiedColumns=3502,
+ lowerSha256='5d34e4069b2f610a6f2f2d6a21d46945cac49b1b9e28d40599f5ed29f88cbb08',upperSha256='32506c4417cda59a0e61530d4ca1a9d4251e6bca558a57c1f2a376721d3cb676'}
 local lower=[[
 -49 ...............................MLL
 -48 .............................LKJJJ
@@ -21,23 +17,23 @@ local lower=[[
 -41 .................CGIIJJJJJIIGCFFEC
 -40 .................BGIIJJJJJIIGBEEEC
 -39 .....DCCCCBBB....BAIIJJJJJIIAAJJJC
--38 ......DBBB.DBBB..B9IIJJJJJII9AJJIB
--37 ......DBBB...DBB.A98IJJJJJI89AABBB
--36 ......FDBBB...DBBA988JJJJJ889AADCB
--35 ......FDBBB....DBA9887JJJ7889AAABA
--34 ......FDDBB.....BB98877J77889AAAA9
--33 ......FFDBB.....DB988777778899A776
--32 ..BBBBBFBBBFFFF.JB9887777788997444
--31 BBBBBBBBBBDDDDDBBB9887777788974443
--30 BBBB..BBBBBDDBBBBB9887777788744333
--29 BBFFFFFBBBBBBBBBBB9887777787443333
--28 ..FFFFBBBDBBBBB.JB9887777787443332
--27 ......BBDFF....JIB9887777787443322
--26 ......BBDFF....JBB9887777774433322
--25 ......BBBFF....DBB9887777774433222
--24 ......BBBFF...DBBI9887777774433222
--23 ......DBBB...DBBJI9887777774432221
--22 ......DBBB.DBBBJJJI887777764332221
+-38 ......D....DBBB..B9IIJJJJJII9AJJIB
+-37 ......DD.....DBB.A98IJJJJJI89AABBB
+-36 .......D......DBBA988JJJJJ889AADCB
+-35 .......D.......DBA9887JJJ7889AAABA
+-34 .......DD.......BB98877J77889AAAA9
+-33 ........D.......DB988777778899A776
+-32 ........DDD.....JB9887777788997444
+-31 ........D.DDDDD.JB9887777788974443
+-30 ........CDDDDDDDDB9887777788744333
+-29 ........D.DDDDD.JB9887777787443333
+-28 ........DDD.....JB9887777787443332
+-27 ........D......JIB9887777787443322
+-26 .......DD......JBB9887777774433322
+-25 .......D.......DBB9887777774433222
+-24 .......D......DBBI9887777774433222
+-23 ......DD.....DBBJI9887777774432221
+-22 ......D....DBBBJJJI887777764332221
 -21 .....DCCCCBBB.KJJJJI87777764332210
 -20 ..............KJJJJJJ7777764322111
 -19 ..............KJJJJJJJ777763221111
@@ -50,16 +46,15 @@ local lower=[[
 -12 .............KJJJJJHFEC96321100000
 -11 .............JJJJJHEDCB86221000000
 -10 .............KJJJJJGEDC95221100000
--9 .............KJJJJIGEDB84221000000
--8 .............KJJJJIGEDB83221000000
+-9 .............KJJJJIGEDB83221000000
 -7 .............KJJJJIGDCB83211000000
 -5 .............KJJJJHFDCA83210000000
 -3 .............KJJJJHFDCA73220000000
--2 .............KJJJJHFDCA74320000000
+-2 .............KJJJJHFDCA74310000000
 -1 .............KJJJJHFDCA75400000000
 0 .............JJJJHFDCB975500000000
 1 .............KJJJJHFDCA75400000000
-2 .............KJJJJHFDCA74320000000
+2 .............KJJJJHFDCA74310000000
 3 .............KJJJJHFDCA73220000000
 4 .............KJJJJHFDCA83210000000
 6 .............KJJJJIGDCB83211000000
@@ -77,24 +72,24 @@ local lower=[[
 19 ................KKKJHFD97432111110
 20 ..................NKHFDA8432211110
 21 .....DCCCCBBB......KHFEC8432211110
-22 ......DBBB.DBBB...KJGFDC8432211110
-23 ......DBBB...DBB...LIGEA8433211111
-24 ......FDBBB...DBB..LIGFA9433211111
-25 ......FDBBB....DB..MJHGA9433211111
-26 ......FDDBB.....BB.NJIGA9543221111
-27 ......FFDBB.....DBCDDDCA9543221111
-28 ..BBBBBFBBBFFFF..B..KIHA8543222111
-29 BBBBBBBBBBDDDDDBBB..LIHA8543222111
-30 BBBB..BBBBBDDBBBBBDDDDDA8643322211
-31 BBFFFFFBBBBBBBBBBB...KIA9643322221
-32 ..FFFFBBBDBBBBB..B...LKA9744332222
-33 ......BBDFF.....DBCDDDCA8644332222
-34 ......BBDFF.....BB....KB9844332222
-35 ......BBBFF....DB.....KBA844433222
-36 ......BBBFF...DBB.....LBA974433322
-37 ......DBBB...DBB......NKB974433332
-38 ......DBBB.DBBB........LB964433333
-39 .....DCCCCBBB..........MBA95443333
+22 ......D....DBBB...KJGFDC8432211110
+23 ......DD.....DBB...LIGEA8433211111
+24 .......D......DBB..LIGFA9433211111
+25 .......D.......DB..MJHGA9433211111
+26 .......DD.......BB.NJIGA9543221111
+27 ........D.......DBCDDDCA9543221111
+28 ........DDD......B..KIHA8543222111
+29 ........D.DDDDD..B..LIHA8543222111
+30 ........CDDDDDDDDBDDDDDA8643322211
+31 ........D.DDDDD..B...KIA9643322221
+32 ........DDD......B...LKA9744332222
+33 ........D.......DBCDDDCA8644332222
+34 .......DD.......BB....KB9844332222
+35 .......D.......DB.....KBA844433222
+36 .......D......DBB.....LBA974433322
+37 ......DD.....DBB......NKB974433332
+38 ......D....DBBB........LB964433332
+39 .....DCCCCBBB..........MBA75443333
 40 ........................KBA7443333
 41 ........................MBA7444333
 42 .........................LBA544433
@@ -120,23 +115,23 @@ local upper=[[
 -41 .................KJJKKKKPRTUVVWWXX
 -40 .................KJJKKKKRTUVWWXXXX
 -39 .....EFFFFGGG....KJJKKKPSTUVWXXXYY
--38 ......EGGG.EGGG..KJJKKKQSUVWWXXYYY
--37 ......EGGG...EGG.KJJKKORTUVWXXYYYZ
--36 ......GGGCC...EGGKJJKKQRTVWWXXYZZZ
--35 ......GGGCC....EKKJJKKRSUVWXXYZZZZ
--34 ......GGECC.....KJJKKKRTVWXXYYZZZZ
--33 ......GGECC.....QRRRSSTVWXYYZZaaab
--32 ..CCCCGGGEGGGGG.KJJKKQRTVWXXYYZaaa
--31 GGCCCCCGGGGGGGGGKJJKKRTVWXYYZZaaaa
--30 GGGG..GGGGGEEGGGKJJJPSTVWXYYZaaabb
--29 GGGGGGGGGGEEEEEGKJJJQTUVXXYZaaabbb
--28 ..GGGGGCGGGCCCC.KJJJRTUVXXYZaabbbb
--27 ......CCEGG....KKJJJRUVXYYZaaabbbb
--26 ......CEEGG....KJJJOSUVXYYZaabbbcc
--25 ......CEGGG....KJJJPSUWXYZZaabbccc
--24 ......CEGGG...LLKKKQTVWXYZaabbbccc
--23 ......EGGG...ELKKKKQTVWYYZaabbbccc
--22 ......EGGG.EGGQRRRSTVWYZZabbccdddd
+-38 ......E....EGGG..KJJKKKQSUVWWXXYYY
+-37 ......EE.....EGG.KJJKKORTUVWXXYYYZ
+-36 .......E......EGGKJJKKQRTVWWXXYZZZ
+-35 .......E.......EKKJJKKRSUVWXXYZZZZ
+-34 .......EE.......KJJKKKRTVWXXYYZZZZ
+-33 ........E.......QRRRSSTVWXYYZZaaab
+-32 ........EEE.....KJJKKQRTVWXXYYZaaa
+-31 ........E.EEEEE.KJJKKRTVWXYYZZaaaa
+-30 ........FEEEEEEEKJJJPSTVWXYYZaaabb
+-29 ........E.EEEEE.KJJJQTUVXXYZaaabbb
+-28 ........EEE.....KJJJRTUVXXYZaabbbb
+-27 ........E......KKJJJRUVXYYZaaabbbb
+-26 .......EE......KJJJOSUVXYYZaabbbcc
+-25 .......E.......KJJJPSUWXYZZaabbccc
+-24 .......E......LLKKKQTVWXYZaabbbccc
+-23 ......EE.....ELKKKKQTVWYYZaabbbccc
+-22 ......E....EGGQRRRSTVWYZZabbccdddd
 -21 .....EFFFFGGG.LKKKKRUWXYZaabbbcccc
 -20 ..............LKKKORUWXYZabbbbcccd
 -19 ..............LKKKPSUWXYZabbbcccdd
@@ -145,7 +140,7 @@ local upper=[[
 -16 ..............LKKKQTVWYZaabbcccddd
 -15 ..............LKKKRTWXYZabbbccdddd
 -13 .............LLKKKRUWXYZabbcccdddd
--12 .............LKKKQSUWXYZabbccdddee
+-12 .............LKKKQSUWXYZabbccdddef
 -11 .............QRRSSUXYZabcccddeefff
 -10 .............LKKKQSVXYZabbcccddeee
 -9 .............LKKKRTVXYZabbccddeeee
@@ -158,10 +153,10 @@ local upper=[[
 5 .............LKKLSUWYZabbccddeeeee
 6 .............LKKLRTWYaabbcccddeeee
 7 .............LKKLRTWXYZabcccddeeee
-9 .............LKKKRTVXYZabbccddeeee
+9 .............LKKRRTVXYZabbccddeeeeeeeddccbbaZYXVTRKKKL.............
 10 .............LKKKQSVXYZabbcccddeee
 11 .............QRRSSUXYZabcccddeefff
-12 .............LKKKQSUWXYZabbccdddee
+12 .............LKKKQSUWXYZabbccdddef
 13 .............LLKKKRUWXYZabbcccdddd
 14 ..............LKKKRTWXYZabbbccdddd
 16 ..............LKKKQTVWYZaabbcccddd
@@ -170,30 +165,30 @@ local upper=[[
 19 ................LLPSUWXYZabbbcccdd
 20 ..................ORUWXYZabbbbcccd
 21 .....EFFFFGGG......RUWXYZaabbbcccc
-22 ......EGGG.EGGG...RTVWYZZabbccdddd
-23 ......EGGG...EGG...QTVWYYZaabbbccc
-24 ......GGGCC...EGG..QTVWXYZaabbbccc
-25 ......GGGCC....EG..PSUWXYZZaabbccc
-26 ......GGECC.....GG.OSUVXYYZaabbbcc
-27 ......GGECC.....EGGGRUVXYYZaaabbbb
-28 ..CCCCGGGEGGGGG..G..RTUVXXYZaabbbb
-29 GGCCCCCGGGGGGGGGGG..QTUVXXYZaaabbb
-30 GGGG..GGGGGEEGGGGGEEPSTVWXYYZaaabb
-31 GGGGGGGGGGEEEEEGGG...RTVWXYYZZaaaa
-32 ..GGGGGCGGGCCCC..G...QRTVWXXYYZaaa
-33 ......CCEGG.....EGGGORTVWXYYZZaaab
-34 ......CEEGG.....GG....RTVWXXYYZZZZ
-35 ......CEGGG....EG.....RSUVWXXYZZZZ
-36 ......CEGGG...EGG.....QRTVWWXXYZZZ
-37 ......EGGG...EGG......ORTUVWXXYYYZ
-38 ......EGGG.EGGG........QSUVWWXXYYY
+22 ......E....EGGG...RTVWYZZabbccdddd
+23 ......EE.....EGG...QTVWYYZaabbbccc
+24 .......E......EGG..QTVWXYZaabbbccc
+25 .......E.......EG..PSUWXYZZaabbccc
+26 .......EE.......GG.OSUVXYYZaabbbcc
+27 ........E.......EGGGRUVXYYZaaabbbb
+28 ........EEE......G..RTUVXXYZaabbbb
+29 ........E.EEEEE..G..QTUVXXYZaaabbb
+30 ........FEEEEEEEEGEEPSTVWXYYZaaabb
+31 ........E.EEEEE..G...RTVWXYYZZaaaa
+32 ........EEE......G...QRTVWXXYYZaaa
+33 ........E.......EGGGORTVWXYYZZaaab
+34 .......EE.......GG....RTVWXXYYZZZZ
+35 .......E.......EG.....RSUVWXXYZZZZ
+36 .......E......EGG.....QRTVWWXXYZZZ
+37 ......EE.....EGG......ORTUVWXXYYYZ
+38 ......E....EGGG........QSUVWWXXYYY
 39 .....EFFFFGGG..........PSTUVWXXXYY
 40 ........................RTUVWWXXXX
 41 ........................PRTUVVWWXX
 42 .........................QSUUVVWWW
 43 .........................PRTUUVVWW
 44 .........................QSTUVVWWW
-45 ...........................QSTTUUU
+45 ...........................QSTTUUV
 46 ...........................PRSTTTU
 47 ............................QRSTTT
 48 .............................QRSSS
@@ -204,12 +199,12 @@ local alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 local function decode(data)
  local starts={}
  for z,row in data:gmatch('(-?%d+) ([%.%w]+)') do
-  assert(#row==34,'Invalid hull half-row');starts[tonumber(z)]=row
+  assert(#row==34 or #row==67,'Invalid hull row');starts[tonumber(z)]=row
  end
  local rows={};local last
  for z=-49,52 do
   last=starts[z] or last;assert(last,'Missing hull row')
-  rows[z]=last..last:sub(1,33):reverse()
+  rows[z]=#last==34 and last..last:sub(1,33):reverse() or last
  end
  return rows
 end

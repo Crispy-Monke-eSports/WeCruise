@@ -3,7 +3,6 @@
   "world_archive_sha256": "ab1073cf1f83273afc8f75cb824ebfe23b12cf9e0203a8a0aaffaccd715d4b21",
   "modpack_sha256": "7bb34c13c836405405352745f6af46b0276ee77cb965a6fe91f63eb569fb33fe",
   "sublevel_sha256": "a5a65e80820db6955a43e8001b928bd964e2e1878e98cdaa7a192bb090f022f7",
-  "survey_sha256": "79eeeb8d6773c96118b9d8300ac200b13e319bab6f33650b9a533a19e543f0e6",
   "registry_csv_sha256": "1b385eb96e8125eb9cd107aa0e9e39bb5fdabb3c750cb6966e9838c3b5858476",
   "archive_member": "World Border Go BRRRR/sublevels/r.1.0.0.slvls",
   "sector": 31,
@@ -13,7 +12,6 @@
     20485128
   ],
   "source_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d",
-  "comparison_commit": "68378cb6103112cac200507f74c605ae9c7d8f86",
   "block_state_grid_uncompressed_sha256": "e8811916b4e1544a8c62e3a80fe7890a3aa52381bbe3cf9cc2fdb9d273e885cf",
   "block_entities_uncompressed_sha256": "28c8c9e3b2953916f4fd2f157c9f8094d3c20ceab8a9f7b44b9d4e7d27c07d24",
   "block_state_grid_git_blob": "38f40984707bbe805445633126dd92561ee5ae6e",
@@ -25,5 +23,12 @@
     1280256
   ],
   "section_y_offset": -64,
-  "coordinate_note": "Minecraft plot-local coordinates relative to down_0; not a world-space flight target."
+  "coordinate_note": "Minecraft plot-local coordinates relative to down_0; not a world-space flight target.",
+  "record_sectors": 30,
+  "sector_size": 4096,
+  "compressed_nbt_bytes": 120614,
+  "decompressed_nbt_bytes": 863146,
+  "compressed_nbt_sha256": "62d0010c3f8efaa9b5cb145b0acb76524323f3a6713edea8cfb7e95f9f058991",
+  "lower_rows_sha256": "5d34e4069b2f610a6f2f2d6a21d46945cac49b1b9e28d40599f5ed29f88cbb08",
+  "upper_rows_sha256": "32506c4417cda59a0e61530d4ca1a9d4251e6bca558a57c1f2a376721d3cb676"
 }

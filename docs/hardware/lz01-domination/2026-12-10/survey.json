@@ -1,5 +1,5 @@
 {
-  "survey_version": 1,
+  "survey_version": 2,
   "source": {
     "world_archive": "World Border Go BRRRR.zip",
     "sublevel": "sublevels/r.1.0.0.slvls",
@@ -77,8 +77,7 @@
       "mods/spark-1.10.124-neoforge.jar",
       "mods/watut-neoforge-1.21.0-1.2.7.jar"
     ],
-    "recorded_flight_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d",
-    "compared_main_commit": "68378cb6103112cac200507f74c605ae9c7d8f86"
+    "recorded_flight_commit": "8f9f7e410f0398130e7b85d1b8145f249f61595d"
   },
   "local_origin": [
     20481039,
@@ -99,7 +98,7 @@
     },
     "orientation": {
       "z": 0.00010782629396999255,
-      "x": -8.23811351438053e-05,
+      "x": -0.0000823811351438053,
       "w": -0.7070205211639404,
       "y": 0.7071930766105652
     }
@@ -120,1094 +119,7 @@
       ]
     },
     "columns": 3502,
-    "previous_columns": 3706,
-    "changed_common_columns": [
-      {
-        "x": -26,
-        "z": -23,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_fence"
-      },
-      {
-        "x": -26,
-        "z": 37,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_fence"
-      },
-      {
-        "x": -23,
-        "z": -32,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -23,
-        "z": -28,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -23,
-        "z": 28,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -23,
-        "z": 32,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -17,
-        "z": -31,
-        "old_low": 15,
-        "saved_low": 19,
-        "saved_low_block": "minecraft:oak_trapdoor"
-      },
-      {
-        "x": -17,
-        "z": -29,
-        "old_low": 11,
-        "saved_low": 19,
-        "saved_low_block": "minecraft:oak_trapdoor"
-      },
-      {
-        "x": -10,
-        "z": -33,
-        "old_low": 20,
-        "saved_low": 7,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -9,
-        "z": -9,
-        "old_low": 4,
-        "saved_low": 3,
-        "saved_low_block": "minecraft:oak_slab"
-      },
-      {
-        "x": -7,
-        "z": -2,
-        "old_low": 2,
-        "saved_low": 1,
-        "saved_low_block": "simulated:white_handle"
-      },
-      {
-        "x": -7,
-        "z": 2,
-        "old_low": 2,
-        "saved_low": 1,
-        "saved_low_block": "simulated:white_handle"
-      },
-      {
-        "x": -7,
-        "z": 39,
-        "old_low": 9,
-        "saved_low": 7,
-        "saved_low_block": "simulated:laser_pointer"
-      },
-      {
-        "x": -4,
-        "z": -42,
-        "old_low": 16,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": -4,
-        "z": -41,
-        "old_low": 14,
-        "saved_low": 12,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 0,
-        "z": 38,
-        "old_low": 3,
-        "saved_low": 2,
-        "saved_low_block": "simulated:laser_pointer"
-      },
-      {
-        "x": 4,
-        "z": -42,
-        "old_low": 16,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 4,
-        "z": -41,
-        "old_low": 14,
-        "saved_low": 12,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 7,
-        "z": -2,
-        "old_low": 2,
-        "saved_low": 1,
-        "saved_low_block": "simulated:white_handle"
-      },
-      {
-        "x": 7,
-        "z": 2,
-        "old_low": 2,
-        "saved_low": 1,
-        "saved_low_block": "simulated:white_handle"
-      },
-      {
-        "x": 7,
-        "z": 39,
-        "old_low": 9,
-        "saved_low": 7,
-        "saved_low_block": "simulated:laser_pointer"
-      },
-      {
-        "x": 9,
-        "z": -9,
-        "old_low": 4,
-        "saved_low": 3,
-        "saved_low_block": "minecraft:oak_slab"
-      },
-      {
-        "x": 10,
-        "z": -33,
-        "old_low": 20,
-        "saved_low": 7,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 17,
-        "z": -31,
-        "old_low": 15,
-        "saved_low": 19,
-        "saved_low_block": "minecraft:oak_trapdoor"
-      },
-      {
-        "x": 17,
-        "z": -29,
-        "old_low": 11,
-        "saved_low": 19,
-        "saved_low_block": "minecraft:oak_trapdoor"
-      },
-      {
-        "x": 23,
-        "z": -32,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 23,
-        "z": -28,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 23,
-        "z": 28,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 23,
-        "z": 32,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_log"
-      },
-      {
-        "x": 26,
-        "z": -23,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_fence"
-      },
-      {
-        "x": 26,
-        "z": 37,
-        "old_low": 11,
-        "saved_low": 13,
-        "saved_low_block": "minecraft:oak_fence"
-      }
-    ],
-    "previous_only_columns": [
-      [
-        -33,
-        -31
-      ],
-      [
-        -33,
-        -29
-      ],
-      [
-        -33,
-        29
-      ],
-      [
-        -33,
-        31
-      ],
-      [
-        -32,
-        -31
-      ],
-      [
-        -32,
-        -29
-      ],
-      [
-        -32,
-        29
-      ],
-      [
-        -32,
-        31
-      ],
-      [
-        -31,
-        -32
-      ],
-      [
-        -31,
-        -28
-      ],
-      [
-        -31,
-        28
-      ],
-      [
-        -31,
-        32
-      ],
-      [
-        -30,
-        -32
-      ],
-      [
-        -30,
-        -28
-      ],
-      [
-        -30,
-        28
-      ],
-      [
-        -30,
-        32
-      ],
-      [
-        -29,
-        -32
-      ],
-      [
-        -29,
-        -28
-      ],
-      [
-        -29,
-        28
-      ],
-      [
-        -29,
-        32
-      ],
-      [
-        -28,
-        -32
-      ],
-      [
-        -28,
-        -28
-      ],
-      [
-        -28,
-        28
-      ],
-      [
-        -28,
-        32
-      ],
-      [
-        -27,
-        -36
-      ],
-      [
-        -27,
-        -35
-      ],
-      [
-        -27,
-        -34
-      ],
-      [
-        -27,
-        -33
-      ],
-      [
-        -27,
-        -32
-      ],
-      [
-        -27,
-        -28
-      ],
-      [
-        -27,
-        -27
-      ],
-      [
-        -27,
-        -26
-      ],
-      [
-        -27,
-        -25
-      ],
-      [
-        -27,
-        -24
-      ],
-      [
-        -27,
-        24
-      ],
-      [
-        -27,
-        25
-      ],
-      [
-        -27,
-        26
-      ],
-      [
-        -27,
-        27
-      ],
-      [
-        -27,
-        28
-      ],
-      [
-        -27,
-        32
-      ],
-      [
-        -27,
-        33
-      ],
-      [
-        -27,
-        34
-      ],
-      [
-        -27,
-        35
-      ],
-      [
-        -27,
-        36
-      ],
-      [
-        -26,
-        -38
-      ],
-      [
-        -26,
-        -31
-      ],
-      [
-        -26,
-        -29
-      ],
-      [
-        -26,
-        -22
-      ],
-      [
-        -26,
-        22
-      ],
-      [
-        -26,
-        29
-      ],
-      [
-        -26,
-        31
-      ],
-      [
-        -26,
-        38
-      ],
-      [
-        -24,
-        -38
-      ],
-      [
-        -24,
-        -37
-      ],
-      [
-        -24,
-        -31
-      ],
-      [
-        -24,
-        -29
-      ],
-      [
-        -24,
-        -23
-      ],
-      [
-        -24,
-        -22
-      ],
-      [
-        -24,
-        22
-      ],
-      [
-        -24,
-        23
-      ],
-      [
-        -24,
-        29
-      ],
-      [
-        -24,
-        31
-      ],
-      [
-        -24,
-        37
-      ],
-      [
-        -24,
-        38
-      ],
-      [
-        -23,
-        -36
-      ],
-      [
-        -23,
-        -35
-      ],
-      [
-        -23,
-        -34
-      ],
-      [
-        -23,
-        -33
-      ],
-      [
-        -23,
-        -27
-      ],
-      [
-        -23,
-        -26
-      ],
-      [
-        -23,
-        -25
-      ],
-      [
-        -23,
-        -24
-      ],
-      [
-        -23,
-        24
-      ],
-      [
-        -23,
-        25
-      ],
-      [
-        -23,
-        26
-      ],
-      [
-        -23,
-        27
-      ],
-      [
-        -23,
-        33
-      ],
-      [
-        -23,
-        34
-      ],
-      [
-        -23,
-        35
-      ],
-      [
-        -23,
-        36
-      ],
-      [
-        -22,
-        -32
-      ],
-      [
-        -22,
-        -28
-      ],
-      [
-        -22,
-        28
-      ],
-      [
-        -22,
-        32
-      ],
-      [
-        -21,
-        -32
-      ],
-      [
-        -21,
-        -28
-      ],
-      [
-        -21,
-        28
-      ],
-      [
-        -21,
-        32
-      ],
-      [
-        -20,
-        -32
-      ],
-      [
-        -20,
-        -28
-      ],
-      [
-        -20,
-        28
-      ],
-      [
-        -20,
-        32
-      ],
-      [
-        -19,
-        -32
-      ],
-      [
-        -19,
-        -28
-      ],
-      [
-        -19,
-        28
-      ],
-      [
-        -19,
-        32
-      ],
-      [
-        -18,
-        -31
-      ],
-      [
-        -18,
-        -29
-      ],
-      [
-        -18,
-        29
-      ],
-      [
-        -18,
-        31
-      ],
-      [
-        -17,
-        29
-      ],
-      [
-        -17,
-        31
-      ],
-      [
-        17,
-        29
-      ],
-      [
-        17,
-        31
-      ],
-      [
-        18,
-        -31
-      ],
-      [
-        18,
-        -29
-      ],
-      [
-        18,
-        29
-      ],
-      [
-        18,
-        31
-      ],
-      [
-        19,
-        -32
-      ],
-      [
-        19,
-        -28
-      ],
-      [
-        19,
-        28
-      ],
-      [
-        19,
-        32
-      ],
-      [
-        20,
-        -32
-      ],
-      [
-        20,
-        -28
-      ],
-      [
-        20,
-        28
-      ],
-      [
-        20,
-        32
-      ],
-      [
-        21,
-        -32
-      ],
-      [
-        21,
-        -28
-      ],
-      [
-        21,
-        28
-      ],
-      [
-        21,
-        32
-      ],
-      [
-        22,
-        -32
-      ],
-      [
-        22,
-        -28
-      ],
-      [
-        22,
-        28
-      ],
-      [
-        22,
-        32
-      ],
-      [
-        23,
-        -36
-      ],
-      [
-        23,
-        -35
-      ],
-      [
-        23,
-        -34
-      ],
-      [
-        23,
-        -33
-      ],
-      [
-        23,
-        -27
-      ],
-      [
-        23,
-        -26
-      ],
-      [
-        23,
-        -25
-      ],
-      [
-        23,
-        -24
-      ],
-      [
-        23,
-        24
-      ],
-      [
-        23,
-        25
-      ],
-      [
-        23,
-        26
-      ],
-      [
-        23,
-        27
-      ],
-      [
-        23,
-        33
-      ],
-      [
-        23,
-        34
-      ],
-      [
-        23,
-        35
-      ],
-      [
-        23,
-        36
-      ],
-      [
-        24,
-        -38
-      ],
-      [
-        24,
-        -37
-      ],
-      [
-        24,
-        -31
-      ],
-      [
-        24,
-        -29
-      ],
-      [
-        24,
-        -23
-      ],
-      [
-        24,
-        -22
-      ],
-      [
-        24,
-        22
-      ],
-      [
-        24,
-        23
-      ],
-      [
-        24,
-        29
-      ],
-      [
-        24,
-        31
-      ],
-      [
-        24,
-        37
-      ],
-      [
-        24,
-        38
-      ],
-      [
-        26,
-        -38
-      ],
-      [
-        26,
-        -31
-      ],
-      [
-        26,
-        -29
-      ],
-      [
-        26,
-        -22
-      ],
-      [
-        26,
-        22
-      ],
-      [
-        26,
-        29
-      ],
-      [
-        26,
-        31
-      ],
-      [
-        26,
-        38
-      ],
-      [
-        27,
-        -36
-      ],
-      [
-        27,
-        -35
-      ],
-      [
-        27,
-        -34
-      ],
-      [
-        27,
-        -33
-      ],
-      [
-        27,
-        -32
-      ],
-      [
-        27,
-        -28
-      ],
-      [
-        27,
-        -27
-      ],
-      [
-        27,
-        -26
-      ],
-      [
-        27,
-        -25
-      ],
-      [
-        27,
-        -24
-      ],
-      [
-        27,
-        24
-      ],
-      [
-        27,
-        25
-      ],
-      [
-        27,
-        26
-      ],
-      [
-        27,
-        27
-      ],
-      [
-        27,
-        28
-      ],
-      [
-        27,
-        32
-      ],
-      [
-        27,
-        33
-      ],
-      [
-        27,
-        34
-      ],
-      [
-        27,
-        35
-      ],
-      [
-        27,
-        36
-      ],
-      [
-        28,
-        -32
-      ],
-      [
-        28,
-        -28
-      ],
-      [
-        28,
-        28
-      ],
-      [
-        28,
-        32
-      ],
-      [
-        29,
-        -32
-      ],
-      [
-        29,
-        -28
-      ],
-      [
-        29,
-        28
-      ],
-      [
-        29,
-        32
-      ],
-      [
-        30,
-        -32
-      ],
-      [
-        30,
-        -28
-      ],
-      [
-        30,
-        28
-      ],
-      [
-        30,
-        32
-      ],
-      [
-        31,
-        -32
-      ],
-      [
-        31,
-        -28
-      ],
-      [
-        31,
-        28
-      ],
-      [
-        31,
-        32
-      ],
-      [
-        32,
-        -31
-      ],
-      [
-        32,
-        -29
-      ],
-      [
-        32,
-        29
-      ],
-      [
-        32,
-        31
-      ],
-      [
-        33,
-        -31
-      ],
-      [
-        33,
-        -29
-      ],
-      [
-        33,
-        29
-      ],
-      [
-        33,
-        31
-      ]
-    ],
     "lowerRows_x_minus33_to_plus33": {
-      "-49": "...............................MLLLM...............................",
-      "-48": ".............................LKJJJJJKL.............................",
-      "-47": "............................LKJIIIIIJKL............................",
-      "-46": "...........................MKJIIHHHIIJKM...........................",
-      "-45": "...........................LJIIHHHHHIIJL...........................",
-      "-44": ".........................LJIHGGFFFFFGGHIJL.........................",
-      "-43": "...................JJKKKKKKIHHGGFDFGGHHIKKKKKKJJ...................",
-      "-42": ".................DGIIJJJJJIIGDGFFDFFGDGIIJJJJJIIGD.................",
-      "-41": ".................CGIIJJJJJIIGCFFECEFFCGIIJJJJJIIGC.................",
-      "-40": ".................BGIIJJJJJIIGBEEECEEEBGIIJJJJJIIGB.................",
-      "-39": ".....DCCCCBBB....BAIIJJJJJIIAAJJJCJJJAAIIJJJJJIIAB....BBBCCCCD.....",
-      "-38": "......D....DBBB..B9IIJJJJJII9AJJIBIJJA9IIJJJJJII9B..BBBD....D......",
-      "-37": "......DD.....DBB.A98IJJJJJI89AABBBBBAA98IJJJJJI89A.BBD.....DD......",
-      "-36": ".......D......DBBA988JJJJJ889AADCBCDAA988JJJJJ889ABBD......D.......",
-      "-35": ".......D.......DBA9887JJJ7889AAABABAAA9887JJJ7889ABD.......D.......",
-      "-34": ".......DD.......BB98877J77889AAAA9AAAA98877J77889BB.......DD.......",
-      "-33": "........D.......DB988777778899A77677A998877777889BD.......D........",
-      "-32": "........DDD.....JB9887777788997444447998877777889BJ.....DDD........",
-      "-31": "........D.DDDDD.JB9887777788974443444798877777889BJ.DDDDD.D........",
-      "-30": "........CDDDDDDDDB9887777788744333334478877777889BDDDDDDDDC........",
-      "-29": "........D.DDDDD.JB9887777787443333333447877777889BJ.DDDDD.D........",
-      "-28": "........DDD.....JB9887777787443332333447877777889BJ.....DDD........",
-      "-27": "........D......JIB9887777787443322233447877777889BIJ......D........",
-      "-26": ".......DD......JBB9887777774433322233344777777889BBJ......DD.......",
-      "-25": ".......D.......DBB9887777774433222223344777777889BBD.......D.......",
-      "-24": ".......D......DBBI9887777774433222223344777777889IBBD......D.......",
-      "-23": "......DD.....DBBJI9887777774432221222344777777889IJBBD.....DD......",
-      "-22": "......D....DBBBJJJI88777776433222122233467777788IJJJBBBD....D......",
-      "-21": ".....DCCCCBBB.KJJJJI877777643322101223346777778IJJJJK.BBBCCCCD.....",
-      "-20": "..............KJJJJJJ7777764322111112234677777JJJJJJK..............",
-      "-19": "..............KJJJJJJJ77776322111111122367777JJJJJJJK..............",
-      "-18": "..............KJJJJIJJJ777632111111111236777JJJIJJJJK..............",
-      "-17": "..............KJJJJHEDCB9732211111111122379BCDEHJJJJK..............",
-      "-16": "..............KJJJJIFECB9632211110111122369BCEFIJJJJK..............",
-      "-15": "..............KJJJJIFEC993221111000111122399CEFIJJJJK..............",
-      "-14": "..............KJJJJIFEC983221110000011122389CEFIJJJJK..............",
-      "-13": ".............KKJJJJHFEC973221100000001122379CEFHJJJJKK.............",
-      "-12": ".............KJJJJJHFEC963211000000000112369CEFHJJJJJK.............",
-      "-11": ".............JJJJJHEDCB862210000000000012268BCDEHJJJJJ.............",
-      "-10": ".............KJJJJJGEDC952211000000000112259CDEGJJJJJK.............",
-      "-9": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
-      "-8": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
-      "-7": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
-      "-6": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
-      "-5": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
-      "-4": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
-      "-3": ".............KJJJJHFDCA732200000000000002237ACDFHJJJJK.............",
-      "-2": ".............KJJJJHFDCA743100000000000001347ACDFHJJJJK.............",
-      "-1": ".............KJJJJHFDCA754000000000000000457ACDFHJJJJK.............",
       "0": ".............JJJJHFDCB97550000000000000005579BCDFHJJJJ.............",
       "1": ".............KJJJJHFDCA754000000000000000457ACDFHJJJJK.............",
       "2": ".............KJJJJHFDCA743100000000000001347ACDFHJJJJK.............",
@@ -1260,9 +172,162 @@
       "49": "...............................MLALM...............................",
       "50": ".................................B.................................",
       "51": ".................................B.................................",
-      "52": ".................................C................................."
+      "52": ".................................C.................................",
+      "-49": "...............................MLLLM...............................",
+      "-48": ".............................LKJJJJJKL.............................",
+      "-47": "............................LKJIIIIIJKL............................",
+      "-46": "...........................MKJIIHHHIIJKM...........................",
+      "-45": "...........................LJIIHHHHHIIJL...........................",
+      "-44": ".........................LJIHGGFFFFFGGHIJL.........................",
+      "-43": "...................JJKKKKKKIHHGGFDFGGHHIKKKKKKJJ...................",
+      "-42": ".................DGIIJJJJJIIGDGFFDFFGDGIIJJJJJIIGD.................",
+      "-41": ".................CGIIJJJJJIIGCFFECEFFCGIIJJJJJIIGC.................",
+      "-40": ".................BGIIJJJJJIIGBEEECEEEBGIIJJJJJIIGB.................",
+      "-39": ".....DCCCCBBB....BAIIJJJJJIIAAJJJCJJJAAIIJJJJJIIAB....BBBCCCCD.....",
+      "-38": "......D....DBBB..B9IIJJJJJII9AJJIBIJJA9IIJJJJJII9B..BBBD....D......",
+      "-37": "......DD.....DBB.A98IJJJJJI89AABBBBBAA98IJJJJJI89A.BBD.....DD......",
+      "-36": ".......D......DBBA988JJJJJ889AADCBCDAA988JJJJJ889ABBD......D.......",
+      "-35": ".......D.......DBA9887JJJ7889AAABABAAA9887JJJ7889ABD.......D.......",
+      "-34": ".......DD.......BB98877J77889AAAA9AAAA98877J77889BB.......DD.......",
+      "-33": "........D.......DB988777778899A77677A998877777889BD.......D........",
+      "-32": "........DDD.....JB9887777788997444447998877777889BJ.....DDD........",
+      "-31": "........D.DDDDD.JB9887777788974443444798877777889BJ.DDDDD.D........",
+      "-30": "........CDDDDDDDDB9887777788744333334478877777889BDDDDDDDDC........",
+      "-29": "........D.DDDDD.JB9887777787443333333447877777889BJ.DDDDD.D........",
+      "-28": "........DDD.....JB9887777787443332333447877777889BJ.....DDD........",
+      "-27": "........D......JIB9887777787443322233447877777889BIJ......D........",
+      "-26": ".......DD......JBB9887777774433322233344777777889BBJ......DD.......",
+      "-25": ".......D.......DBB9887777774433222223344777777889BBD.......D.......",
+      "-24": ".......D......DBBI9887777774433222223344777777889IBBD......D.......",
+      "-23": "......DD.....DBBJI9887777774432221222344777777889IJBBD.....DD......",
+      "-22": "......D....DBBBJJJI88777776433222122233467777788IJJJBBBD....D......",
+      "-21": ".....DCCCCBBB.KJJJJI877777643322101223346777778IJJJJK.BBBCCCCD.....",
+      "-20": "..............KJJJJJJ7777764322111112234677777JJJJJJK..............",
+      "-19": "..............KJJJJJJJ77776322111111122367777JJJJJJJK..............",
+      "-18": "..............KJJJJIJJJ777632111111111236777JJJIJJJJK..............",
+      "-17": "..............KJJJJHEDCB9732211111111122379BCDEHJJJJK..............",
+      "-16": "..............KJJJJIFECB9632211110111122369BCEFIJJJJK..............",
+      "-15": "..............KJJJJIFEC993221111000111122399CEFIJJJJK..............",
+      "-14": "..............KJJJJIFEC983221110000011122389CEFIJJJJK..............",
+      "-13": ".............KKJJJJHFEC973221100000001122379CEFHJJJJKK.............",
+      "-12": ".............KJJJJJHFEC963211000000000112369CEFHJJJJJK.............",
+      "-11": ".............JJJJJHEDCB862210000000000012268BCDEHJJJJJ.............",
+      "-10": ".............KJJJJJGEDC952211000000000112259CDEGJJJJJK.............",
+      "-9": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
+      "-8": ".............KJJJJIGEDB832210000000000012238BDEGIJJJJK.............",
+      "-7": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "-6": ".............KJJJJIGDCB832110000000000011238BCDGIJJJJK.............",
+      "-5": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "-4": ".............KJJJJHFDCA832100000000000001238ACDFHJJJJK.............",
+      "-3": ".............KJJJJHFDCA732200000000000002237ACDFHJJJJK.............",
+      "-2": ".............KJJJJHFDCA743100000000000001347ACDFHJJJJK.............",
+      "-1": ".............KJJJJHFDCA754000000000000000457ACDFHJJJJK............."
     },
-    "encoding": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    "encoding": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+    "upperRows_x_minus33_to_plus33": {
+      "0": ".............QRSSUWYZabccddeefffffffffeeddccbaZYWUSSRQ.............",
+      "1": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "2": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "3": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "4": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "5": ".............LKKLSUWYZabbccddeeeeeeeeeddccbbaZYWUSLKKL.............",
+      "6": ".............LKKLRTWYaabbcccddeeeeeeeddcccbbaaYWTRLKKL.............",
+      "7": ".............LKKLRTWXYZabcccddeeeeeeeddcccbaZYXWTRLKKL.............",
+      "8": ".............LKKLRTWXYZabcccddeeeeeeeddcccbaZYXWTRLKKL.............",
+      "9": ".............LKKRRTVXYZabbccddeeeeeeeddccbbaZYXVTRKKKL.............",
+      "10": ".............LKKKQSVXYZabbcccddeeeeeddcccbbaZYXVSQKKKL.............",
+      "11": ".............QRRSSUXYZabcccddeefffffeeddcccbaZYXUSSRRQ.............",
+      "12": ".............LKKKQSUWXYZabbccdddefedddccbbaZYXWUSQKKKL.............",
+      "13": ".............LLKKKRUWXYZabbcccdddddddcccbbaZYXWURKKKLL.............",
+      "14": "..............LKKKRTWXYZabbbccdddddddccbbbaZYXWTRKKKL..............",
+      "15": "..............LKKKRTWXYZabbbccdddddddccbbbaZYXWTRKKKL..............",
+      "16": "..............LKKKQTVWYZaabbcccdddddcccbbaaZYWVTQKKKL..............",
+      "17": "..............LKKKQSVXYZaabbbccdddddccbbbaaZYXVSQKKKL..............",
+      "18": "...............MKKQSVWXYZabbbccdddddccbbbaZYXWVSQKKM...............",
+      "19": "................LLPSUWXYZabbbcccdddcccbbbaZYXWUSPLL................",
+      "20": "..................ORUWXYZabbbbcccdcccbbbbaZYXWURO..................",
+      "21": ".....EFFFFGGG......RUWXYZaabbbcccccccbbbaaZYXWUR......GGGFFFFE.....",
+      "22": "......E....EGGG...RTVWYZZabbccdddddddccbbaZZYWVTR...GGGE....E......",
+      "23": "......EE.....EGG...QTVWYYZaabbbcccccbbbaaZYYWVTQ...GGE.....EE......",
+      "24": ".......E......EGG..QTVWXYZaabbbcccccbbbaaZYXWVTQ..GGE......E.......",
+      "25": ".......E.......EG..PSUWXYZZaabbcccccbbaaZZYXWUSP..GE.......E.......",
+      "26": ".......EE.......GG.OSUVXYYZaabbbcccbbbaaZYYXVUSO.GG.......EE.......",
+      "27": "........E.......EGGGRUVXYYZaaabbbbbbbaaaZYYXVURGGGE.......E........",
+      "28": "........EEE......G..RTUVXXYZaabbbbbbbaaZYXXVUTR..G......EEE........",
+      "29": "........E.EEEEE..G..QTUVXXYZaaabbbbbaaaZYXXVUTQ..G..EEEEE.E........",
+      "30": "........FEEEEEEEEGEEPSTVWXYYZaaabbbaaaZYYXWVTSPEEGEEEEEEEEF........",
+      "31": "........E.EEEEE..G...RTVWXYYZZaaaaaaaZZYYXWVTR...G..EEEEE.E........",
+      "32": "........EEE......G...QRTVWXXYYZaaaaaZYYXXWVTRQ...G......EEE........",
+      "33": "........E.......EGGGORTVWXYYZZaaabaaaZZYYXWVTROGGGE.......E........",
+      "34": ".......EE.......GG....RTVWXXYYZZZZZZZYYXXWVTR....GG.......EE.......",
+      "35": ".......E.......EG.....RSUVWXXYZZZZZZZYXXWVUSR.....GE.......E.......",
+      "36": ".......E......EGG.....QRTVWWXXYZZZZZYXXWWVTRQ.....GGE......E.......",
+      "37": "......EE.....EGG......ORTUVWXXYYYZYYYXXWVUTRO......GGE.....EE......",
+      "38": "......E....EGGG........QSUVWWXXYYYYYXXWWVUSQ........GGGE....E......",
+      "39": ".....EFFFFGGG..........PSTUVWXXXYYYXXXWVUTSP..........GGGFFFFE.....",
+      "40": "........................RTUVWWXXXXXXXWWVUTR........................",
+      "41": "........................PRTUVVWWXXXWWVVUTRP........................",
+      "42": ".........................QSUUVVWWWWWVVUUSQ.........................",
+      "43": ".........................PRTUUVVWWWVVUUTRP.........................",
+      "44": ".........................QSTUVVWWWWWVVUTSQ.........................",
+      "45": "...........................QSTTUUVUUTTSQ...........................",
+      "46": "...........................PRSTTTUTTTSRP...........................",
+      "47": "............................QRSTTTTTSRQ............................",
+      "48": ".............................QRSSSSSRQ.............................",
+      "49": "...............................PQQQP...............................",
+      "50": ".................................D.................................",
+      "51": ".................................D.................................",
+      "52": ".................................D.................................",
+      "-49": "...............................PQQQP...............................",
+      "-48": ".............................QRSSSSSRQ.............................",
+      "-47": "............................QRSTTTTTSRQ............................",
+      "-46": "...........................PRSTTTUTTTSRP...........................",
+      "-45": "...........................QSTTUUUUUTTSQ...........................",
+      "-44": ".........................QSTUVVWWWWWVVUTSQ.........................",
+      "-43": "...................KLLLLLPRTUUVVWWWVVUUTRPLLLLLK...................",
+      "-42": ".................GLJKKKKKQSUUVVWWWWWVVUUSQKKKKKJLG.................",
+      "-41": ".................KJJKKKKPRTUVVWWXXXWWVVUTRPKKKKJJK.................",
+      "-40": ".................KJJKKKKRTUVWWXXXXXXXWWVUTRKKKKJJK.................",
+      "-39": ".....EFFFFGGG....KJJKKKPSTUVWXXXYYYXXXWVUTSPKKKJJK....GGGFFFFE.....",
+      "-38": "......E....EGGG..KJJKKKQSUVWWXXYYYYYXXWWVUSQKKKJJK..GGGE....E......",
+      "-37": "......EE.....EGG.KJJKKORTUVWXXYYYZYYYXXWVUTROKKJJK.GGE.....EE......",
+      "-36": ".......E......EGGKJJKKQRTVWWXXYZZZZZYXXWWVTRQKKJJKGGE......E.......",
+      "-35": ".......E.......EKKJJKKRSUVWXXYZZZZZZZYXXWVUSRKKJJKKE.......E.......",
+      "-34": ".......EE.......KJJKKKRTVWXXYYZZZZZZZYYXXWVTRKKKJJK.......EE.......",
+      "-33": "........E.......QRRRSSTVWXYYZZaaabaaaZZYYXWVTSSRRRQ.......E........",
+      "-32": "........EEE.....KJJKKQRTVWXXYYZaaaaaZYYXXWVTRQKKJJK.....EEE........",
+      "-31": "........E.EEEEE.KJJKKRTVWXYYZZaaaaaaaZZYYXWVTRKKJJK.EEEEE.E........",
+      "-30": "........FEEEEEEEKJJJPSTVWXYYZaaabbbaaaZYYXWVTSPJJJKEEEEEEEF........",
+      "-29": "........E.EEEEE.KJJJQTUVXXYZaaabbbbbaaaZYXXVUTQJJJK.EEEEE.E........",
+      "-28": "........EEE.....KJJJRTUVXXYZaabbbbbbbaaZYXXVUTRJJJK.....EEE........",
+      "-27": "........E......KKJJJRUVXYYZaaabbbbbbbaaaZYYXVURJJJKK......E........",
+      "-26": ".......EE......KJJJOSUVXYYZaabbbcccbbbaaZYYXVUSOJJJK......EE.......",
+      "-25": ".......E.......KJJJPSUWXYZZaabbcccccbbaaZZYXWUSPJJJK.......E.......",
+      "-24": ".......E......LLKKKQTVWXYZaabbbcccccbbbaaZYXWVTQKKKLL......E.......",
+      "-23": "......EE.....ELKKKKQTVWYYZaabbbcccccbbbaaZYYWVTQKKKKLE.....EE......",
+      "-22": "......E....EGGQRRRSTVWYZZabbccdddddddccbbaZZYWVTSRRRQGGE....E......",
+      "-21": ".....EFFFFGGG.LKKKKRUWXYZaabbbcccccccbbbaaZYXWURKKKKL.GGGFFFFE.....",
+      "-20": "..............LKKKORUWXYZabbbbcccdcccbbbbaZYXWUROKKKL..............",
+      "-19": "..............LKKKPSUWXYZabbbcccdddcccbbbaZYXWUSPKKKL..............",
+      "-18": "..............LKKKQSVWXYZabbbccdddddccbbbaZYXWVSQKKKL..............",
+      "-17": "..............LKKKQSVXYZaabbbccdddddccbbbaaZYXVSQKKKL..............",
+      "-16": "..............LKKKQTVWYZaabbcccdddddcccbbaaZYWVTQKKKL..............",
+      "-15": "..............LKKKRTWXYZabbbccdddddddccbbbaZYXWTRKKKL..............",
+      "-14": "..............LKKKRTWXYZabbbccdddddddccbbbaZYXWTRKKKL..............",
+      "-13": ".............LLKKKRUWXYZabbcccdddddddcccbbaZYXWURKKKLL.............",
+      "-12": ".............LKKKQSUWXYZabbccdddefedddccbbaZYXWUSQKKKL.............",
+      "-11": ".............QRRSSUXYZabcccddeefffffeeddcccbaZYXUSSRRQ.............",
+      "-10": ".............LKKKQSVXYZabbcccddeeeeeddcccbbaZYXVSQKKKL.............",
+      "-9": ".............LKKKRTVXYZabbccddeeeeeeeddccbbaZYXVTRKKKL.............",
+      "-8": ".............LKKLRTWXYZabcccddeeeeeeeddcccbaZYXWTRLKKL.............",
+      "-7": ".............LKKLRTWXYZabcccddeeeeeeeddcccbaZYXWTRLKKL.............",
+      "-6": ".............LKKLRTWYaabbcccddeeeeeeeddcccbbaaYWTRLKKL.............",
+      "-5": ".............LKKLSUWYZabbccddeeeeeeeeeddccbbaZYWUSLKKL.............",
+      "-4": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "-3": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "-2": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL.............",
+      "-1": ".............LKKKSUWYZabbccddeeeeeeeeeddccbbaZYWUSKKKL............."
+    }
   },
   "controllers": {
     "M1": {
@@ -1273,7 +338,7 @@
         -30
       ],
       "saved_target_rpm": 0,
-      "saved_network_rpm": -64.0,
+      "saved_network_rpm": -64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         3,
@@ -1292,7 +357,7 @@
         -30
       ],
       "saved_target_rpm": 0,
-      "saved_network_rpm": -64.0,
+      "saved_network_rpm": -64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         -3,
@@ -1311,7 +376,7 @@
         -36
       ],
       "saved_target_rpm": 0,
-      "saved_network_rpm": 0.0,
+      "saved_network_rpm": 0,
       "saved_network_id": null,
       "saved_source": null,
       "bearings": [
@@ -1327,7 +392,7 @@
         30
       ],
       "saved_target_rpm": -44,
-      "saved_network_rpm": 64.0,
+      "saved_network_rpm": 64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         6,
@@ -1347,7 +412,7 @@
         30
       ],
       "saved_target_rpm": -43,
-      "saved_network_rpm": 64.0,
+      "saved_network_rpm": 64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         -6,
@@ -1367,7 +432,7 @@
         -30
       ],
       "saved_target_rpm": -44,
-      "saved_network_rpm": -64.0,
+      "saved_network_rpm": -64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         3,
@@ -1387,7 +452,7 @@
         -30
       ],
       "saved_target_rpm": -43,
-      "saved_network_rpm": -64.0,
+      "saved_network_rpm": -64,
       "saved_network_id": "4e21019389419076",
       "saved_source": [
         -3,
@@ -1413,7 +478,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": 0.5,
       "axialMax": 1.5,
       "contraption_local_blocks": [
@@ -1843,7 +907,7 @@
           -2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "fore_port_0": {
       "mount": [
@@ -1857,7 +921,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -2287,7 +1350,7 @@
           2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "aft_starboard_0": {
       "mount": [
@@ -2301,7 +1364,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -2731,7 +1793,7 @@
           -2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "aft_starboard_1": {
       "mount": [
@@ -2745,7 +1807,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": 0.5,
       "axialMax": 1.5,
       "contraption_local_blocks": [
@@ -3175,7 +2236,7 @@
           2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "fore_starboard_0": {
       "mount": [
@@ -3189,7 +2250,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -3619,7 +2679,7 @@
           -2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "fore_starboard_1": {
       "mount": [
@@ -3633,7 +2693,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": 0.5,
       "axialMax": 1.5,
       "contraption_local_blocks": [
@@ -4063,7 +3122,7 @@
           2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "aft_starboard_3": {
       "mount": [
@@ -4077,7 +3136,6 @@
       "assembled_block_count": 9,
       "radiusSquared": 6.5,
       "radius": 2.5495097567963922,
-      "previous_radiusSquared": 48.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -4141,7 +3199,6 @@
       "assembled_block_count": 57,
       "radiusSquared": 32.5,
       "radius": 5.70087712549569,
-      "previous_radiusSquared": 42.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -4445,7 +3502,6 @@
       "assembled_block_count": 9,
       "radiusSquared": 6.5,
       "radius": 2.5495097567963922,
-      "previous_radiusSquared": 48.5,
       "axialMin": 0.5,
       "axialMax": 1.5,
       "contraption_local_blocks": [
@@ -4509,7 +3565,6 @@
       "assembled_block_count": 57,
       "radiusSquared": 32.5,
       "radius": 5.70087712549569,
-      "previous_radiusSquared": 42.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -4813,7 +3868,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": 0.5,
       "axialMax": 1.5,
       "contraption_local_blocks": [
@@ -5243,7 +4297,7 @@
           -2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     },
     "aft_port_2": {
       "mount": [
@@ -5257,7 +4311,6 @@
       "assembled_block_count": 85,
       "radiusSquared": 74.5,
       "radius": 8.631338250816034,
-      "previous_radiusSquared": 74.5,
       "axialMin": -1.5,
       "axialMax": -0.5,
       "contraption_local_blocks": [
@@ -5687,7 +4740,7 @@
           2
         ]
       ],
-      "saved_stress_per_rpm": 168.0
+      "saved_stress_per_rpm": 168
     }
   },
   "radars": {
@@ -5880,7 +4933,7 @@
       ],
       "gas_saved": {
         "nudge": 0.10408038240683766,
-        "target": 2735.0,
+        "target": 2735,
         "amount": 2731.9805190371694
       }
     },
@@ -5919,7 +4972,7 @@
       ],
       "gas_saved": {
         "nudge": 0.1340036120077521,
-        "target": 2656.0,
+        "target": 2656,
         "amount": 2652.111440078221
       }
     },
@@ -5955,7 +5008,7 @@
       ],
       "gas_saved": {
         "nudge": 0.03249065247506899,
-        "target": 826.0,
+        "target": 826,
         "amount": 825.0574104487774
       }
     },
@@ -5991,7 +5044,7 @@
       ],
       "gas_saved": {
         "nudge": 0.04014866627278994,
-        "target": 853.0,
+        "target": 853,
         "amount": 851.8350079843807
       }
     }
@@ -6000,8 +5053,8 @@
   "networks": {
     "4e21019389419076": {
       "Size": 308,
-      "Stress": 59872.0,
-      "Capacity": 196608.0,
+      "Stress": 59872,
+      "Capacity": 196608,
       "meter": {
         "name": "ship_Create_Stressometer_1",
         "mount": [
@@ -6014,13 +5067,13 @@
     },
     "4e21019389400076": {
       "Size": 48,
-      "Stress": 1408.0,
-      "Capacity": 147456.0
+      "Stress": 1408,
+      "Capacity": 147456
     },
     "4e21061389401076": {
       "Size": 48,
-      "Stress": 1408.0,
-      "Capacity": 147456.0
+      "Stress": 1408,
+      "Capacity": 147456
     }
   },
   "stress_estimate": {
@@ -6031,7 +5084,7 @@
     "predicted_max_total_SU": 152960,
     "assumptions": [
       "Main propeller coefficient extrapolated from 2 SU per sail per RPM verified for lift and side, not a loaded main measurement.",
-      "All relevant propeller gear ratios assumed 1:1; lift ratios observed in save, side observed in prior retained sector, main still needs active measurement.",
+      "Gear ratios require active verification for main and side; lift ratio observed in active save.",
       "Main network capacity and nonflight baseline may change with engine and auxiliary loads."
     ]
   },
