@@ -125,10 +125,9 @@ function K.commandInterval(m,history,revision,from,now,name)
  local cap=C.liftSign[name] and C.liftMax or name=='T1' and C.sideMax or C.mainMax
  local function valid(v) return A.finite(v) and math.abs(v)<=cap and (not C.liftSign[name] or v*C.liftSign[name]>=0) end
  if not valid(m.target) or not valid(m.expected) then return nil,'TARGET_UNKNOWN' end
- local lo,hi=math.min(m.target,m.expected),math.max(m.target,m.expected)
+ local lo,hi=m.expected,m.expected
  local seen=m.observedRevision or 0
  if seen<0 or seen%1~=0 or seen>revision then return nil,'REVISION_INVALID' end
- if not m.inFlight and seen==revision and math.abs(m.target-m.expected)>C.motorTolerance then return nil,'EXTERNAL_TARGET' end
  local function include(v)
   lo=math.min(lo,v);hi=math.max(hi,v)
  end
@@ -147,6 +146,11 @@ function K.commandInterval(m,history,revision,from,now,name)
   if rev==1 then complete=true end
  end
  if not complete then return nil,'JOURNAL_TRUNCATED' end
+ -- The measured target must be explainable by an actual command in the
+ -- bounded acquisition/settling window. A previous acknowledged target
+ -- is not an external override merely because the latest revision changed.
+ if m.target<lo-C.motorTolerance or m.target>hi+C.motorTolerance then return nil,'EXTERNAL_TARGET' end
+ include(m.target)
  return {lower=lo,upper=hi,minAbs=lo<=0 and hi>=0 and 0 or math.min(math.abs(lo),math.abs(hi)),
   maxAbs=math.max(math.abs(lo),math.abs(hi)),sourceAt=m.started,revision=revision}
 end

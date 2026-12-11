@@ -266,10 +266,10 @@ readOffset=-2;run(5);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD'),
 slowPressure=true;run(3);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling,'slow pressure never blocks gyro');slowPressure=false
 badPressure=true;run(6);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and status.leveling and status.pressure==nil and math.abs(targets.M1)<=C.degradedMax,'missing pressure degrades cruise without stopping gyro');badPressure=false;run(30);check(status.pressure==1 and targets.M1==-256,'pressure recovery restores cruise')
 -- Stable persistent wrong target is a real control failure, not a transient RPM warning.
-readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent target mismatch faults after dwell')
+readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent target mismatch faults after dwell: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' '..tostring(require('domination_engine').health.kineticStatus))
 readOffset=0;run(3);check(status.phase=='FAULT' and status.leveling,'mismatch recovery does not resume route')
 pose.position.y=C.cruiseY;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
-sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults')
+sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' '..tostring(require('domination_engine').health.kineticStatus))
 check(not command('ack-active-fault','ack_fault'),'active fault cannot be acknowledged')
 check(command('hold-active-fault','hold'),'HOLD still accepted during fault');run(1)
 check(status.phase=='FAULT' and not status.destination and noDrive(),'HOLD never clears fault')

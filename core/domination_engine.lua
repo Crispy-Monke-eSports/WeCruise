@@ -124,8 +124,13 @@ local function apply(out,refresh,lease,experiment,stop)
     end
     if ok then E.cmd[motor]=target end
     changedAt[motor]=result.finished or os.clock();rewrite[motor]=nil
-    if not ok or math.abs(target)<=5 then driveSince[motor]=nil;zeroSince[motor]=nil
-    elseif not prior or math.abs(prior)<=5 or prior*target<0 then driveSince[motor]=changedAt[motor];zeroSince[motor]=nil end
+    if not ok then driveSince[motor]=nil
+    elseif math.abs(target)<=5 then
+     driveSince[motor]=nil
+     -- T1 is a surveyed idle controller. A main/lift source that failed
+     -- while driving must still be checked after a safety stop.
+     if motor=='T1' then zeroSince[motor]=nil end
+    elseif not prior or math.abs(prior)<=5 or prior*target<0 then driveSince[motor]=changedAt[motor] end
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
@@ -175,23 +180,32 @@ function E.pollHealth(preferQuiet)
      error('overstressed network')
     end
     stressSince[motor]=nil
-    local now=os.clock();local stable=expected~=nil and not inFlight and not writing[motor] and revision==revisions[motor]
-     and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
-    if stable and math.abs(m.target-expected)>C.motorTolerance then
-     local d=discrepancies[motor]
-     if not d or d.revision~=revision then d={revision=revision,since=now,count=0};discrepancies[motor]=d end
-     d.count=d.count+1
+    local now=os.clock();local coherent=m.readCoherent and expected~=nil
+    local stable=coherent and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
+    local mismatch=coherent and math.abs(m.target-expected)>C.motorTolerance
+    local confirmed=stable and mismatch
+    if mismatch and not confirmed then
+     local expectedRow=State.copy(m);expectedRow.target=expected
+     local bound=K.commandInterval(expectedRow,commandJournal[motor],revision or 0,started-C.motorSettle,now,motor)
+     confirmed=bound and (m.target<bound.lower-C.motorTolerance or m.target>bound.upper+C.motorTolerance)
+    end
+    local d=discrepancies[motor]
+    if confirmed then
+     if not d or now-d.last>math.max(1.25,C.healthInterval*2+.2) then d={since=now,count=0};discrepancies[motor]=d end
+     d.last=now;d.count=d.count+1
      if d.count>=C.motorMismatchPolls and now-d.since>=C.motorMismatchDwell then
       rewrite[motor]=true;discrepancies[motor]=nil;error('persistent target control failure (expected '..expected..', got '..m.target..')')
      end
-    else discrepancies[motor]=nil end
+    elseif coherent and not mismatch or d and now-d.last>math.max(1.25,C.healthInterval*2+.2) then discrepancies[motor]=nil end
     if not A.finite(m.speed) or type(m.overstress)~='boolean' or type(m.hasSource)~='boolean' then snapshot.degraded=true end
     -- Never infer propeller RPM from RSC network speed. An idle/transitioning motor may have no source.
     local current=E.cmd[motor]
-    if current and math.abs(current)>5 and driveSince[motor] and driveSince[motor]<=started and (m.hasSource==false or (A.finite(m.speed) and math.abs(m.speed)<0.1)) then
+    local lost=m.hasSource==false or A.finite(m.speed) and math.abs(m.speed)<.1
+    local active=current and math.abs(current)>5 and driveSince[motor] and driveSince[motor]<=started
+    if lost and (active or motor~='T1' and zeroSince[motor]) then
      zeroSince[motor]=zeroSince[motor] or now
      if now-zeroSince[motor]>=C.driveLossDwell then error('no kinetic drive') end
-    else zeroSince[motor]=nil end
+    elseif m.hasSource==true and A.finite(m.speed) and math.abs(m.speed)>=.1 or motor=='T1' and current==0 then zeroSince[motor]=nil end
     local bearing=C.bearings[motor]
     if bearing then
      H.motorBearing(bearing,m)
@@ -320,7 +334,10 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
    end
   end
   local interval=E.capabilityObservation(os.clock())
-  if not K.transitionFeasible(before,out,interval and interval.budgets or nil) then return reject('KINETIC_CAPACITY') end
+  -- A newly published V2 budget may restrict an in-flight batch even
+  -- when subsequent journal writes prevent a fresh interval. It never
+  -- grants additional authority to a later batch.
+  if not K.transitionFeasible(before,out,h.kinetic) or not K.transitionFeasible(before,out,interval and interval.budgets or nil) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
  end

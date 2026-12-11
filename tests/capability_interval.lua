@@ -18,6 +18,12 @@ local interval,why=K.intervalBudget(h,journal,revisions,10.05)
 assert(interval,why);local budget=interval.budgets['string:N']
 assert(budget.intervalCharge==4*336 and interval.intervals.S1.maxAbs==46 and interval.intervals.S1.minAbs==45)
 assert(budget.room<196608*.9-65936)
+-- Old acknowledged readback inside the same command window is valid;
+-- an external target outside every known command is not.
+local motor=h.motors.S1;motor.target=-45
+assert(K.intervalBudget(h,journal,revisions,10.05))
+motor.target=-60;local bad,reason=K.intervalBudget(h,journal,revisions,10.05);assert(not bad and reason=='EXTERNAL_TARGET')
+motor.target=-46
 local s=H.pose({time=10.05,y=185,poseRevision=1,hasPoseInterval=true,liftGeneration=1})
 local gas={ready=true,time=s.time,volume=10000}
 local bearing={time=10,rows={},groups={}}
