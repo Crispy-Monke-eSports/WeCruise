@@ -19,6 +19,7 @@ for _,heading in ipairs({90,180,-90}) do
  assert(math.abs(A.angle(m.departCurve.endHeading,0))<.01 and m.departCurve.endZ<700)
  s.radar.groups.up.ready=false;assert(V.protect(s,goal).radarHold,'roof evidence required')
  goal=step(.1,'UNKNOWN');assert(not goal.travel and m.departCurve and goal.y>=s.y,'retain geometry but revoke translation')
- M.hold(m,s);assert(not m.departCurve and not m.departCurveStarted)
+ s.y=185;s.vyWorld=0;step(12.1,'UNKNOWN');assert(m.departCurveComplete and not m.departCurve and m.departCurveStatus=='FALLBACK_REALIGN','bounded fallback at settled height')
+ M.hold(m,s);assert(not m.departCurve and not m.departCurveStarted and not m.departCurvePausedAt)
 end
 print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve and HOLD')

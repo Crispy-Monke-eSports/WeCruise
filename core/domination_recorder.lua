@@ -543,14 +543,17 @@ local function flush(a)
      local prev=a.detailSegments[#a.detailSegments-1];if prev then prev.pinned=true end
     end
    elseif row.stream=='pose' then
-    local d=row.data;local summary=a.summary or {poseSamples=0,distance=0}
+    local d=row.data;local summary=a.summary or {poseSamples=0,distance=0,horizontalDistance=0,verticalDistance=0,distanceComponentsComplete=true}
+    if summary.horizontalDistance==nil then summary.horizontalDistance=0;summary.verticalDistance=0;summary.distanceComponentsComplete=false end
     summary.poseSamples=summary.poseSamples+1
     if type(d.speed)=='number' then summary.maxSpeed=math.max(summary.maxSpeed or 0,d.speed) end
     if type(d.x)=='number' and type(d.y)=='number' and type(d.z)=='number' then
      summary.minY=math.min(summary.minY or d.y,d.y);summary.maxY=math.max(summary.maxY or d.y,d.y)
      local prior=summary.lastPose
      if prior and prior.session==session and row.time>prior.time and row.time-prior.time<=1 then
-      summary.distance=summary.distance+math.sqrt((d.x-prior.x)^2+(d.y-prior.y)^2+(d.z-prior.z)^2)
+      local horizontal=math.sqrt((d.x-prior.x)^2+(d.z-prior.z)^2);local vertical=math.abs(d.y-prior.y)
+      summary.distance=summary.distance+math.sqrt(horizontal^2+vertical^2)
+      summary.horizontalDistance=summary.horizontalDistance+horizontal;summary.verticalDistance=summary.verticalDistance+vertical
      end
      summary.lastPose={x=d.x,y=d.y,z=d.z,time=row.time,session=session}
     end

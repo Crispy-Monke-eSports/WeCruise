@@ -331,7 +331,7 @@ function P.remaining(m,s,g,target)
  local phase=m.phase
  if phase~='DEPART' and phase~='REALIGN' and phase~='CRUISE' and phase~='ALT_HOLD' and phase~='ALIGN' and phase~='DESCEND' then return nil end
  local d=m.dest
- if phase=='DEPART' and (g.departureCurvePaused or m.departBlocker=='LIFT_RESERVE' and not m.reserveReady and m.departSettled and s.time-m.departSettled>=2 and not g.travel) then return nil end
+ if phase=='DEPART' and (g.departureCurvePaused and m.departCurveStatus~='QUALIFYING' and math.abs(s.y-(m.departY or s.y))<=P.departTolerance() or m.departBlocker=='LIFT_RESERVE' and not m.reserveReady and m.departSettled and s.time-m.departSettled>=2 and not g.travel) then return nil end
  if not A.finite(target) then return nil end
  local climb=phase=='DEPART' and math.max(0,(m.departY or s.y)-s.y) or 0
  local travelY=(phase=='ALIGN' or phase=='DESCEND') and s.y or math.max(s.y,g.y or s.y)

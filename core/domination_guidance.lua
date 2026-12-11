@@ -351,11 +351,19 @@ end
 -- geometric proposal, never a clearance certificate for unseen terrain.
 local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  if m.localManeuver or m.testFlight or m.siteSearch or m.avoid or m.avoidBlocked or m.liftHold
-  or m.departCurveComplete or dist<160 or s.poseValid==false or s.hasPoseInterval==false then return nil end
+  or m.departCurveComplete or dist<160 or s.poseValid~=true or s.hasPoseInterval~=true then return nil end
  local plan=m.departCurve
  local function pause(reason)
-  m.departCurveStatus=reason;m.departConcurrentSince=nil
-  return {x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,rotationBlocked=true,
+  m.departCurveStatus=reason;m.departConcurrentSince=nil;m.departCurvePausedAt=m.departCurvePausedAt or s.time
+  m.departCurveStarted=nil
+  local target=radarOK and math.max(s.y,m.departY) or s.y
+  -- If the local exit remains blocked at settled cruise height, release the
+  -- proposal and let the existing stationary-turn/REALIGN recovery decide.
+  -- No retry while still moving, and never bypass the live guard.
+  if s.time-m.departCurvePausedAt>=12 and math.abs(s.y-m.departY)<=P.departTolerance() and s.speed<=.2 and math.abs(s.yawRate)<=.25 then
+   m.departCurve=nil;m.departCurveComplete=true;m.departCruising=nil;m.departCurveStatus='FALLBACK_REALIGN'
+  end
+  return {x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
    departureCurvePaused=true,verticalCoordinated=true,descentLimit=0,climbLimit=C.climbSpeed}
  end
  if not plan then
@@ -367,7 +375,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   plan=Path.choose(s,endpoint,{radii={C.approachCurveRadius,64,96},leads={8},maximum=cap,
    yawRate=P.approachYawRate(s),brake=P.brake(s),delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),verticalSeconds=0,finalSeconds=0})
   if not plan then m.departCurveRetryAt=s.time+8;m.departCurveStatus='NO_FEASIBLE_EXIT';return nil end
-  m.departCurve=plan;m.departCurveStatus='PLANNED';m.departCurveStarted=nil
+  m.departCurve=plan;m.departCurveStatus='PLANNED';m.departCurveStarted=nil;m.departCurvePausedAt=nil
  end
  local q=Path.track(plan,s)
  if q.crossTrack>C.approachCurveMaxError or math.abs(A.angle(q.heading,s.heading))>35 then
@@ -375,7 +383,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   return pause('REPLAN_TRACKING')
  end
  if q.finalStraight and math.abs(A.angle(course,s.heading))<=C.alignExit then
-  m.departCurve=nil;m.departCurveStarted=nil;m.departCurveComplete=true;m.departCurveStatus='JOINED'
+  m.departCurve=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveComplete=true;m.departCurveStatus='JOINED'
   if math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and P.lift(s) then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
@@ -403,8 +411,10 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
  goal.descentLimit=0
  local checked=V.protect(s,goal)
- if checked.radarHold then return pause(checked.radarHoldReason or 'LIVE_GUARD') end
- m.departCurveStarted=true;m.departCruising=true;m.departTurnHeading=s.heading;m.departCurveStatus=retained and 'RETAINED' or 'TRACKING'
+ if checked.radarHold then
+  pause(checked.radarHoldReason or 'LIVE_GUARD');checked.departureCurvePaused=true;return checked
+ end
+ m.departCurveStarted=true;m.departCurvePausedAt=nil;m.departCruising=true;m.departTurnHeading=s.heading;m.departCurveStatus=retained and 'RETAINED' or 'TRACKING'
  m.message='Planned curved departure - climbing and joining route'
  return goal
 end

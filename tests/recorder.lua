@@ -238,7 +238,7 @@ for i=1,12 do
 end
 local ring=manifest()
 assert(#ring.detailSegments==3 and ring.evicted.pose==9 and ring.written.pose==3)
-assert(ring.summary.poseSamples==12 and ring.summary.distance==11 and ring.summary.maxSpeed==4)
+assert(ring.summary.poseSamples==12 and ring.summary.distance==11 and ring.summary.horizontalDistance==11 and ring.summary.verticalDistance==0 and ring.summary.distanceComponentsComplete and ring.summary.maxSpeed==4)
 assert(ring.evictedSegments==9 and ring.evictedBytes>0)
 assert(not fs.exists(path..'pose.jsonl'))
 for _,seg in ipairs(ring.detailSegments) do
@@ -252,4 +252,6 @@ package.loaded.domination_recorder=nil;R=require('domination_recorder')
 now=90;R.begin('ring',{x=1},{},{},true)
 R.record('pose',{x=13,y=185,z=0,speed=3});R.tick()
 ring=manifest();assert(#ring.detailSegments==3 and ring.summary.poseSamples==13 and ring.written.pose==3 and ring.evicted.pose==10)
-print('Rolling recorder: bounded detail retention, keyframes, fault event, resume')
+now=now+.25;R.record('pose',{x=16,y=189,z=0,speed=3});R.tick()
+ring=manifest();assert(ring.summary.horizontalDistance==14 and ring.summary.verticalDistance==4 and ring.summary.distance==16)
+print('Rolling recorder: bounded detail retention, keyframes, fault event, resume and independent horizontal distance')
