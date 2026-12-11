@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local finite,clamp=A.finite,A.clamp
 local V=require('domination_vertical');local P=require('domination_performance');local R=require('domination_radar');local L=require('domination_arrival')
-local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local Environment=require('domination_environment');local Motion=require('domination_motion_policy');local G={}
+local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local Environment=require('domination_environment');local Motion=P.motionPolicy;local G={}
 local function profile(s,g,arrival)
  g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
 end

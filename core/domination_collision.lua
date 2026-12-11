@@ -1,7 +1,7 @@
 -- Collision policy over the latest observed environment and braking envelope.
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
-local L=require('domination_arrival');local Motion=require('domination_motion_policy');local K={}
+local L=require('domination_arrival');local Motion=P.motionPolicy;local K={}
 -- A low-clearance exception only for bounded final-position corrections.
 -- The full directional radar and braking checks below remain mandatory.
 function K.arrivalPrecision(s,g,gaps)
