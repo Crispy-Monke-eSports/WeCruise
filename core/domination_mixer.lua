@@ -139,7 +139,7 @@ function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
    end
   end
  end
- result.quality=#result.missing==0 and 'MODEL_SHADOW' or 'PARTIAL'
+ result.quality=#result.missing==0 and 'MODEL' or 'PARTIAL'
  if pose then result.wrench=M.physicalWrench(nil,pose,forecast,sourceAt) end
  return result
 end
@@ -325,7 +325,7 @@ local function predictive(d,op,out)
  if not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge then return out,result end
  local forecast=M.rotorForecast(b.rows,out,0,nil,b.time,now)
  local com=localCOM(op.pose)
- if not com or forecast.quality~='MODEL_SHADOW' then return out,result end
+ if not com or forecast.quality~='MODEL' then return out,result end
  local target=M.physicalWrench(out,op.pose);local baseline=M.wrench(out,false,op.yawSide)
  if not target then return out,result end
  local function vec(f,t)return {f[1],f[2],f[3],t[1],t[2],t[3]} end

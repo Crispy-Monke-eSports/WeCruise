@@ -95,12 +95,11 @@ local function continuity(key,mode,chosen,source,native,reference,window,stamp,p
 end
 -- Never derive a rate across a failed pose read. Native unit calibration is retained.
 function S.resetPose()
- S.previous=nil;S.poseWindow=nil
+ S.previous=nil;S.poseWindow=nil;S.bodyAgreement=nil
  for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil end end
 end
--- Pure validation of the independent physics API, with explicit time and
--- reference-point provenance. CFC's COM velocity is not assumed to be
--- the velocity of the logical pose pivot. No new actuator authority.
+-- Independent physics observation, without assuming that COM and pose
+-- pivot have the same velocity or that their time bases match.
 function S.bodyEvidence(row,s,started,finished)
  local result={quality='UNKNOWN',source='CFC_BODY_STATE',started=started,finished=finished,usableForMotion=false}
  if type(row)~='table' or not A.finite(started) or not A.finite(finished) or finished<started or not A.finite(s.time) then return result end
@@ -115,7 +114,56 @@ function S.bodyEvidence(row,s,started,finished)
  if s.physics and A.finite(s.physics.mass) and math.abs(row.mass-s.physics.mass)>.02*s.physics.mass then result.reason='MASS_MISMATCH';return result end
  local p,q,r=A.rot(A.conj(s.q),wx,wy,wz)
  result.angularBodyDegrees={math.deg(p),math.deg(q),math.deg(r)}
- result.quality='OBSERVED_SHADOW';result.reason='REFERENCE_POINT_UNVALIDATED'
+ result.quality='OBSERVED';result.reason='REFERENCE_POINT_UNVALIDATED'
+ return result
+end
+-- Select CFC only when current physical reference point, units and frame
+-- agree with a time-qualified pose history. No retained CFC authority
+-- across contradictions; the same estimator still has redundant inputs.
+function S.qualifyBody(state,b,s,linear,angular,valid)
+ state=state or {};local result={state=state}
+ local function reset(reason)
+  state.linearCount,state.angularCount,state.last=nil,nil,nil
+  if b then b.reason=reason;b.usableForMotion=false end
+  return result
+ end
+ if not b or b.quality~='OBSERVED' or not valid or not linear or not angular or not s.q then return reset(b and b.reason or 'BODY_UNAVAILABLE') end
+ local p=s.physics
+ if not p or not A.finite(p.time) or s.time<p.time or s.time-p.time>C.physicsMaxAge
+  or not A.finite(p.mass) or math.abs(b.mass-p.mass)>.02*p.mass then return reset('PHYSICS_UNQUALIFIED') end
+ local dx,dy,dz=s.x-b.position[1],s.y-b.position[2],s.z-b.position[3]
+ local offset=A.norm(dx,dy,dz);local frame
+ if offset<=.25 then frame='POSE_POINT';dx,dy,dz=0,0,0
+ elseif s.pivot and p.center then
+  local ok,x,y,z=pcall(function()
+   return A.rot(s.q,p.center[1]-s.pivot[1],p.center[2]-s.pivot[2],p.center[3]-s.pivot[3])
+  end)
+  if ok and A.norm(x+dx,y+dy,z+dz)<=.25 then frame='COM_TO_POSE' end
+ end
+ if not frame then return reset('REFERENCE_POINT_MISMATCH') end
+ local wx,wy,wz=table.unpack(b.angularRadians)
+ local v={b.linear[1]+wy*dz-wz*dy,b.linear[2]+wz*dx-wx*dz,b.linear[3]+wx*dy-wy*dx}
+ local w={math.deg(wx),math.deg(wy),math.deg(wz)}
+ if state.last and (s.time<=state.last or s.time-state.last>.3 or state.frame~=frame) then state.linearCount,state.angularCount=nil,nil end
+ state.last=s.time;state.frame=frame
+ local function qualify(key,observed,reference,minimum,tolerance,fraction)
+  local mag=A.norm(reference[1],reference[2],reference[3])
+  local diff=A.norm(observed[1]-reference[1],observed[2]-reference[2],observed[3]-reference[3])
+  local count=state[key] or 0
+  if diff>math.max(tolerance,mag*fraction) then count=0
+  elseif mag>=minimum then count=math.min(C.bodyStateQualifyingSamples,count+1)
+  elseif A.norm(observed[1],observed[2],observed[3])>minimum then count=0 end
+  state[key]=count
+  return count>=C.bodyStateQualifyingSamples
+ end
+ local linearOK=qualify('linearCount',v,linear,.15,.15,.22)
+ local angularOK=qualify('angularCount',w,angular,.4,.4,.22)
+ b.referencePoint=frame;b.poseLinear=v;b.worldAngularDegrees=w;b.linearQualified=linearOK;b.angularQualified=angularOK
+ b.usableForMotion=linearOK or angularOK
+ b.quality=b.usableForMotion and 'QUALIFIED' or 'OBSERVED'
+ b.reason=b.usableForMotion and nil or 'POSE_AGREEMENT_DWELL'
+ if linearOK then result.linear=v end
+ if angularOK then result.angular=w end
  return result
 end
 function S.sample()
@@ -125,7 +173,7 @@ function S.sample()
  local function angular() if C.nativeAngular~='pose' then acquisition.angularStarted=os.clock();ax,ay,az=vectorCall(sublevel.getAngularVelocity);angularTime=os.clock();acquisition.angularFinished=angularTime end end
  local function linear() if C.nativeLinear~='pose' then acquisition.linearStarted=os.clock();vx,vy,vz=vectorCall(sublevel.getLinearVelocity);linearTime=os.clock();acquisition.linearFinished=linearTime end end
  local function readBody()
-  if C.bodyStateMode~='shadow' or type(createfc)~='table' or type(createfc.getBodyState)~='function' then return end
+  if C.bodyStateMode~='qualified' or type(createfc)~='table' or type(createfc.getBodyState)~='function' then return end
   acquisition.bodyStarted=os.clock();local ok,row=pcall(createfc.getBodyState);acquisition.bodyFinished=os.clock()
   if ok then body=row else acquisition.bodyError=tostring(row) end
  end
@@ -166,6 +214,12 @@ function S.sample()
  lr,s.linearSource,ln=choose('linear',C.nativeLinear,vx and {vx,vy,vz},vr,false,valid)
  ar,s.angularSource,s.angularQuality=continuity('angular',C.nativeAngular,ar,s.angularSource,an,pr,windowAngular,angularTime,poseTime,valid)
  lr,s.linearSource,s.linearQuality=continuity('linear',C.nativeLinear,lr,s.linearSource,ln,vr,windowLinear,linearTime,poseTime,valid)
+ s.physics=S.physics
+ if acquisition.bodyStarted then s.bodyEvidence=S.bodyEvidence(body,s,acquisition.bodyStarted,acquisition.bodyFinished) end
+ local selected=S.qualifyBody(S.bodyAgreement,s.bodyEvidence,s,windowLinear or vr,windowAngular or pr,valid)
+ S.bodyAgreement=selected.state
+ if selected.linear then lr=selected.linear;s.linearSource='CFC_QUALIFIED';s.linearQuality='AGREEMENT' end
+ if selected.angular then ar=selected.angular;s.angularSource='CFC_QUALIFIED';s.angularQuality='AGREEMENT' end
  -- Independent safety envelope: take the outward component of every
  -- qualified instantaneous source, not a smoothed regulator estimate.
  local bounds={speed=0,fore=0,aft=0,port=0,starboard=0,up=0,down=0,yaw=0,rate=0}
@@ -193,8 +247,6 @@ function S.sample()
  s.discontinuity=prev~=nil and not valid
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil
- s.physics=S.physics
- if acquisition.bodyStarted then s.bodyEvidence=S.bodyEvidence(body,s,acquisition.bodyStarted,acquisition.bodyFinished) end
  -- Native pose and slow physics reads can finish on different ticks.
  s.observedAt=os.clock()
  S.previous=s;return s

@@ -56,7 +56,7 @@ return {
  nativeAngular='auto',nativeLinear='auto',
  -- CFC 0.8.5 body-state observations are independent of pose differencing.
  -- Shadow until reference-point/frame/units are validated in Minecraft.
- bodyStateMode='shadow',bodyStateMaxSkew=.10,
+ bodyStateMode='qualified',bodyStateMaxSkew=.10,bodyStateQualifyingSamples=3,
  capabilityMaxAge=1.0,capabilityJournalSize=64,
  radarCacheTicks=10,simulationTicksPerSecond=20,
  rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorPredictionMaxAge=.85,rotorSailPower={lift=84,main=56,side=8},

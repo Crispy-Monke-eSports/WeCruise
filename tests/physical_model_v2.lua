@@ -28,7 +28,7 @@ for n,suffixes in pairs(C.bearingGroups) do
  end
 end
 local pred=Mix.rotorForecast(rows,commands,20,nil,1,1.1)
-assert(pred.quality=='MODEL_SHADOW' and not pred.usableForMotion)
+assert(pred.quality=='MODEL' and not pred.usableForMotion)
 local n=0
 for _,row in pairs(pred.rows) do n=n+1;if row.kind=='lift' then assert(row.predicted>row.actual and row.predicted<row.steady) end end
 assert(n==12)
@@ -47,12 +47,35 @@ assert(blocked.M1==0 and blocked.M2==0 and blocked.T1==0)
 rows.ship_propeller_bearing_fore_port_0.thrust=0
 assert(Mix.rotorForecast(rows,commands,20,nil,1,1.1).quality=='PARTIAL')
 assert(Mix.rotorForecast(rows,commands,20,nil,1,6).quality=='UNKNOWN')
-local s={time=2,x=3,y=4,z=5,q={w=1,x=0,y=0,z=0},physics={mass=13152.125}}
+local s={time=2,x=3,y=4,z=5,q={w=1,x=0,y=0,z=0},physics={mass=13152.125,time=2}}
 local body={vWorld={x=1,y=2,z=3},wWorld={x=0,y=.1,z=0},position={x=3,y=4,z=5},mass=13152.125}
 local b=S.bodyEvidence(body,s,1.98,2.01)
-assert(b.quality=='OBSERVED_SHADOW' and not b.usableForMotion)
+assert(b.quality=='OBSERVED' and not b.usableForMotion)
 near(b.angularBodyDegrees[2],math.deg(.1),1e-10)
 assert(S.bodyEvidence(body,s,1,2).reason=='TIME_SKEW')
+local state
+for i=1,3 do
+ s.time=2+i*.05;s.physics.time=s.time
+ local evidence=S.bodyEvidence(body,s,s.time-.01,s.time+.01)
+ local selected=S.qualifyBody(state,evidence,s,{1,2,3},{0,math.deg(.1),0},true)
+ state=selected.state
+ if i<3 then assert(not selected.linear and not selected.angular)
+ else assert(selected.linear and selected.angular and evidence.quality=='QUALIFIED' and evidence.usableForMotion) end
+end
+s.time=s.time+.05;s.physics.time=s.time
+local mismatch=S.bodyEvidence(body,s,s.time-.01,s.time+.01)
+local selected=S.qualifyBody(state,mismatch,s,{-1,-2,-3},{0,0,0},true)
+assert(not selected.linear and not selected.angular and not mismatch.usableForMotion)
+-- CFC COM velocity at an offset: v_pivot=v_COM+omega cross r.
+s.pivot={0,0,0};s.physics.center={1,0,0}
+body.position={x=4,y=4,z=5};body.wWorld={x=0,y=.1,z=0}
+state=nil
+for i=1,3 do
+ s.time=s.time+.05;s.physics.time=s.time
+ local evidence=S.bodyEvidence(body,s,s.time-.01,s.time+.01)
+ local selected=S.qualifyBody(state,evidence,s,{1,2,3.1},{0,math.deg(.1),0},true);state=selected.state
+ if i==3 then assert(selected.linear and math.abs(selected.linear[3]-3.1)<1e-8 and evidence.referencePoint=='COM_TO_POSE') end
+end
 body.mass=100
-assert(S.bodyEvidence(body,s,1.98,2.01).reason=='MASS_MISMATCH')
+assert(S.bodyEvidence(body,s,s.time-.01,s.time+.01).reason=='MASS_MISMATCH')
 print('PASS: independent body evidence and signed rotor dynamics')
