@@ -177,3 +177,18 @@ motorRows.S1.overstress=true
 q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5.1)
 assert(not q['string:lift'] and status['string:lift']=='TOPOLOGY_OR_HEALTH_CHANGED' and q['string:drive'])
 print('PASS: independent network fences, retained age, expiry and overload contradiction')
+
+-- B13: qualified moving curve keeps a common forward-force floor while
+-- ordinary differential demand can still use the remaining budget.
+for _,sign in ipairs({1,-1}) do
+ local request=demand(90*C.forwardSign,sign*180,0,0,0,25)
+ local o,d=Mix.allocate(request,{mainCap=180,curveDrive=true})
+ assert(o.M1*C.forwardSign>=0 and o.M2*C.forwardSign>=0)
+ assert(d.achieved.forward>=.55*request.forward-.01 and d.achieved.yaw*request.yaw>0)
+ assert(d.priority=='qualified-curve-forward-reserve')
+ local e,de=Mix.allocate(request,{mainCap=180,curveDrive=true,brakeFirst=true})
+ assert(de.priority=='emergency-braking-then-yaw')
+ local _,lost=Mix.allocate(request,{curveDrive=true,available={M1=false}})
+ assert(lost.priority=='yaw-then-drive')
+end
+print('PASS: forward reserve in qualified curve; emergency and lost motor bypass')

@@ -54,9 +54,15 @@ function F.step(f,s,g,health)
   local unslewed=Mix.demand(f.main,d,f.side,p,r,collective).yaw
   if unslewed*initialYaw>=0 and math.abs(unslewed)>math.abs(initialYaw) then request.yaw=unslewed end
  end
+ -- Reserve positive forward force only in a live, normally tracking
+ -- curve. Severe heading error, actual braking, degraded drive or loss
+ -- of the safety corridor always restore the original priority.
+ local curveDrive=g and g.curvedApproach and not g.radarHold and not g.rotationBlocked and not g.brakeOnly
+  and not emergencyBrake and not hard and not severe and not health.degraded and not health.blockDrive
+  and math.abs(err)<=20 and s.tilt<2 and f.main*C.forwardSign>0
  local allocation
  out,allocation=Mix.allocate(request,{mainCap=mainCap,sideCap=sideCap,liftCap=caps.lift,available=health.availability,
-  kinetic=health.kinetic,assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,override=override,pose=s,observedPhysical=health.propulsion,
+  kinetic=health.kinetic,assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,curveDrive=curveDrive,override=override,pose=s,observedPhysical=health.propulsion,
   liftFeedforward=function(drives)
    newForward=(drives.M1+drives.M2)*.5*C.forwardSign/C.mainMax
    newSide=drives.T1*C.sideSign/C.sideMax

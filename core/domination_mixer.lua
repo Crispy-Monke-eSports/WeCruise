@@ -222,6 +222,7 @@ local function mainBounds(n,op,targets)
  if op.override[n]~=nil and exists(n,op) then return op.override[n],op.override[n] end
  local r=K.reservation(op.kinetic,targets,n)
  local max=math.min(cap(n,op),r[n] or C.mainMax)
+ if op.curveDrive then return C.forwardSign<0 and -max or 0,C.forwardSign<0 and 0 or max end
  return -max,max
 end
 local function fitMains(d,op,out)
@@ -232,7 +233,21 @@ local function fitMains(d,op,out)
  local l2,h2=signedForce('M2',lo2),signedForce('M2',hi2)
  -- For q1=c+d and q2=c-d, choose the priority axis first, then
  -- intersect the two signed motor-force intervals for the other axis.
- if op.brakeFirst then
+ if op.curveDrive then
+  -- In a qualified moving curve reserve a portion of the common forward
+  -- force, then satisfy differential yaw with the remaining signed budget.
+  -- Both mains stay in their forward quadrant; ordinary yaw feedback may
+  -- not consume all the translation authority. Large tracking errors and
+  -- emergency braking use the existing unrestricted priority branches.
+  local minCommon=clamp(common*.55,(l1+l2)*.5,(h1+h2)*.5)
+  if C.forwardSign<0 then h1=math.min(h1,0);h2=math.min(h2,0)
+   diff=clamp(diff,math.max((l1-h2)*.5,minCommon-h2,l1-minCommon),math.min((h1-l2)*.5,h1-minCommon,minCommon-l2))
+   common=clamp(common,math.max(l1-diff,l2+diff),math.min(h1-diff,h2+diff,minCommon))
+  else
+   diff=clamp(diff,math.max((l1-h2)*.5,l1-minCommon,minCommon-h2),math.min((h1-l2)*.5,h1-minCommon,minCommon-l2))
+   common=clamp(common,math.max(l1-diff,l2+diff,minCommon),math.min(h1-diff,h2+diff))
+  end
+ elseif op.brakeFirst then
   common=clamp(common,(l1+l2)*.5,(h1+h2)*.5)
   diff=clamp(diff,math.max(l1-common,common-h2),math.min(h1-common,common-l2))
  else
@@ -246,6 +261,7 @@ local function fitMains(d,op,out)
  -- network room. Optimize against a joint reservation, not late clipping.
  out.M1,out.M2=op.override.M1,op.override.M2
  local best1,best2,bestPrimary,bestSecond=0,0,math.huge,math.huge
+ local bestFloor=math.huge
  local seen={}
  local function trial(x)
   if seen[x] then return end
@@ -254,6 +270,11 @@ local function fitMains(d,op,out)
   local l,h=mainBounds('M2',op,out)
   local a=signedForce('M1',x)
   local targetSecond=op.brakeFirst and (2*d.forward*C.forwardSign-a) or (a-2*yaw*C.yawSign)
+  if op.curveDrive then
+   local floor=2*.55*d.forward-a*C.forwardSign
+   if C.forwardSign<0 then targetSecond=math.min(targetSecond,-floor)
+   else targetSecond=math.max(targetSecond,floor) end
+  end
   local y=rpmFor('M2',targetSecond,l,h)
   out.M2=y
   if not K.feasible(out,op.kinetic,op.override) then return end
@@ -261,8 +282,10 @@ local function fitMains(d,op,out)
   local ey=math.abs((a-b)*.5*C.yawSign-yaw)
   local p,q=ey,ec
   if op.brakeFirst then p,q=ec,ey end
-  if p<bestPrimary-1e-8 or math.abs(p-bestPrimary)<1e-8 and q<bestSecond then
-   best1,best2,bestPrimary,bestSecond=x,y,p,q
+  local floor=op.curveDrive and math.max(0,.55*d.forward-(a+b)*.5*C.forwardSign) or 0
+  if floor<bestFloor-1e-8 or math.abs(floor-bestFloor)<1e-8 and
+    (p<bestPrimary-1e-8 or math.abs(p-bestPrimary)<1e-8 and q<bestSecond) then
+   best1,best2,bestPrimary,bestSecond,bestFloor=x,y,p,q,floor
   end
  end
  for j=0,16 do trial(round(lo1+(hi1-lo1)*j/16)) end
@@ -280,6 +303,7 @@ function M.allocate(d,op)
  local fixed={}
  for _,n in ipairs(names) do if op.override[n]~=nil and exists(n,op) then fixed[n]=op.override[n] end end
  op.override=fixed
+ op.curveDrive=op.curveDrive and not op.brakeFirst and not next(fixed) and d.forward>0 and exists('M1',op) and exists('M2',op) or false
  local out,use,scale,limited
  if op.liftFeedforward and (not op.kinetic or not next(op.kinetic)) then out=copy(fixed)
  else out,use,scale,limited=fitLift(d,op,fixed) end
@@ -342,11 +366,11 @@ function M.allocate(d,op)
  for _,n in ipairs(names) do if not exists(n,op) then unavailable[#unavailable+1]=n end end
  local liftInfeasible=math.abs(residual.pitch)+math.abs(residual.roll)+math.abs(residual.collective)>1
  local infeasible=#unavailable>0 or liftInfeasible or math.abs(residual.forward)+math.abs(residual.side)+math.abs(residual.yaw)>.01
- local diag={version=1,units='normalized-force-proxy',priority=op.brakeFirst and 'emergency-braking-then-yaw' or 'yaw-then-drive',
+ local diag={version=1,units='normalized-force-proxy',priority=op.brakeFirst and 'emergency-braking-then-yaw' or op.curveDrive and 'qualified-curve-forward-reserve' or 'yaw-then-drive',
   requested=requested,achieved=actual,residual=residual,limits={main=op.mainCap,side=op.sideCap,kinetic=limited or nil},
   infeasible=infeasible,motors=copy(out),unavailable=unavailable,assistRPM=assistRPM and assistRPM~=0 and assistRPM or nil,
   lift={pitchResidual=residual.pitch,rollResidual=residual.roll,collectiveResidual=residual.collective,infeasible=liftInfeasible},utilization=use,liftScale=scale}
- if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical;diag.sideYawCoefficient=op.yawSide end
+ if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical;diag.sideYawCoefficient=op.yawSide;diag.physicalModelVersion=1 end
  return out,diag
 end
 return M
