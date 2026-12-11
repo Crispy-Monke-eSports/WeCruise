@@ -24,6 +24,11 @@ local motor=h.motors.S1;motor.target=-45
 assert(K.intervalBudget(h,journal,revisions,10.05))
 motor.target=-60;local bad,reason=K.intervalBudget(h,journal,revisions,10.05);assert(not bad and reason=='EXTERNAL_TARGET')
 motor.target=-46
+-- Coherent readback cannot use old commands to authorize an indefinite ramp.
+motor.readCoherent=true;motor.target=-42
+local pending,pendingWhy=K.intervalBudget(h,journal,revisions,10.05)
+assert(not pending and pendingWhy=='TARGET_VERIFICATION_PENDING')
+motor.readCoherent=nil;motor.target=-46
 local s=H.pose({time=10.05,y=185,poseRevision=1,hasPoseInterval=true,liftGeneration=1})
 local gas={ready=true,time=s.time,volume=10000}
 local bearing={time=10,rows={},groups={}}

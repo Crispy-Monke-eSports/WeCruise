@@ -170,6 +170,10 @@ function K.intervalBudget(h,journal,revisions,now)
   for n,cost in pairs(meter.impact or {}) do
    local m=h.motors and h.motors[n];local known=h.topology and h.topology[n]
    if not A.finite(cost) or cost<=0 or not m or not known or not A.finite(m.started) then return nil,'MOTOR_OR_COST_UNKNOWN' end
+   -- A stable read window with disagreeing target is not a write race.
+   -- Stop ordinary movement until the readback has been verified; the
+   -- wider accounting interval alone cannot authorize an endless ramp.
+   if m.readCoherent and A.finite(m.expected) and A.finite(m.target) and math.abs(m.target-m.expected)>C.motorTolerance then return nil,'TARGET_VERIFICATION_PENDING' end
    local bound,why=K.commandInterval(m,journal[n],revisions[n] or 0,math.min(meter.started,m.started or now)-C.motorSettle,now,n)
    if not bound then return nil,why end
    local idle=not C.liftSign[n] and bound.minAbs==0 and m.target==0 and m.speed==0 and m.hasSource==false

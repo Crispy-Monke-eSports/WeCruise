@@ -34,7 +34,7 @@ end
 local function capabilityRestricted(safe,ctx)
  return ctx.movementAuthorized and safe and ctx.health and ctx.health.capabilityAvailable==false
   and not safe.testActuation and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
-  and (safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned)
+  and (not safe.rotationBlocked or safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned or (safe.descentLimit or 0)>0)
 end
 local function capabilityHold(pose,safe)
  local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
