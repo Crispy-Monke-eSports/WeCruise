@@ -413,9 +413,9 @@ local function gasCycle(reconcile)
   local now=os.clock();s=sample;intent=flight:intentView(now)
   g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
   return g,s
- end,reconcile)
+ end,reconcile,gen)
  if not ok then report('Gas',tostring(gas));E.gas.fault=true;return end
- Rec.record('balloons',{replay=gas.replay,zones=gas.zones,plan=gas.plan or E.gasPlan,time=gas.time,volume=gas.volume,issues=gas.issues,ready=gas.ready,full=gas.full,fault=gas.fault,degraded=gas.degraded})
+ Rec.record('balloons',{replay=gas.replay,zones=gas.zones,plan=gas.plan or E.gasPlan,time=gas.time,measuredAt=gas.measuredAt,publishedAt=gas.publishedAt,volume=gas.volume,issues=gas.issues,ready=gas.ready,full=gas.full,fault=gas.fault,degraded=gas.degraded})
  Rec.record('burners',{rows=gas.rows,time=gas.time})
  report('Gas',#gas.issues>0 and table.concat(gas.issues,'; ') or gas.degraded and 'Balloon telemetry incomplete - limited cruise' or nil)
  if not gas.fault then return gas.staleVent end

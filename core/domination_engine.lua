@@ -4,7 +4,7 @@ local P=require('domination_performance')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
 local KineticCalibration=require('domination_kinetic_calibration')
 local Rec=require('domination_recorder');local Gateway=require('domination_actuators');local H=require('domination_hardware');local Replay=require('domination_replay_context')
-local K=require('domination_kinetic')
+local K=require('domination_kinetic');local State=require('domination_state')
 local E={cmd={},driveStop={},controller=F.new(),health={degraded=true,blockDrive=true,gyroFault=true},gas={ready=false}}
 local names={'S1','S2','S3','S4','M1','M2','T1'}
 local function validConfig()
@@ -303,7 +303,9 @@ function E.update(s,g,lease,decision,generation)
   E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,E.health,E.gas,E.cmd,now,generation)
  end
  h.flightModel=flightModel.control
- local out,diag=F.step(E.controller,s,g,h)
+ local candidate=State.copy(E.controller)
+ local out,diag=F.step(candidate,s,g,h)
+ diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
@@ -311,6 +313,15 @@ function E.update(s,g,lease,decision,generation)
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation})
  Rec.record('motors',{cycle=true,time=s.time,requested=out,commanded=E.cmd,stale=stale,
   poseRevision=observation.poseRevision,decisionRevision=observation.decisionRevision,generation=observation.generation})
+ if stale or not ok then
+  -- The candidate integrators never become authoritative on an incomplete batch.
+  -- The next iteration starts from known gateway commands, not the failed demand.
+  local c=E.controller
+  c.main=(E.cmd.M1 or 0)/2+(E.cmd.M2 or 0)/2;c.side=E.cmd.T1 or 0
+  c.yaw=((E.cmd.M1 or 0)-(E.cmd.M2 or 0))/2
+  c.vTrim,c.pTrim,c.rTrim,c.yTrim=0,0,0,0;c.desiredV=0
+  E.diag=nil;E.collective=nil
+ end
  if stale then
   -- A yielding write cannot be cancelled. Correct the propulsion motors at
   -- the first opportunity; leave lift motors for the next fresh control cycle.
@@ -319,7 +330,8 @@ function E.update(s,g,lease,decision,generation)
   if not stopped then return false,stopError,h,true end
   return ok,err,h,true
  end
- E.diag=diag;E.collective=diag.collective;E.goal=g;E.lastMotorOK=ok and not h.gyroFault
+ if ok then E.controller=candidate;E.diag=diag;E.collective=diag.collective;E.goal=g end
+ E.lastMotorOK=ok and not h.gyroFault
  if not ok then E.stopDrive() end
  return ok,err,h,false
 end
@@ -369,7 +381,7 @@ function E.pollBearings()
  E.bearingState={time=now,rows=rows,stalled=stalled,missing=missing,limited=#stalled>0}
  return E.bearingState
 end
-function E.setGas(g,s,stillValid,refresh,reconcile)
+function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
@@ -431,8 +443,9 @@ function E.setGas(g,s,stillValid,refresh,reconcile)
  if reconcile then dt=reconcile.dt else E.lastGasTime=now end
  if refresh then g,s=refresh() end
  if g and s and g.y and not state.fault and (not stillValid or stillValid()) then
-  local input=Replay.gas(state,s,g,E.diag,E.gasPlan,dt,now)
-  local targets,plan=Z.plan(state,s,g,E.diag,E.gasPlan,dt)
+  local diag=Z.validDiag(E.diag,s,g,generation,os.clock())
+  local input=Replay.gas(state,s,g,diag,E.gasPlan,dt,now)
+  local targets,plan=Z.plan(state,s,g,diag,E.gasPlan,dt)
   local superseded=false
   input.targets=targets
   if not reconcile then state.replay=input;state.plan=plan end
@@ -491,7 +504,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile)
  end
  state.ready=not state.fault and state.knownFill==C.burnerCount and not state.degraded
  state.full=state.ready and state.volume~=nil and state.volume>=Z.capacity*0.98
- state.time=os.clock();E.gas=state;E.gasMin,E.gasMax,E.burnersAt500=state.min,state.max,state.targetsAt500
+ state.publishedAt=os.clock();state.measuredAt=state.time;E.gas=state;E.gasMin,E.gasMax,E.burnersAt500=state.min,state.max,state.targetsAt500
  E.cruiseReady=state.full==true
  return state
 end

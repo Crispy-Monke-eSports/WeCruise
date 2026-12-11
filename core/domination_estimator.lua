@@ -33,14 +33,13 @@ end
 -- a new contact. In the actual flight all six terrain distances were exactly
 -- repeated despite a .271-block vertical displacement. Re-projecting them
 -- with the newer pose manufactured a moving ground surface.
-local function repeatedTerrain(previous,scan,reference,generation)
+local function sameTerrain(previous,scan,reference,generation)
  if not previous or previous.generation~=generation
   or not previous.ready or not scan.ready or previous.kind~='terrain' or scan.kind~='terrain'
   or not A.finite(previous.y) or not A.finite(reference.y)
   or not A.finite(previous.x) or not A.finite(reference.x)
   or not A.finite(previous.z) or not A.finite(reference.z) then return false end
- if math.abs(reference.y-previous.y)<C.radarRepeatVertical
-  or A.norm(reference.x-previous.x,reference.z-previous.z)>C.radarRepeatHorizontal then return false end
+ if A.norm(reference.x-previous.x,reference.z-previous.z)>C.radarRepeatHorizontal then return false end
  local count=0
  for n in pairs(R.layout) do
   if n:match('^down_') then
@@ -54,8 +53,9 @@ end
 function E:publishRadar(scan,reference,generation,currentGeneration,started,finished)
  if generation~=currentGeneration then return false,'GENERATION_CHANGED' end
  assert(reference and A.finite(reference.time) and A.finite(started) and A.finite(finished) and finished>=started,'Invalid radar timestamps')
- local prior=self.downRadar
- local repeated=repeatedTerrain(prior,scan,reference,generation)
+ local prior=self.downAnchor
+ local identical=sameTerrain(prior,scan,reference,generation)
+ local repeated=identical and math.abs(reference.y-prior.y)>=C.radarRepeatVertical
  local r=State.copy(scan)
  if repeated then
   -- Retain the original downward source; fresh side and roof contacts
@@ -74,7 +74,9 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  r.time=reference.time;r.poseRevision=reference.poseRevision
  r.measurementStarted=started;r.measurementFinished=finished;r.radarRevision=self.radarRevision
  r.generation=generation;self.radar=r
- if not repeated then self.downRadar=r end
+ -- Keep the first identical sample as the displacement baseline even when
+ -- individual sub-threshold scans are accepted. Reset on genuinely new evidence.
+ if not identical then self.downAnchor=r end
  return true,repeated and 'REPEATED_DOWN_RANGES_RETAINED' or nil
 end
 -- Current pose projection of retained observations, not a new scan.

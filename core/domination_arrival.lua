@@ -87,7 +87,7 @@ function L.assess(s,target,heading,now)
    end
   else
    if not A.finite(gaps[dir]) then unknown(n)
-   elseif A.finite(row.clearance) and row.clearance<C.arrivalHullClearance then
+   elseif gaps[dir]<C.arrivalHullClearance then
     obstruction=true;limit(n);complete=false
    end
   end

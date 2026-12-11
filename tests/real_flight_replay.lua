@@ -108,4 +108,16 @@ low.radar.readings.down_0.raw=low.radar.readings.down_0.raw+.01
 low.radar=R.project(low,low.radar.readings);low.time=stationary.time+.1
 ref=e:publishPose(low,low.time,low.time)
 assert(e:publishRadar(low.radar,ref,1,1,low.time,low.time),'changed terrain range resumes normal projection')
+-- Subthreshold increments must not slide the duplicate-range baseline.
+local anchor=decode(cases.terrain_high);local est=E.new()
+local function submit(q)
+ local ref=est:publishPose(q,q.time,q.time)
+ return est:publishRadar(R.project(q,anchor.radar.readings),ref,2,2,q.time,q.time)
+end
+assert(submit(anchor))
+for i=1,3 do
+ local q=state.copy(anchor);q.time=anchor.time+i*.1;q.y=anchor.y+i*.04
+ local ok,reason=submit(q);assert(ok)
+ if i==3 then assert(reason=='REPEATED_DOWN_RANGES_RETAINED' and est:radarView().downSource.time==anchor.time) end
+end
 print('PASS: recorded real-flight inputs for local departure, yaw trim, arrival feasibility, gas slew and duplicate radar ranges (open-loop)')
