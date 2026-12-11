@@ -96,3 +96,5 @@ remain open, as do slices 3–5.
 ## World-backed verification inputs (2026-12-11)
 
 See [verified world survey and campaign findings](domination-world-evidence-20261211.md). The uploaded world and recording are now available for offline analysis. The current evidence confirms the exact mounts and static bounds, a real near-field terrain contact, and repeated test-admission timing failures. Do not use the test campaign as evidence of v2 performance: its installed commit predates v2. The offline active-sector reader does not add onboard authority.
+
+The next shadow evidence slice exposes six signed-axis stopping margins separately from stand-off reserves in restricted safety results. Legacy collision/lease authority remains unchanged. Recorder retains the peak speed's source, pose, revision, before/after samples and detail segment even after eviction. This does not turn an isolated extreme into a validated speed calibration.

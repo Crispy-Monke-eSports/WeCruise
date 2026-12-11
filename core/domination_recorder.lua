@@ -546,7 +546,22 @@ local function flush(a)
     local d=row.data;local summary=a.summary or {poseSamples=0,distance=0,horizontalDistance=0,verticalDistance=0,distanceComponentsComplete=true}
     if summary.horizontalDistance==nil then summary.horizontalDistance=0;summary.verticalDistance=0;summary.distanceComponentsComplete=false end
     summary.poseSamples=summary.poseSamples+1
-    if type(d.speed)=='number' then summary.maxSpeed=math.max(summary.maxSpeed or 0,d.speed) end
+    -- Preserve bounded provenance at a flight extremum even if its raw
+    -- detail segment is later evicted. Old resumed summaries must not
+    -- silently attribute a historical peak to a new sample.
+    local peakContext={sequence=row.sequence,time=row.time,session=row.sessionId,poseTime=d.time,poseRevision=d.poseRevision,
+     speed=d.speed,position={x=d.x,y=d.y,z=d.z},native={x=d.nativeLinearX,y=d.nativeLinearY,z=d.nativeLinearZ},
+     derivative={x=d.poseLinearX,y=d.poseLinearY,z=d.poseLinearZ},linearSource=d.linearSource,linearQuality=d.linearQuality,
+     dt=d.rawDt or d.dt,discontinuity=d.discontinuity,hasPoseInterval=d.hasPoseInterval}
+    if summary.maxSpeedEvidence and not summary.maxSpeedEvidence.after and summary.maxSpeedEvidence.peak.session==row.sessionId
+     and row.sequence>summary.maxSpeedEvidence.peak.sequence then
+     summary.maxSpeedEvidence.after=peakContext
+    end
+    if type(d.speed)=='number' and (not summary.maxSpeed or d.speed>summary.maxSpeed) then
+     summary.maxSpeed=d.speed
+     summary.maxSpeedEvidence={before=summary.lastSpeedContext,peak=peakContext,detailSegment=a.detailSegments[#a.detailSegments].index}
+    end
+    summary.lastSpeedContext=peakContext
     if type(d.x)=='number' and type(d.y)=='number' and type(d.z)=='number' then
      summary.minY=math.min(summary.minY or d.y,d.y);summary.maxY=math.max(summary.maxY or d.y,d.y)
      local prior=summary.lastPose

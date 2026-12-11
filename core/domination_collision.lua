@@ -309,6 +309,19 @@ function K.protect(s,g)
   safe.safetyResult={level=level,axis=axis,reason=reason,action=action,available=row and row.available,required=row and row.required,
    velocity=row and row.velocity,poseRevision=s.poseRevision,radarRevision=s.radarRevision or r and r.radarRevision,
    radarAge=r and A.finite(r.time) and s.time-r.time or nil,source='LIVE_RADAR'}
+  if level~='NORMAL' then
+   -- Shadow only. Use signed motion and service stopping distance, not
+   -- total speed on every axis. Legacy guard retains all authority.
+   local a=P.brake(s);local lateral=P.brake(s,false,'side')
+   local vertical=P.factor(s)
+   local rows={fore={available=f,standOff=safe.forwardStoppingMargin or 10,velocity=forward,serviceStop=brake(forward,a,C.brakeDelay)},
+    aft={available=b,standOff=4,velocity=rearward,serviceStop=brake(rearward,a,C.brakeDelay)},
+    port={available=p,standOff=4,velocity=portSpeed,serviceStop=brake(portSpeed,lateral,C.brakeDelay)},
+    starboard={available=t,standOff=4,velocity=starboardSpeed,serviceStop=brake(starboardSpeed,lateral,C.brakeDelay)},
+    up={available=u,standOff=4,velocity=upSpeed,serviceStop=brake(upSpeed,C.climbBrake*vertical,1)},
+    down={available=precision and (gaps.localDown or low) or low,standOff=verticalMargin,velocity=downSpeed,serviceStop=brake(downSpeed,C.descentBrake*vertical,1)}}
+   safe.safetyResult.axisEvidence=Motion.axisEvidence(rows,not evidenceLoss)
+  end
  end
  local serviceMarginLost=g.brakeOnly and g.motionConstraint and f and f<10+brake(forward,P.brake(s),C.brakeDelay)
  local moving=serviceMarginLost or curveBlocked or curveResourceBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit

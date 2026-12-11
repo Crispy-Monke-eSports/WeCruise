@@ -598,6 +598,30 @@ end
 -- Separate actuator capability from route geometry. No hardware writes or
 -- collision authority here. Only the live guard can approve motion.
 local M={};P.motionPolicy=M
+-- V2 independent signed-axis observation. This describes stand-off and
+-- physical stopping margin separately; it never grants motion and does
+-- not supersede unknown swept geometry, dynamic contact or the live guard.
+function M.axisEvidence(rows,qualified)
+ local out={quality=qualified and 'OBSERVED_MARGINS' or 'UNKNOWN',usableForMotion=false,axes={},threats={},restrictions={},unknown={}}
+ for _,name in ipairs({'fore','aft','port','starboard','up','down'}) do
+  local r=rows[name] or {}
+  local axis={available=r.available,standOff=r.standOff,velocity=r.velocity,serviceStop=r.serviceStop}
+  if not qualified or not A.finite(r.available) or not A.finite(r.standOff) or r.standOff<0 or not A.finite(r.velocity) or r.velocity<0
+   or not A.finite(r.serviceStop) or r.serviceStop<0 then
+   axis.grade='UNKNOWN';out.unknown[#out.unknown+1]=name;out.quality='UNKNOWN'
+  else
+   axis.stoppingMargin=r.available-r.serviceStop
+   axis.planningMargin=axis.stoppingMargin-r.standOff
+   if axis.stoppingMargin<=0 then
+    axis.grade='STOP_MARGIN_EXHAUSTED';out.threats[#out.threats+1]=name
+   elseif axis.planningMargin<0 then
+    axis.grade='STANDOFF_RESTRICTED';out.restrictions[#out.restrictions+1]=name
+   else axis.grade='WITHIN_OBSERVED_MARGIN' end
+  end
+  out.axes[name]=axis
+ end
+ return out
+end
 function M.reserve(s,active)
  local direct=P.lift(s)
  if direct and direct.headroom>0 then return {mode='TRACK',lift=direct,fresh=true} end
