@@ -94,6 +94,50 @@ function M.demand(main,yaw,side,pitch,roll,collective)
  return d
 end
 
+-- Surveyed physical wrench in plot-local coordinates. Predicted and observed
+-- API thrust are separate; neither is an acceleration or a new safety lease.
+local rotorProfile=require('domination_rotor_profile').rotors
+local function localCOM(s)
+ local p=s and s.physics;local c=p and p.center
+ if not c or not A.finite(p.time) or s.time<p.time or s.time-p.time>C.physicsMaxAge then return nil end
+ local out={};for i=1,3 do if not A.finite(c[i]) then return nil end;out[i]=c[i]-C.radarOrigin[i] end
+ if math.abs(out[1])>80 or math.abs(out[2])>80 or math.abs(out[3])>100 then return nil end
+ return out
+end
+M.localCOM=localCOM
+function M.physicalWrench(out,s,rows,observedAt)
+ local com=localCOM(s);if not com then return nil end
+ local result={quality=rows and 'OBSERVED' or 'MODEL',units='API-thrust, API-thrust*block',force={0,0,0},moment={0,0,0},center=com,time=observedAt or s.time,groups={},missing={}}
+ for _,n in ipairs(names) do
+  local group={force={0,0,0},moment={0,0,0},count=0};result.groups[n]=group
+  local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
+  for _,suffix in ipairs(C.bearingGroups[n]) do
+   local rotor=rotorProfile[suffix];local axis=rotor.axis;local mount=rotor.mount
+   local thrust
+   if rows then
+    local row=rows['ship_propeller_bearing_'..suffix]
+    if row and A.finite(row.thrust) and A.finite(row.rotation) then
+     -- Native thrust is opposite the mounted bearing's outward normal.
+     local normal=axis==2 and (mount[2]>13 and 1 or -1) or axis==1 and (mount[1]>0 and 1 or -1) or -1
+     thrust=-normal*row.thrust
+    end
+   elseif A.finite(out and out[n]) then
+    local signFor=kind=='lift' and C.liftSign[n] or kind=='main' and C.forwardSign or C.sideSign
+    thrust=out[n]*signFor*C.bearingRotationPerRPM*C.rotorForcePerDegree[kind]
+   end
+   if thrust then
+    local f={0,0,0};f[axis]=thrust
+    local x,y,z=mount[1]+.5-com[1],mount[2]+.5-com[2],mount[3]+.5-com[3]
+    local t={y*f[3]-z*f[2],z*f[1]-x*f[3],x*f[2]-y*f[1]}
+    for i=1,3 do result.force[i]=result.force[i]+f[i];result.moment[i]=result.moment[i]+t[i];group.force[i]=group.force[i]+f[i];group.moment[i]=group.moment[i]+t[i] end
+    group.count=group.count+1
+   else result.missing[#result.missing+1]=suffix end
+  end
+ end
+ if #result.missing>0 then result.quality='PARTIAL' end
+ return result
+end
+
 local function cap(n,op)
  if op.available and op.available[n]==false then return 0 end
  if n=='T1' then return op.sideCap or C.sideMax end
@@ -256,6 +300,29 @@ function M.allocate(d,op)
   held.M1,held.M2,held.T1=out.M1,out.M2,out.T1
   local liftLimited
   out,use,scale,liftLimited=fitLift(requested,op,held)
+  -- The second lift allocation must not sacrifice its attitude authority
+  -- for a previously reserved normal-drive command. Retry only on budget
+  -- pressure; the ordinary unconstrained calibrated path is unchanged.
+  if liftLimited and op.kinetic and not op.brakeFirst then
+   local desired=copy(held);local best,bestUse,bestScale=out,use,scale
+   local function score(candidate,pitch,roll)
+    local w=M.wrench(candidate);return 16*((pitch-w.pitch)^2+(roll-w.roll)^2)+(d.collective-w.collective)^2
+   end
+   local cost=score(out,p,r)
+   for _,fraction in ipairs({.75,.5,.25,0}) do
+    local reduced=copy(fixed)
+    for _,n in ipairs({'M1','M2','T1'}) do if fixed[n]==nil then reduced[n]=round(desired[n]*fraction) end end
+    local rp,rr=op.liftFeedforward(reduced)
+    local request=copy(d);request.pitch,request.roll=rp,rr
+    local nextOut,u,sc,cut=fitLift(request,op,reduced)
+    local nextCost=score(nextOut,rp,rr)
+    if nextCost<cost-1e-8 then best,bestUse,bestScale,cost=nextOut,u,sc,nextCost end
+    if not cut and nextCost<=cost+1e-8 then break end
+   end
+   out,use,scale=best,bestUse,bestScale
+   requested.pitch,requested.roll=op.liftFeedforward(out)
+   if out.T1~=desired.T1 then assistRPM=nil end
+  end
   limited=limited or liftLimited
  end
  local actual=M.wrench(out)
@@ -268,6 +335,7 @@ function M.allocate(d,op)
   requested=requested,achieved=actual,residual=residual,limits={main=op.mainCap,side=op.sideCap,kinetic=limited or nil},
   infeasible=infeasible,motors=copy(out),unavailable=unavailable,assistRPM=assistRPM and assistRPM~=0 and assistRPM or nil,
   lift={pitchResidual=residual.pitch,rollResidual=residual.roll,collectiveResidual=residual.collective,infeasible=liftInfeasible},utilization=use,liftScale=scale}
+ if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical end
  return out,diag
 end
 return M

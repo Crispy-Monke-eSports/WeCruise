@@ -145,6 +145,9 @@ return {
  requireRadarDeparture=true,
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,
  bearingMaxAge=4,bearingRotationPerRPM=.3,bearingMinimumFraction=.5,
+ -- Raw getThrust per degree/tick from the supplied flight log; not force in SI.
+ rotorForcePerDegree={lift=513.24847,main=279.37708,side=15.08494},sideBrakeRatio=.05,
+ balloonCentroids={FORE={.5,27.079949485,31.019331650},AFT={.5,27.079949485,-30.019331650},MID_A={.5,30.916718653,7.116968185},MID_B={.5,30.916718653,-6.116968185}},
  -- Initial recorder resource policy; validate actual server capacity and throughput.
  recorderFlushInterval=1,recorderBatchSize=256,recorderNormalQueue=512,recorderCriticalQueue=256,
  recorderStorageReserve=262144,recorderStartHeadroom=65536,recorderPostFlightSeconds=10,

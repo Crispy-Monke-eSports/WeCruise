@@ -106,7 +106,7 @@ function P.brake(s,emergency,axis)
  if A.finite(learned) then calibration=math.min(calibration,math.max(0,learned)) end
  local power=env and (axis=='side' and env.side or env.main)
  local fraction=A.finite(power) and A.clamp(power,0,1) or (env and 0 or 1)
- local nominal=calibration*P.factor(s)*fraction*(axis=='side' and .2 or 1)
+ local nominal=calibration*P.factor(s)*fraction*(axis=='side' and (C.sideBrakeRatio or .05) or 1)
  return nominal>0 and nominal or 1e-9 -- positive sentinel for stopping equations
 end
 function P.brakeWeaker(previous,next)

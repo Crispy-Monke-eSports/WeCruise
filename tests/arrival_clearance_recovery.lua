@@ -52,11 +52,16 @@ assert(plan.arrivalGasHold and plan.total>=state.totalTarget)
 move(-.3,-.0676)
 gas=assert(Safety.gasGoal(s,intent,ctx,s.time))
 s.radar.groups.up.distance=0
-local blocked=assert(Safety.gasGoal(s,intent,ctx,s.time))
-assert(blocked.radarClimbBlocked and V.goal(s,blocked)<=0)
-_,plan=Z.plan(state,s,blocked,fast,nil,.75)
-assert(plan.total==state.totalTarget and not plan.restoringClearance)
+local blocked=Safety.gasGoal(s,intent,ctx,s.time)
+assert(not blocked,'unsafe corrected roof clearance revokes the entire arrival gas lease')
+local protected=V.protect(s,intent.goal)
+assert(protected.radarClimbBlocked and protected.radarDescentBlocked and not protected.arrivalAligned)
+assert(not Safety.gasValid(s,intent,intent,gas,ctx,s.time,false))
 assert(not Safety.gasValid(s,intent,intent,gas,ctx,s.time,true))
+-- Corrected group clearance, not raw row.clearance, must govern SAFE.
+H.scan(s,70);s.radar.groups.port.distance=C.arrivalHullClearance+.05
+s.radar.x=s.x-.10
+assert(L.assess(s,target,0,s.time).assessmentStatus~='SAFE')
 ctx.holdPending=true
 assert(not Safety.gasGoal(s,intent,ctx,s.time) and not Safety.gasValid(s,intent,intent,gas,ctx,s.time,true))
 print('PASS: end-to-end arrival clearance gas interlock, delayed vent revoked, ceiling and HOLD still win')

@@ -127,4 +127,11 @@ idle.T1.target=1;assert(next(K.budgets(idle,meter))==nil,'active unidentified RS
 meters[12].capacity=0
 motors.M2.network=14
 assert(next(K.budgets(motors,meters))==nil,'topology changes and invalid capacity disable prediction')
+s.physics.center={C.radarOrigin[1]+.5,C.radarOrigin[2]+18,C.radarOrigin[3]+.5}
+s.physics.time=s.time
+local physical=Mix.physicalWrench({M1=-256,M2=-256,T1=0,S1=-48,S2=-48,S3=-48,S4=-48},s)
+assert(physical.quality=='MODEL' and physical.force[2]>0 and physical.force[3]>0 and math.abs(physical.moment[2])<1e-6)
+local lateral=Mix.physicalWrench({M1=0,M2=0,T1=256,S1=0,S2=0,S3=0,S4=0},s)
+assert(lateral.force[1]<0 and lateral.moment[2]>0 and math.abs(lateral.force[1]/physical.force[3]-.054)<.001)
+assert(Mix.physicalWrench({},s,{},s.time).quality=='PARTIAL')
 print('PASS: allocation saturation, signed trim, side leases, predictive counter-yaw, degraded lift and measured budgets')

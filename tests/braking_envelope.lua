@@ -12,7 +12,7 @@ local s=H.pose({time=now,y=185,vxWorld=0,vzWorld=4,speed=4,poseValid=true,poseRe
 H.scan(s,50)
 s.radar.time=now
 local normal={time=1,motors={M1={target=64},M2={target=64},T1={target=0}}}
-Engine.health=normal;s.braking=Engine.brakingEnvelope(now)
+Engine.health=normal;Engine.bearingState={time=now,limited=false};s.braking=Engine.brakingEnvelope(now)
 local nominal=s.braking;assert(nominal.main==1 and nominal.side==1)
 local target={x=0,z=500,y=185,heading=0,travel=true,fullCruise=true}
 local c=Collision.protect(s,target);assert(c.radarSpeedLimit and not c.radarHold)

@@ -308,6 +308,8 @@ function E.update(s,g,lease,decision,generation)
   E.flightModel=P.observeFlightModel(flightModel,s,ready and g or nil,E.diag,E.health,E.gas,E.cmd,now,generation)
  end
  h.flightModel=flightModel.control
+ local b=E.bearingState
+ if b and s.time>=b.time and s.time-b.time<C.bearingMaxAge then h.propulsion=require('domination_mixer').physicalWrench(b.commands,s,b.rows,b.time) end
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
  diag.generation=generation
@@ -381,14 +383,15 @@ function E.pollBearings()
    local expected=target and math.abs(target)*C.bearingRotationPerRPM or 0
    local stable=rev[motor]==revisions[motor] and not writing[motor] and changedAt[motor] and started-changedAt[motor]>=C.motorSettle
    if not r or not A.finite(r.rotation) then missing[#missing+1]=bn;groups[motor]='UNKNOWN';stallSince[bn]=nil
-   elseif active and active<=started-C.bearingGrace and stable and math.abs(r.rotation)<math.max(C.bearingStopDegPerTick,expected*C.bearingMinimumFraction) then
+   elseif active and active<=started-C.bearingGrace and (math.abs(r.rotation)<C.bearingStopDegPerTick
+    or stable and math.abs(r.rotation)<expected*C.bearingMinimumFraction) then
     local prior=stallSince[bn]
     if not prior or prior.active~=active then prior={active=active,since=now};stallSince[bn]=prior end
     if now-prior.since>=C.bearingStallDwell then stalled[#stalled+1]=motor..'/'..suffix;groups[motor]='LIMITED' end
    else stallSince[bn]=nil end
   end
  end
- E.bearingState={time=started,publishedAt=now,rows=rows,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
+ E.bearingState={time=started,publishedAt=now,rows=rows,commands=commands,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
  return E.bearingState
 end
 function E.setGas(g,s,stillValid,refresh,reconcile,generation)

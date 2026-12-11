@@ -56,7 +56,7 @@ function F.step(f,s,g,health)
  end
  local allocation
  out,allocation=Mix.allocate(request,{mainCap=mainCap,sideCap=sideCap,liftCap=caps.lift,available=health.availability,
-  kinetic=health.kinetic,assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,override=override,
+  kinetic=health.kinetic,assistRPM=assist,initialYaw=initialYaw,brakeFirst=brakeFirst,override=override,pose=s,observedPhysical=health.propulsion,
   liftFeedforward=function(drives)
    newForward=(drives.M1+drives.M2)*.5*C.forwardSign/C.mainMax
    newSide=drives.T1*C.sideSign/C.sideMax

@@ -104,7 +104,7 @@ end
 peripheral={getNames=function()return names end,wrap=function(id)return devices[id]end}
 parallel={waitForAll=function(...)for _,job in ipairs({...})do job()end end}
 E.diag=d
-for i=1,100 do now=now+.75;local gas=E.setGas(g,s,function()return true end);check(gas.ready and not gas.fault,'engine polls all 42 burners with independent command readbacks') end
+for i=1,100 do now=now+.75;s.time=now;H.refresh(s);d.controlTime=now;d.goalY=g.y;d.verticalMode='OTHER';local gas=E.setGas(g,s,function()return true end);check(gas.ready and not gas.fault,'engine polls all 42 burners with independent command readbacks') end
 check(groupSum('MID_B')>groupSum('MID_A')+100,'real engine sends different middle zone commands')
 check(math.abs(E.gas.totalTarget-10000)<=4,'engine preserves collective within integer quantization')
 local held=groupSum('MID_B');now=now+.75;E.setGas(g,s,function()return false end);check(groupSum('MID_B')==held,'invalidated goal blocks burner writes')

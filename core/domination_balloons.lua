@@ -8,6 +8,20 @@ local function group(key,cap,suffixes)
 end
 for _,key in ipairs(Z.order) do local spec=assert(C.burnerZones[key],'Missing burner zone '..key);group(key,spec.capacity,spec.suffixes) end
 Z.capacity=C.burnerCapacity
+-- Geometry and effective buoyancy calibration are different quantities.
+-- Retain the proven control coefficient until a better physical fit exists.
+local centers=C.balloonCentroids
+local endLever=centers.FORE[3]-centers.AFT[3]
+Z.geometricLever=(centers.MID_A[3]-centers.MID_B[3])/endLever
+function Z.moments(volumes,s)
+ local com=require('domination_mixer').localCOM(s)
+ if not com then return nil end
+ local moment,volume=0,0
+ for _,key in ipairs(Z.order) do local v=volumes[key];if not A.finite(v) then return nil end
+  moment=moment-v*(centers[key][3]-com[3]);volume=volume+v
+ end
+ return {volume=volume,pitchVolumeMoment=moment,geometricLever=Z.geometricLever,effectiveLever=C.gasMidLever or Z.geometricLever,units='m3*block (not force moment)'}
+end
 
 -- Legacy equal fractional fill baseline; transfer volume from one end to the other.
 -- At high fill the available trim shrinks naturally; attitude always owns the fast mixer.
@@ -34,7 +48,7 @@ function Z.allocateIndependent(total,trim,reserve)
  total=A.clamp(total,0,Z.capacity)
  local endCap,midCap=Z.zones.FORE.capacity,Z.zones.MID_A.capacity
  local e0,m0=total*endCap/Z.capacity,total*midCap/Z.capacity
- local lever=A.clamp(C.gasMidLever or 1/3,0.05,0.95)
+ local lever=A.clamp(C.gasMidLever or Z.geometricLever,0.05,0.95)
  local maxEnd,maxMid=C.gasPitchMax,A.clamp(C.gasMidTrimMax or 250,0,midCap/2)
  local er=math.min(e0,endCap-e0,maxEnd);local mr=math.min(m0,midCap-m0,maxMid)
  local em=er+math.min(math.max(0,e0-endCap/2),maxEnd-er)
@@ -130,7 +144,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true
  local allocate=independent and Z.allocateIndependent or Z.allocate
- local lever=A.clamp(C.gasMidLever or 1/3,0.05,0.95)
+ local lever=A.clamp(C.gasMidLever or Z.geometricLever,0.05,0.95)
  -- Integrate the nominal lift request, not the intentionally withheld trim volume.
  if g and g.fullCruise and p.total and ((p.reserveCut or 0)>0 or p.recoverReserve) then total=p.total end
  if not total then return nil,p end
@@ -320,6 +334,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady}
+ return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,geometry=Z.moments(applied,s)}
 end
 return Z
