@@ -35,4 +35,11 @@ for _,v in pairs(zero) do assert(v<1e-8) end
 local a=assert(G.yawSweep(s,0,10));local b=assert(G.yawSweep(s,0,90))
 for n,v in pairs(a) do assert(v>=0 and b[n]+1e-8>=v,'sweep support grows monotonically with interval') end
 local reverse=assert(G.yawSweep(s,-90,0));assert(reverse.port>0 and b.starboard>0)
+local before=G.sweepStats();reverse.port=-999
+local copy=G.yawSweep(s,-90,0);assert(copy.port>0 and G.sweepStats().hits==before.hits+1,'pure cached result detached')
+s.pivot[1]=s.pivot[1]+1;G.yawSweep(s,-90,0);assert(G.sweepStats().misses==before.misses+1,'pivot mutation invalidates')
+local start=os.clock();local stats=G.sweepStats()
+for i=1,500 do G.yawSweep(s,-90,0) end
+local elapsed=os.clock()-start;assert(G.sweepStats().hits-stats.hits==500)
+print(string.format('Geometry cache: 500 repeated calls, 0 recomputations, %.6f s host CPU',elapsed))
 print('PASS: measured signed rotor sweeps, current static faces and empty columns, current radar mounts and live pivot')

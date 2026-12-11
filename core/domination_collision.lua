@@ -39,6 +39,29 @@ function K.reverseAllowed(s,g,gaps)
  local stop=P.stopDistance(rear,P.brake(s),C.brakeDelay)
  return gaps.aft>=gaps.radius+10+distance+stop
 end
+-- Same swept envelope for navigation, collision and write-lease recheck.
+-- The box encloses surveyed static hull and all 12 rotor cylinders.
+-- Static known rays use the EXTRA directional extent, already corrected for
+-- the stationary hull. Moving/unknown geometry retains full-radius fallback.
+function K.turnRequirements(s,heading,gaps,buffer)
+ local radius=gaps.radius or 80;local r=s.radar;local dynamic={}
+ local signed=A.angle(heading,s.heading)
+ local yaw=math.max(math.abs(s.yawRate or 0),s.motionBounds and s.motionBounds.yaw or 0)
+ local rate=math.max(yaw,math.min(C.alignRate,math.abs(signed)/math.max(.1,C.alignReaction)))
+ local yawStop=rate*C.alignReaction+rate*rate/(2*math.max(.1,C.alignAccel*P.factor(s)))
+ local sweep=G.yawSweep(s,math.min(0,signed)-yawStop,math.max(0,signed)+yawStop)
+ local observed={}
+ for n in pairs(G.layout) do
+  local group=G.group(n);local row=r and r.readings and r.readings[n]
+  if not row or not A.finite(row.raw) or (row.kind~='terrain' and row.kind~='NO RETURN') then dynamic[group]=true
+  else observed[group]=true end
+ end
+ local margins={}
+ for _,n in ipairs({'fore','aft','port','starboard'}) do
+  margins[n]=buffer+(sweep and s.tilt<2 and observed[n] and not dynamic[n] and sweep[n] or radius)
+ end
+ return margins,sweep,math.min(90,math.abs(signed)+yawStop),dynamic
+end
 -- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function K.protect(s,g)
  if not g then return g end
@@ -81,15 +104,15 @@ function K.protect(s,g)
   safe.speedLimit=math.min(safe.speedLimit or math.huge,radarLimit,fullCruise and math.huge or C.referenceSpeed*math.sqrt(P.factor(s)))
   safe.radarSpeedLimit=radarLimit
  end
- local turnMargin=radius+5
  local turnAngle=math.abs(A.angle(heading,s.heading))
- if g.localManeuver and not g.travel and not g.avoidance and speed<=C.localManeuverSpeed and turnAngle<=C.localManeuverHeading and yaw<=4 then
-  -- An angular arc cannot sweep farther than radius times angle (radians).
-  -- Include reaction and conservative yaw stopping distance.
-  local swept=turnAngle+yaw+yaw*yaw/(2*math.max(.1,C.alignAccel*P.factor(s)))
-  turnMargin=math.min(turnMargin,5+radius*math.rad(swept))
+ local turnMargins,sweep,sweepAngle,dynamic
+ local rotating=false
+ if turn or g.curvedApproach then
+  turnMargins,sweep,sweepAngle,dynamic=K.turnRequirements(s,heading,gaps,5)
+  for _,n in ipairs({'fore','aft','port','starboard'}) do
+   if not A.finite(gaps[n]) or gaps[n]<turnMargins[n] then rotating=true end
+  end
  end
- local rotating=turn and (not p or not t or not f or not b or math.min(p,t,f,b)<turnMargin)
  local vx,vz=s.vxWorld or 0,s.vzWorld or 0
  local longitudinal,lateral=P.body(s,vx,vz)
  local rearward=math.max(0,-longitudinal,motion.aft or 0)
@@ -181,7 +204,7 @@ function K.protect(s,g)
  if g.departureTurn or g.transitDescent or g.climbTransit then
   concurrentBlocked=not gaps.ready or not low or low<C.maneuverMinClearance or not u or u<upLimit or s.tilt>=C.maneuverSoftTilt
   for _,n in ipairs({'fore','aft','port','starboard'}) do
-   if not A.finite(gaps[n]) or gaps[n]<radius+10 then concurrentBlocked=true end
+   if not A.finite(gaps[n]) or gaps[n]<(g.curvedApproach and turnMargins and turnMargins[n]+5 or radius+10) then concurrentBlocked=true end
   end
   if g.transitDescent then
    concurrentBlocked=concurrentBlocked or (not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
@@ -223,27 +246,17 @@ function K.protect(s,g)
   -- Translational stop is signed by radar axis; allow cross-axis projection
   -- as the braking axes rotate. Unknown or moving contacts retain the
   -- original full-radius/full-speed conservative envelope.
-  local yawStop=yaw*C.alignReaction+yaw*yaw/(2*math.max(.1,C.alignAccel*P.factor(s)))
-  local signed=A.angle(heading,s.heading)
-  local sweep=G.yawSweep(s,math.min(0,signed)-yawStop,math.max(0,signed)+yawStop)
-  local angle=math.min(90,math.abs(signed)+yawStop)
-  local cross=math.sin(math.rad(angle))
+  local cross=math.sin(math.rad(sweepAngle or 90))
   local mainStop=brake(math.max(forward,rearward),P.brake(s),C.brakeDelay)
   local sideStop=brake(math.max(portSpeed,starboardSpeed),P.brake(s,false,'side'),C.brakeDelay)
   local stops={fore=brake(forward,P.brake(s),C.brakeDelay)+cross*sideStop,
    aft=brake(rearward,P.brake(s),C.brakeDelay)+cross*sideStop,
    port=brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop,
    starboard=brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop}
-  local dynamic={}
-  for n,row in pairs(r and r.readings or {}) do
-   if row.kind~='terrain' and row.kind~='NO RETURN' then dynamic[G.group(n) or 'unknown']=true end
-  end
   safe.sweepMargins={}
   for _,n in ipairs({'fore','aft','port','starboard'}) do
-   -- Keep the surveyed full radius as a conservative blind-volume buffer
-   -- until the static/rotor world-volume replay can justify reducing it.
-   local margin=sweep and not dynamic[n] and not dynamic.unknown and math.max(radius,sweep[n])+10+stops[n]
-    or radius+10+math.max(brake(speed,P.brake(s),C.brakeDelay),stops[n])
+   local margin=turnMargins[n]+5+stops[n]
+   if dynamic[n] or not sweep then margin=math.max(margin,radius+10+brake(speed,P.brake(s),C.brakeDelay)) end
    safe.sweepMargins[n]={required=margin,available=gaps[n],yawExtension=sweep and sweep[n],directionalStop=stops[n]}
    if not A.finite(gaps[n]) or gaps[n]<margin then curveBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
   end
@@ -315,14 +328,14 @@ function K.protect(s,g)
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
     if margin and A.finite(margin.available) and margin.available<margin.required then axis=n;break end
-    if rotating and physical[n].available and physical[n].available<turnMargin then axis=n;break end
+    if rotating and physical[n].available and physical[n].available<turnMargins[n] then axis=n;break end
    end
   end
   local row=axis and physical[axis]
   if not physicalRisk and axis then
    local margin=safe.sweepMargins and safe.sweepMargins[axis]
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
-   elseif rotating then row={available=row.available,required=turnMargin,velocity=row.velocity} end
+   elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
   report(replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then

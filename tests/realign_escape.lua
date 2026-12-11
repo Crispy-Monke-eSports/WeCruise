@@ -12,7 +12,9 @@ local function mission()
 end
 local function step(m,dt,roof,unknown)
  s.time=s.time+dt;H.refresh(s);s.liftReserve.estimatedAt=s.time
- local gaps=R.clearances(s);s.radar.groups.port.distance=gaps.radius-6
+ local gaps=R.clearances(s);local course=math.deg(math.atan2(200-s.x,300-s.z))
+ local margin=R.turnRequirements(s,course,gaps,5).port
+ s.radar.groups.port.distance=math.max(10.5,margin-1)
  if roof then s.radar.groups.up.distance=5 end
  if unknown then s.radar.groups.starboard.ready=false end
  return G.navigate(M,m,s,{ready=true,time=s.time})

@@ -62,7 +62,7 @@ function G.dynamicAltitude(s,d)
  local selected=P.cruiseChoice(s,d,d.heading or s.heading,target,math.max(target,standard),math.max(landingY,V.floorY(s)))
  if selected<C.cruiseY then return selected end
 end
-function G.turnDuringClimb(s,speedLimit)
+function G.turnDuringClimb(s,speedLimit,heading)
  local gaps=R.clearances(s)
  if not gaps.ready or not gaps.radius then return false,'RADAR_INCOMPLETE' end
  if not P.physics(s) or s.brakeUnavailable then return false,'PHYSICS_OR_BRAKE_UNAVAILABLE' end
@@ -70,8 +70,9 @@ function G.turnDuringClimb(s,speedLimit)
  if s.speed>(speedLimit or .3) then return false,'ENTRY_SPEED' end
  if not finite(gaps.down) or gaps.down<C.maneuverMinClearance then return false,'DOWN_CLEARANCE' end
  if not finite(gaps.up) or gaps.up<10 then return false,'UP_CLEARANCE' end
+ local margins=heading and R.turnRequirements(s,heading,gaps,10)
  for _,n in ipairs({'fore','aft','port','starboard'}) do
-  if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then return false,'SWEEP_'..n:upper() end
+  if not finite(gaps[n]) or gaps[n]<(margins and margins[n] or gaps.radius+10) then return false,'SWEEP_'..n:upper() end
  end
  return true
 end
@@ -129,7 +130,8 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  if not active and (m.approachCurveFailed or m.approachCurveComplete or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
  local lowY=G.approachHeight(s,floor,ground)
  local lift=P.lift(s,active~=nil)
- local corridor,corridorReason=G.turnDuringClimb(s,math.huge)
+ local tangent=active and Path.sample(active,math.min(active.length,active.progress+C.approachCurveLookahead)).heading
+ local corridor,corridorReason=G.turnDuringClimb(s,math.huge,tangent)
  local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not lift and 'LIFT_RESERVE_UNKNOWN'
   or lift.headroom<=0 and 'LIFT_RESERVE_LOW' or not corridor and corridorReason or nil
  local qualified=qualificationReason==nil

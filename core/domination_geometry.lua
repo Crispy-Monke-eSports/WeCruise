@@ -62,8 +62,16 @@ end
 -- sinusoidal extrema are evaluated analytically, not just at endpoints.
 -- The result is a conservative swept extension, not a certificate that
 -- unobserved volume is free.
+local sweepCache;local sweepHits,sweepMisses=0,0
+local function copySweep(v)local out={};for n,x in pairs(v)do out[n]=x end;return out end
+function G.sweepStats()return {hits=sweepHits,misses=sweepMisses} end
 function G.yawSweep(s,first,last)
  if not G.validPose(s) or not A.finite(first) or not A.finite(last) then return nil end
+ local p,q=s.pivot,s.q;local old=sweepCache
+ if old and old[1]==p[1] and old[2]==p[2] and old[3]==p[3] and old[4]==q.w and old[5]==q.x and old[6]==q.y and old[7]==q.z and old[8]==first and old[9]==last then
+  sweepHits=sweepHits+1;return copySweep(old[10])
+ end
+ sweepMisses=sweepMisses+1
  local lo,hi=math.rad(math.min(0,first,last)),math.rad(math.max(0,first,last))
  local out={}
  for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -83,7 +91,8 @@ function G.yawSweep(s,first,last)
   end
   out[n]=math.max(0,swept-initial)
  end
- return out
+ sweepCache={p[1],p[2],p[3],q.w,q.x,q.y,q.z,first,last,out}
+ return copySweep(out)
 end
 function G.lowest(s) local low=G.envelope(s);return low end
 function G.worldPoint(s,x,y,z)
