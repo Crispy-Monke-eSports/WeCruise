@@ -10,7 +10,7 @@ local function add(t,k,a,b,c)
 end
 -- All six Dubins words. Angles use ordinary mathematical orientation,
 -- converted at the API boundary to Minecraft heading (+Z zero, +X 90).
-function B.plan(s,d,r)
+function B.candidates(s,d,r)
  if not A.finite(r) or r<=0 then return nil end
  local dx,dz=d.x-s.x,d.z-s.z
  local distance=norm(dx,dz);if distance<1 then return nil end
@@ -31,14 +31,17 @@ function B.plan(s,d,r)
  v=(6-q*q+2*c+2*q*(-sa+sb))/8
  if math.abs(v)<=1 then local p=mod(tau-math.acos(v));local t=mod(-alpha-atan(ca-cb,q+sa-sb)+p/2);add(candidates,'LRL',t,p,mod(beta-alpha-t+p)) end
  table.sort(candidates,function(a,b)return a.length<b.length end)
+ local valid={}
  for _,v in ipairs(candidates) do
   local p={x=s.x,z=s.z,heading=s.heading,endX=d.x,endZ=d.z,endHeading=d.heading,radius=r,
    kinds=v.kinds,segments={v.amount[1]*r,v.amount[2]*r,v.amount[3]*r},length=v.length*r,progress=0}
   local e=B.sample(p,p.length)
   -- Endpoint verification catches degenerate or numerically unstable words.
-  if norm(e.x-d.x,e.z-d.z)<.001 and math.abs(A.angle(e.heading,d.heading))<.001 then return p end
+  if norm(e.x-d.x,e.z-d.z)<.001 and math.abs(A.angle(e.heading,d.heading))<.001 then valid[#valid+1]=p end
  end
+ return valid
 end
+function B.plan(s,d,r) local paths=B.candidates(s,d,r);return paths and paths[1] end
 function B.sample(p,distance)
  local x,z=p.x,p.z;local theta=pi/2-math.rad(p.heading)
  local left=A.clamp(distance,0,p.length);local curvature=0
@@ -56,6 +59,55 @@ function B.sample(p,distance)
  end
  if distance>=p.length-1e-6 then curvature=0 end
  return {x=x,z=z,heading=math.deg(pi/2-theta),curvature=curvature}
+end
+-- Speed planning shares the live yaw and horizontal braking envelope.
+function B.arcSpeed(radius,yawRate,maximum)
+ return math.min(maximum,5*(math.sqrt(1+.4*radius*yawRate)-1))
+end
+local function limitAt(distance,target,brake,delay)
+ return math.max(target,math.sqrt((brake*delay)^2+target^2+2*brake*math.max(0,distance))-brake*delay)
+end
+function B.speedAt(p,distance,maximum,yawRate,brake,delay)
+ local arc=B.arcSpeed(p.radius,yawRate,maximum)
+ local cap=math.min(maximum,limitAt(p.length-distance,0,brake,delay))
+ local start=0
+ for i=1,3 do
+  local finish=start+p.segments[i]
+  if finish>distance+1e-8 and p.segments[i]>1e-8 then
+   local target=p.kinds:sub(i,i)=='S' and maximum or arc
+   cap=math.min(cap,limitAt(start-distance,target,brake,delay))
+  end
+  start=finish
+ end
+ return math.max(0,cap)
+end
+-- Estimate by forward integration over short arc-length steps, respecting
+-- the backward speed envelope. No new acceleration coefficient is assumed.
+function B.seconds(p,distance,speed,maximum,yawRate,brake,delay)
+ local at=A.clamp(distance,0,p.length);local v=math.max(0,speed);local seconds=0
+ while at<p.length-1e-8 do
+  local ds=math.min(2,p.length-at);local cap=B.speedAt(p,at+ds,maximum,yawRate,brake,delay)
+  local nextV=math.min(cap,math.sqrt(v*v+2*brake*ds))
+  if v>cap then nextV=math.max(nextV,math.sqrt(math.max(0,v*v-2*brake*ds))) end
+  seconds=seconds+2*ds/math.max(.05,v+nextV);v=nextV;at=at+ds
+ end
+ return seconds+v/brake
+end
+function B.choose(s,d,options)
+ local distance=norm(d.x-s.x,d.z-s.z);local best
+ if options.brake<=.01 or options.yawRate<=.005 then return nil end
+ for _,radius in ipairs(options.radii) do
+  for _,p in ipairs(B.candidates(s,d,radius) or {}) do
+   if p.length<=distance*C.approachCurveMaxRatio then
+    local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay)
+    local score=math.max(horizontal,options.verticalSeconds or 0)+options.finalSeconds
+    if not best or score<best.estimatedSeconds-1e-6 then
+     p.estimatedSeconds=score;p.horizontalSeconds=horizontal;p.directSeconds=options.directSeconds;best=p
+    end
+   end
+  end
+ end
+ return best
 end
 function B.track(p,s)
  -- Local, monotonic path projection: do not jump to a later segment at a

@@ -83,52 +83,98 @@ end
 -- Plan once from a live pose to the operator's final position AND heading.
 -- Execution remains a rolling, radar-checked maneuver. Never treat a path
 -- through unobserved space as an obstacle-free flight clearance.
+-- Altitude is a rolling profile, not a property of the horizontal path.
+function G.approachHeight(s,floor,ground)
+ if not ground then return nil end
+ local gaps=R.clearances(s)
+ if not gaps.ready or not finite(gaps.down) then return nil end
+ local _,_,stop=V.stopping(s,math.huge,false,C.seaBrakeDelay+C.gasInterval)
+ return math.max(s.radar.surfaceRefY+C.dynamicCruiseBuffer,
+  floor+C.dynamicCruiseBuffer,s.y-gaps.down+C.dynamicCruiseBuffer)+math.max(C.approachTerrainMargin,stop)
+end
 local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local active=m.approachCurve
  if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.localManeuver or m.liftHold or parked or m.siteSearch then
-  m.approachCurve=nil;return nil
+  m.approachCurve=nil;m.approachCurvePause=nil;return nil
  end
  if not active and (m.approachCurveFailed or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
- local lowY=ground and math.max(s.radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer)
+ local lowY=G.approachHeight(s,floor,ground)
  local lift=P.lift(s)
- local qualified=lowY and lift and lift.headroom>0 and G.turnDuringClimb(s,C.approachDescentSpeed+.1)
+ local qualified=lowY and lift and lift.headroom>=C.approachCurveLiftReserve and G.turnDuringClimb(s,C.approachCurveMaxSpeed+.15)
+ local gaps=R.clearances(s)
+ local function hold(reason)
+  m.approachCurveAbortReason=reason
+  m.approachCurvePause=m.approachCurvePause or s.time
+  m.message='Curved approach paused: '..reason
+  return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor),brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=0,approachStatus='PAUSED',approachAbortReason=reason}
+ end
+ local function abort(reason)
+  m.approachCurve=nil
+  m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
+  local g=hold(reason)
+  if m.approachCurveAttempts>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
+   m.approachCurveFailed=true;m.approachCurvePause=nil;m.phase='REALIGN';m.aligned=false;m.alignSince=nil
+  end
+  return g
+ end
+ if m.approachCurvePause then
+  if not qualified or s.speed>.3 or math.abs(s.yawRate or 0)>.5 then
+   m.approachCurveReadySince=nil
+   if s.time-m.approachCurvePause>20 then local g=hold('REACQUIRE_TIMEOUT');m.approachCurvePause=nil;m.approachCurveFailed=true;m.phase='REALIGN';return g end
+   return hold(m.approachCurveAbortReason or 'REACQUIRE')
+  end
+  m.approachCurveReadySince=m.approachCurveReadySince or s.time
+  if s.time-m.approachCurveReadySince<C.approachCurveRetryDelay then return hold(m.approachCurveAbortReason or 'REACQUIRE') end
+  m.approachCurvePause=nil;m.approachCurveReadySince=nil
+ end
+ local maximum=C.approachCurveMaxSpeed
+ local yaw=math.rad(.65*C.alignRate*P.turn(s))
+ local brake=P.brake(s)
  if not active then
   if not qualified or dist<C.approachCurveMinDistance or dist>C.approachCurveDistance
-   or courseError>10 or math.abs(A.angle(m.arrivalHeading,s.heading))<30 then return nil end
-  -- Use the measured yaw envelope to bound curvature before planning.
-  local yaw=math.rad(.65*C.alignRate*P.turn(s)/(1+.1*C.approachCurveSpeed))
-  local radius=math.max(C.approachCurveRadius,C.approachCurveSpeed/math.max(.005,yaw))
-  local plan=Path.plan(s,{x=d.x,z=d.z,heading=m.arrivalHeading},radius)
-  if not plan or plan.length>dist*C.approachCurveMaxRatio then m.approachCurveFailed=true;return nil end
-  m.approachCurve=plan;active=plan
+   or (not m.approachCurveAttempts and courseError>10) or math.abs(A.angle(m.arrivalHeading,s.heading))<30 then return nil end
+  if m.approachRejectedAt and (s.time-m.approachRejectedAt<8 or math.abs(dist-m.approachRejectedDistance)<8) then return nil end
+  local low=math.max(lowY,m.approachTransitY or lowY)
+  local landing=L.requestedHeight(s,d.clearance,s.time) or low
+  local verticalSeconds=math.max(0,s.y-low)/C.transitSinkMax
+  local finalSeconds=P.descentSeconds(math.max(0,low-landing),math.sqrt(P.factor(s)))
+  local direct=P.routeSeconds(s,d,m.arrivalHeading,'forward',C.approachDescentSpeed)
+  direct=math.max(direct,verticalSeconds)+finalSeconds
+  local radius=C.approachCurveRadius
+  local plan=Path.choose(s,{x=d.x,z=d.z,heading=m.arrivalHeading},{radii={radius,radius*1.25,radius*1.5,radius*2},
+   maximum=maximum,yawRate=yaw,brake=brake,delay=C.brakeDelay,verticalSeconds=verticalSeconds,finalSeconds=finalSeconds,directSeconds=direct})
+  if not plan or plan.estimatedSeconds>direct+C.approachCurveTimeAllowance then
+   m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=plan and 'TIME_COST' or 'NO_FEASIBLE_PATH';return nil
+  end
+  m.approachCurve=plan;active=plan;m.approachCurveAbortReason=nil
  end
- local function abort()
-  m.approachCurve=nil;m.approachCurveFailed=true;m.approachHeading=nil
-  m.approachTransitY=math.max(s.y,m.approachTransitY or s.y,floor)
-  m.phase='REALIGN';m.aligned=false;m.alignSince=nil
-  m.message='Curved approach interrupted - braking and reacquiring'
-  return {x=s.x,z=s.z,heading=s.heading,y=math.max(s.y,floor),brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=0}
- end
- if not qualified or lowY>s.y+.5 then return abort() end
+ if not qualified then return abort('LIVE_CORRIDOR_OR_LIFT') end
  local q=Path.track(active,s)
- if q.crossTrack>C.approachCurveMaxError or math.abs(A.angle(q.heading,s.heading))>35 then return abort() end
+ if q.crossTrack>C.approachCurveMaxError then return abort('CROSS_TRACK') end
+ if math.abs(A.angle(q.heading,s.heading))>35 then return abort('HEADING_TRACK') end
  if dist<=1 and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=5 then
   m.approachCurve=nil;m.approachCurveFailed=true;m.approachTransitY=nil;m.approachPrebrake=nil
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;return nil
  end
- if q.remaining<.5 and dist>1 then return abort() end
+ if q.remaining<.5 and dist>1 then return abort('TERMINAL_TRACK') end
  local y=math.max(lowY,m.approachTransitY or lowY)
+ if y>C.guardY then return abort('ALTITUDE_GUARD') end
+ local rising=y>s.y+.5
+ if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
  m.approachTransitY=y;m.approachPrebrake=true
- local speed=math.min(C.approachCurveSpeed,P.stopSpeed(q.remaining,P.brake(s),C.brakeDelay))
- if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,P.brake(s),C.brakeDelay)) end
+ local speed=Path.speedAt(active,active.progress,maximum,yaw,brake,C.brakeDelay)
+ if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,brake,C.brakeDelay)) end
+ if rising then speed=math.min(speed,C.approachDescentSpeed) end
  local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
-  transitDescent=s.y>y+.05 or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=speed,
+  transitDescent=s.y>y+.05 or nil,curveClimb=rising or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=speed,
   approachRemaining=q.remaining,approachEndX=d.x,approachEndZ=d.z,approachEndHeading=m.arrivalHeading,
   approachCurvature=q.curvature,approachRadius=active.radius,approachCrossTrack=q.crossTrack,
-  approachSampleX=s.x,approachSampleZ=s.z}
- m.phase='ALT_HOLD';m.message='Planned curved approach - coordinating heading, speed and altitude'
+  approachSampleX=s.x,approachSampleZ=s.z,approachEstimatedSeconds=active.estimatedSeconds,
+  approachDirectSeconds=active.directSeconds,approachStatus=rising and 'ALTITUDE_CORRECTION' or 'TRACKING'}
+ m.phase='ALT_HOLD';m.message=rising and 'Curved approach - correcting altitude' or 'Planned curved approach - coordinating heading, speed and altitude'
  local checked=profile(s,g,false)
- if V.protect(s,checked).radarHold then return abort() end
+ if rising then checked.descentLimit=0;checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
+ if V.protect(s,checked).radarHold then return abort('LIVE_SWEEP_OR_BRAKING') end
  return checked
 end
 function G.navigate(M,m,s,gas)
@@ -346,7 +392,7 @@ function G.navigate(M,m,s,gas)
    end
    -- Begin a conservative transit descent before final docking alignment.
    -- This is never landing authorization: stop above a 30-block buffer.
-   local lowY=ground and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,floor+C.dynamicCruiseBuffer) or nil
+   local lowY=G.approachHeight(s,floor,ground)
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
      and lowY and (m.approachPrebrake or m.approachTransitY or dist<=P.approachWindow(s,s.y-lowY)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
     if approachReady and (lowY<approachY-1 or m.approachTransitY) then

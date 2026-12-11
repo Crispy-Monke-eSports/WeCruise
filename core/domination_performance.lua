@@ -230,6 +230,7 @@ local function descentSeconds(fall,factor)
  local open=math.max(0,fall-slow-near)
  return open/(C.descentMax*factor)+near/C.descentNear+slow/C.descentFinal
 end
+P.descentSeconds=descentSeconds
 function P.approachWindow(s,fall)
  local descent=descentSeconds(math.max(0,fall),math.sqrt(P.factor(s)))
  local speed=math.max(C.approachDescentSpeed,s.speed or 0)
@@ -283,7 +284,7 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  route=g.curvedApproach and A.finite(g.approachRemaining) and g.approachRemaining/math.max(.1,C.approachCurveSpeed) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
+  route=g.curvedApproach and m.approachCurve and require('domination_approach_path').seconds(m.approachCurve,m.approachCurve.progress,s.speed,C.approachCurveMaxSpeed,math.rad(.65*C.alignRate*P.turn(s)),P.brake(s),C.brakeDelay) or P.routeSeconds(s,d,m.arrivalHeading,mode,forwardCap)
  end
  local fall=math.max(0,travelY-target)
  local factor=math.sqrt(P.factor(s))

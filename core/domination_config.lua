@@ -134,6 +134,8 @@ return {
  dynamicCruiseDistance=350,dynamicCruiseRolling=true,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
  approachCurveDistance=170,approachCurveMinDistance=35,approachCurveRadius=32,approachCurveLookahead=10,
  approachCurveSpeed=1.6,approachCurveDriveMax=160,approachCurveMaxRatio=2.6,approachCurveMaxError=6,
+ approachCurveMaxSpeed=3.2,approachCurveRetryDelay=4,approachCurveRetries=3,approachCurveLiftReserve=2,
+ approachTerrainMargin=4,approachCurveTimeAllowance=20,
  gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,

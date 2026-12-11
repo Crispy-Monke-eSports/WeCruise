@@ -177,7 +177,7 @@ function K.protect(s,g)
    if not A.finite(gaps[n]) or gaps[n]<radius+10 then concurrentBlocked=true end
   end
   if g.transitDescent then
-   concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
+   concurrentBlocked=concurrentBlocked or speed>(g.curvedApproach and C.approachCurveMaxSpeed or C.approachDescentSpeed)+.15 or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   elseif g.climbTransit then
    concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or turnAngle>C.alignExit
     or vy<-.10 or not P.lift(s) or P.lift(s).headroom<=0
@@ -204,9 +204,9 @@ function K.protect(s,g)
  local curveBlocked=false
  if g.curvedApproach then
   curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
-   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<=0
+   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<C.approachCurveLiftReserve
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
-   or speed>C.approachDescentSpeed+.15 or turnAngle>35
+   or speed>C.approachCurveMaxSpeed+.15 or turnAngle>35
    or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
@@ -216,7 +216,16 @@ function K.protect(s,g)
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true end
   end
-  safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachCurveSpeed)
+  -- Revalidate vertical profile independently of the tangent.
+  local terrainY=r and r.ready and r.kind=='terrain' and A.finite(r.surfaceRefY) and r.surfaceRefY+C.dynamicCruiseBuffer+C.approachTerrainMargin
+  if terrainY and terrainY>safe.y then safe.y=terrainY;safe.descentLimit=0 end
+  if safe.y>s.y+.5 then
+   safe.descentLimit=0
+   if not u or u<safe.y-s.y+10 then curveBlocked=true end
+   safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
+  end
+  local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),math.rad(.65*C.alignRate*P.turn(s)),C.approachCurveMaxSpeed) or C.approachCurveMaxSpeed
+  safe.speedLimit=math.min(safe.speedLimit or math.huge,arc)
  end
  local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
@@ -226,7 +235,7 @@ function K.protect(s,g)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   -- A failed precision gate must not cap emergency braking authority.
-  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil
+  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true;safe.emergencyBrake=true
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0

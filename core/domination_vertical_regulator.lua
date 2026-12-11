@@ -4,7 +4,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local V=require('domination_vertical');local Mix=require('domination_mixer');local force=Mix.force;local M={}
 function M.step(f,s,g,health,dt,p,r)
  local verticalTarget=V.goal(s,g)
- local desiredV,acceleration=V.reference(f.desiredV,f.desiredAccel,verticalTarget,dt,g and g.transitDescent)
+ local desiredV,acceleration=V.reference(f.desiredV,f.desiredAccel,verticalTarget,dt,g and (g.transitDescent or g.curveClimb))
  f.desiredV=desiredV;f.desiredAccel=acceleration
  local eV=desiredV-s.vyWorld
  local collective=force(C.liftNeutral);local trimBefore=f.vTrim;local rampActive=g and g.y~=nil
