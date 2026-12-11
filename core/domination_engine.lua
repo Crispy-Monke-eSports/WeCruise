@@ -22,6 +22,10 @@ end
 validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
+-- Monotonic, bounded write journal for the v2 shadow command envelope.
+-- It records intents before yielding and completion separately; no new
+-- write authority and no changes to the existing lease or scheduler.
+local commandJournal={}
 -- Optional identities disappear on an unloaded RSC. Keep the last definite
 -- observation only for topology-change detection; raw observations still
 -- drive calibration, stress accounting and every measured budget.
@@ -108,10 +112,17 @@ local function apply(out,refresh,lease,experiment,stop)
    jobs[#jobs+1]=function()
     local prior=E.cmd[motor]
     revisions[motor]=(revisions[motor] or 0)+1;writing[motor]=true
+    local entry
+    if C.liftSign[motor] then
+     local rows=commandJournal[motor] or {};commandJournal[motor]=rows
+     entry={revision=revisions[motor],target=target,prior=prior,started=os.clock(),pending=true}
+     rows[entry.revision%P.commandJournalSize]=entry
+    end
     local result
     if safeZero then result=Gateway.stopMotor(motor,lease)
     else result=Gateway.motor(motor,target,lease,experiment) end
     local ok,err=result.ok,result.error;writing[motor]=nil
+    if entry then entry.pending=false;entry.ok=ok;entry.attempted=result.attempted;entry.stale=result.stale;entry.finished=result.finished or os.clock() end
     if result.stale then stale=true end
     if safeZero and not result.stale then
      E.driveStop[motor]={health=health,commanded=result.writeAccepted==true,verified=result.verified==true,
@@ -266,6 +277,7 @@ function E.pollHealth(preferQuiet)
  local transient=#snapshot.issues>0
  for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
  snapshot.transientOverstress=transient
+ snapshot.commandEnvelope=P.commandEnvelope(snapshot,commandJournal,revisions,os.clock())
  E.health=snapshot;return snapshot
 end
 function E.healthForFlight(now,g)

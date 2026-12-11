@@ -1,0 +1,32 @@
+-- Extracted scalar reserve rows from latest.zip, commit be640142.
+-- Navigation sequence 1091..1368; t=0 at session 44.35 s. Columns:
+-- relative publication time, quality, headroom, relative estimatedAt,
+-- relative validUntil. No coordinates or raw archive copied.
+return {
+{0.000,'OBSERVED',6.248052448944159,-0.150,nil},
+{0.150,'OBSERVED',6.248052448944159,-0.150,nil},
+{0.250,'OBSERVED',6.248059095470966,0.150,nil},
+{0.350,'RETAINED',0,-0.550,0.7},
+{0.450,'RETAINED',0,-0.550,0.7},
+{0.550,'RETAINED',0,-0.550,0.7},
+{0.650,'RETAINED',3.124029547735483,-0.550,0.7},
+{0.750,'RETAINED',3.124029547735483,-0.550,0.7},
+{0.850,'UNKNOWN',nil,0.800,nil},
+{0.950,'UNKNOWN',nil,0.900,nil},
+{1.200,'UNKNOWN',nil,0.950,nil},
+{1.300,'UNKNOWN',nil,1.200,nil},
+{1.400,'UNKNOWN',nil,1.300,nil},
+{1.500,'UNKNOWN',nil,1.400,nil},
+{1.600,'UNKNOWN',nil,1.500,nil},
+{1.700,'UNKNOWN',nil,1.600,nil},
+{1.800,'UNKNOWN',nil,1.700,nil},
+{1.900,'UNKNOWN',nil,1.800,nil},
+{2.000,'UNKNOWN',nil,1.900,nil},
+{2.150,'UNKNOWN',nil,2.000,nil},
+{2.250,'OBSERVED',6.0908710771033485,2.200,nil},
+{2.350,'OBSERVED',6.090767384384463,2.300,nil},
+{2.450,'OBSERVED',6.091780009224843,2.400,nil},
+{2.550,'OBSERVED',6.0917133955993465,2.500,nil},
+{2.650,'RETAINED',2.9677237088019988,2.000,3.25},
+{2.750,'RETAINED',2.967688894456576,2.000,3.25},
+}

@@ -645,4 +645,72 @@ function M.advance(previous,s,capability,geometryOK)
  state.mode=capability.mode;state.reason=capability.reason;return state
 end
 
+-- V2 shadow evidence. A target revision is not a hardware-identity
+-- revision. Bound the observed setpoint and EVERY pending/accepted target
+-- that may have succeeded since the read started. The ring is complete or
+-- the result is UNKNOWN. Never treat a lower request as released authority.
+-- This is a COMMAND envelope, not measured thrust or kinetic capacity.
+-- It is deliberately telemetry-only until the independent stress/rotor
+-- envelope and chronological replay have been validated.
+P.commandJournalSize=64
+function P.commandEnvelope(health,journal,revisions,now)
+ local result={quality='UNKNOWN',usableForMotion=false,source='COMMAND_INTERVAL',observedAt=now,rows={}}
+ local function reject(reason,name)
+  result.reason=reason;result.motor=name;return result
+ end
+ if not health or health.gyroFault or health.blockDrive or health.degraded then return reject('HEALTH_RESTRICTED') end
+ if not A.finite(now) then return reject('CLOCK') end
+ local oldest=now;local rpmRoom,forceRoom=0,0
+ local pending=0
+ for _,n in ipairs({'S1','S2','S3','S4'}) do
+  local m=health.motors and health.motors[n]
+  local topology=health.topology and health.topology[n]
+  local sign=C.liftSign[n]
+  if not m or m.error or not m.connected or not m.commandable or m.overstress~=false
+   or m.hasSource~=true or not A.finite(m.speed) or math.abs(m.speed)<.1 then return reject('SOURCE_OR_HEALTH',n) end
+  if not topology or m.network==nil or m.anchor==nil or topology.network~=m.network or topology.anchor~=m.anchor then
+   return reject('IDENTITY_UNVERIFIED',n)
+  end
+  local started,finished=m.started,m.readFinished or m.finished
+  if not A.finite(started) or not A.finite(finished) or started>finished or finished>now or now-started>C.sensorTimeout then
+   return reject('SOURCE_STALE',n)
+  end
+  oldest=math.min(oldest,started)
+  local function validTarget(value)
+   return A.finite(value) and value*sign>=0 and math.abs(value)<=C.liftMax
+  end
+  if not validTarget(m.target) or m.expected~=nil and not validTarget(m.expected) then return reject('TARGET_INVALID',n) end
+  local upper=math.max(math.abs(m.target),math.abs(m.expected or m.target))
+  local startRev=m.observedRevision or 0
+  local lastRev=revisions[n] or 0
+  if not A.finite(startRev) or not A.finite(lastRev) or startRev~=math.floor(startRev) or lastRev~=math.floor(lastRev)
+   or startRev<0 or lastRev<startRev or m.inFlight and startRev==0 then return reject('REVISION_INVALID',n) end
+  local first=startRev+(m.inFlight and 0 or 1)
+  if lastRev-first+1>P.commandJournalSize then return reject('JOURNAL_TRUNCATED',n) end
+  local rows=journal[n] or {}
+  local rowPending=0
+  for rev=first,lastRev do
+   local entry=rows[rev%P.commandJournalSize]
+   if not entry or entry.revision~=rev then return reject('JOURNAL_GAP',n) end
+   if not A.finite(entry.started) or entry.started>now or not validTarget(entry.target)
+    or entry.prior~=nil and not validTarget(entry.prior) then return reject('JOURNAL_INVALID',n) end
+   if entry.pending then rowPending=rowPending+1
+   elseif entry.ok~=true and entry.attempted~=false then return reject('WRITE_UNCERTAIN',n) end
+   -- Even a pending decrease can leave the prior command applied.
+   if entry.pending or entry.attempted~=false then upper=math.max(upper,math.abs(entry.target),math.abs(entry.prior or entry.target)) end
+  end
+  if health.availability and health.availability[n]==false then return reject('MOTOR_UNAVAILABLE',n) end
+  local cap=health.stressCaps and health.stressCaps.lift
+  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
+  rpmRoom=rpmRoom+math.max(0,cap-upper)/4
+  forceRoom=forceRoom+math.max(0,Mix.force(cap)-Mix.force(upper))/4
+  pending=pending+rowPending
+  result.rows[n]={upperRPM=upper,observedRPM=m.target,expectedRPM=m.expected,sourceAt=started,firstRevision=startRev,lastRevision=lastRev,pending=rowPending}
+ end
+ result.quality='BOUNDED';result.sourceAt=oldest;result.validUntil=oldest+C.sensorTimeout
+ result.rpmHeadroom=rpmRoom;result.commandForceHeadroom=forceRoom;result.pending=pending
+ result.kineticQualified=false;result.reason='SHADOW_ONLY'
+ return result
+end
+
 return P

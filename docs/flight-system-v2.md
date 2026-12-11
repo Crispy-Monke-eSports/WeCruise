@@ -77,5 +77,18 @@ bypass the existing live guard during migration.
   mission time, useful progress, service/emergency duty cycle, update rate,
   altitude error and arrival error. Run new Minecraft flights, not just CI.
 
+## Initial command-interval prototype (shadow)
+
+At the first failed curve, the health read started at 44.35 s and published
+at 44.55 s (session clock). The four observed lift targets were 46,45,47,46
+RPM. The overlapping writes were 45,44,46,45 RPM, all accepted at 44.60 s.
+A complete interval covers the observed values and pending targets; no
+pending decrease frees capacity. This establishes only a command upper bound,
+not usable lift or stress reserve. The shadow journal has 64 entries per lift
+motor, fails closed on gaps, unknown writes, source/identity loss and expiry,
+and logs explicit `usableForMotion=false`. It does not change `P.lift`.
+
 This document is a migration contract, not evidence that the full new flight
-system exists. Slice 1 is deliberately bounded; slices 2–5 remain open.
+system exists. Slice 1 is deliberately bounded. Slice 2 has a command-interval
+prototype in shadow; independent kinetic/rotor capability and motion admission
+remain open, as do slices 3–5.
