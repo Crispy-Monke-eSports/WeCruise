@@ -50,4 +50,30 @@ assert(departure.reserveReason=='LIFT_RESERVE_UNKNOWN' and not departure.reserve
 unknown.liftReserve={quality='OBSERVED',estimatedAt=6,headroom=5}
 P.update(departure,unknown,{ready=true,time=6},{collective=48,saturated=false},63,6)
 assert(departure.reserveReason=='DWELL' and departure.reserveAvailable)
+local test=H.pose({x=0,z=0,y=133,time=10,heading=0,poseValid=true,hasPoseInterval=true,
+ pitchRate=0,rollRate=0,vyWorld=-.8,vxWorld=0,vzWorld=1,speed=1,dt=.1});H.scan(test,70)
+local transitGoal={x=0,z=50,y=130.64,heading=0,travel=true,transitDescent=true,speedLimit=2,descentLimit=1.5}
+local ctx={generation=1,movementAuthorized=true,activeRoute=true,health={}}
+local intent={goal=transitGoal,generation=1,validUntil=11}
+local rec=assert(V.liftRecovery(nil,test,intent,ctx,10))
+assert(rec.transit and rec.arrestOnly,'mild buffered overspeed is not a climb or global stop')
+local arrested=V.liftRecoveryGoal(test,rec,transitGoal)
+assert(arrested.travel and not arrested.noTranslate and arrested.y==transitGoal.y and arrested.climbLimit==0 and arrested.descentLimit==0)
+test.radar.groups.up.ready=false
+local escalated=V.liftRecovery(rec,test,intent,ctx,10)
+assert(escalated and not escalated.transit,'missing corridor forces ordinary recovery')
+H.refresh(test)
+local v,a=V.reference(0,0,-.8,.1,true)
+assert(v<0 and math.abs(v)<=C.verticalJerk*.01+1e-8)
+assert(V.reference(v,a,0,.1,true)==0,'hard descent limit must bypass comfort ramp')
+local Z=require('domination_balloons')
+local gas={zones={},totalTarget=10000}
+for _,k in ipairs(Z.order) do local n=Z.zones[k].capacity/Z.capacity*10000;gas.zones[k]={volume=n,commanded=n,lift=n} end
+test.vyWorld=-.1
+local diag={controlTime=test.time,goalY=transitGoal.y,verticalMode='OTHER',desiredV=-.2,collective=28}
+local _,plan=Z.plan(gas,test,transitGoal,diag,nil,1)
+assert(plan.coordinated and gas.totalTarget-plan.total<=C.gasOffloadRate+1e-6,'slow collective offload rather than fast velocity-driven gas')
+test.vyWorld=-.5
+_,plan=Z.plan(gas,test,transitGoal,diag,plan,1)
+assert(plan.total>=gas.totalTarget,'do not vent when sinking faster than shared reference')
 print('PASS: cruise re-entry, concurrent climb, rolling altitude, descent window and signed axis limits')

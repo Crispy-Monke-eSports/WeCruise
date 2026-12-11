@@ -123,6 +123,8 @@ return {
  liftRecoverySink=1.5,liftRecoveryError=.6,liftRecoveryFullError=2,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
+ -- Transit profile: nominal passenger-motion limits, not new physical brake coefficients.
+ transitSinkMax=.8,verticalJerk=.12,gasOffloadTau=8,gasOffloadRate=75,gasOffloadLead=100,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.
  approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,
  arrivalTargetLowerRate=.35,arrivalControlMargin=.20,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,

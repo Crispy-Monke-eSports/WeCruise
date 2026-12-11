@@ -44,7 +44,7 @@ function M.start(m,d,s)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.arrivalNotSettled=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil
+ m.arrivalNotSettled=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil
  m.effectiveCruiseY=C.cruiseY;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
@@ -62,7 +62,7 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
- m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil
+ m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
@@ -100,7 +100,7 @@ function M.resume(m,s)
   if m.savedArrived then m.arrivedAt=s.time end
   m.savedElapsed=nil
  end
- m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.alignSince=nil;m.aligned=false
+ m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.alignSince=nil;m.aligned=false
  m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil

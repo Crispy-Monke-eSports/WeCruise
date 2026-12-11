@@ -159,16 +159,19 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    end
   end
   if turnDescent then
-   m.turnDescent=true;m.holdY=transitY;g.y=transitY;g.transitDescent=true
+   -- Keep a fixed transit reference through the turn; real higher terrain
+   -- still raises it, and every new scan is checked by V.protect.
+   m.turnDescent=true;m.turnTransitY=math.max(transitY,m.turnTransitY or transitY)
+   m.holdY=m.turnTransitY;g.y=m.turnTransitY;g.transitDescent=true
    profile(s,g,false)
   elseif m.turnDescent then
-   m.turnDescent=nil;m.holdY=math.max(s.y,floor);g.y=m.holdY;g.descentLimit=0
+   m.turnDescent=nil;m.turnTransitY=nil;m.holdY=math.max(s.y,floor);g.y=m.holdY;g.descentLimit=0
   end
   m.arrivalBlocker=not validTarget and 'RADAR' or not headingOK and 'HEADING/YAW' or dist>1 and 'POSITION' or s.speed>C.arrivalAlignSpeed and 'HORIZONTAL_SPEED' or s.tilt>2 and 'TILT' or math.abs(s.vyWorld)>C.arrivalAlignVertical and 'VERTICAL_SPEED' or 'ALIGN_DWELL'
   m.message=not validTarget and 'Waiting for valid terrain radar' or not headingOK and 'Aligning final heading - descent inhibited' or 'Holding for stable arrival alignment'
   return g
  end
- m.turnDescent=nil
+ m.turnDescent=nil;m.turnTransitY=nil
  m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
  g.y=target;g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
  profile(s,g,true)

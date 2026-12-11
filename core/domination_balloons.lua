@@ -176,7 +176,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local desired=V.goal(s,g)
  local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
  local freshDiag=diag and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
- local sameGoal=freshDiag and diag.goalY==g.y and (diag.verticalMode==nil or diag.verticalMode==mode)
+ local sameGoal=freshDiag and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance and (diag.verticalMode==nil or diag.verticalMode==mode)
  local recentArrival=mode~='OTHER' and diag and diag.verticalMode==mode
   and A.finite(diag.controlTime) and s.time>=diag.controlTime and s.time-diag.controlTime<=C.gasControlMaxAge
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
@@ -280,6 +280,43 @@ function Z.plan(state,s,g,diag,previous,dt)
   local headroom=math.max(0,volume-total)
   if step*dt>headroom then step=headroom/dt;arrestFillLimited=true end
  end
+ -- Fast lift motors own velocity. Gas is slow collective offload during
+ -- ordinary flight, not a second high-gain velocity regulator. Keep the
+ -- explicit emergency and takeoff paths separate.
+ local coordinated=(g.transitDescent or g.cruiseAltitudeHold or g.alignmentHold or g.arrivalAligned)
+  and not g.departureSettling and not g.testStage and not g.recoveryHold and not g.seaRecovery
+ local offload=p.offloadEffort
+ if coordinated and not fineSettling and not verticalBrake and not arrivalGasHold and not restoringClearance then
+  step=0
+  if matchingDiag and diag and A.finite(diag.collective) and not diag.severe and not diag.saturated and not waitFastRamp then
+   local effort=diag.collective-C.liftNeutral
+   offload=A.finite(offload) and offload or 0
+   offload=offload+(effort-offload)*dt/(C.gasOffloadTau+dt)
+   step=A.clamp(C.gasFineCollectiveGain*offload,-C.gasOffloadRate,C.gasOffloadRate)
+   if math.abs(offload)<.5 then step=0 end
+   -- Do not unload lift when already sinking faster than the shared
+   -- reference, or add lift during excessive ascent.
+   if s.vyWorld<desired-.10 then step=math.max(0,step) end
+   if s.vyWorld>desired+.10 then step=math.min(0,step) end
+  end
+ elseif not coordinated then offload=nil end
+ if coordinated or g.recoveryArrestOnly then
+  local measured=0
+  for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
+  if measured and not state.degraded then
+   local lead=C.gasOffloadLead
+   if step<0 then step=math.max(step,-math.max(0,total-measured+lead)/dt)
+   elseif step>0 and not restoringClearance then
+    -- Mild arrest cancels outstanding venting first. Add new buoyancy
+    -- only on a verified high collective / genuine emergency sink.
+    local liftNeeded=diag and A.finite(diag.collective) and diag.collective>=C.gasBrakeCollective
+    if g.recoveryArrestOnly and not liftNeeded then lead=0 end
+    step=math.min(step,math.max(0,measured+lead-total)/dt)
+   end
+  elseif not verticalBrake then step=0 end
+ end
+ if g.radarClimbBlocked then step=math.min(step,0) end
+ if g.radarDescentBlocked or g.recoveryFillOnly or arrivalGasHold or waitFastRamp then step=math.max(step,0) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,rise)*dt,0,Z.capacity)
  -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  -- Positive p raises aft in the mixer. Positive transfer also raises aft.
@@ -358,6 +395,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,effectiveLever=lever,leverQuality=leverQuality,geometry=Z.moments(applied,s,lever)}
+ return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,coordinated=coordinated or nil,offloadEffort=offload,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,effectiveLever=lever,leverQuality=leverQuality,geometry=Z.moments(applied,s,lever)}
 end
 return Z

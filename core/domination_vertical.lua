@@ -136,7 +136,15 @@ function V.recoveryGoal(s,y,verticalOnly)
 end
 -- A mild overspeed well clear of the landing surface needs braking, not
 -- a commanded climb. Both the gas and fast loops use this exact goal.
-function V.liftRecoveryGoal(s,recovery)
+function V.liftRecoveryGoal(s,recovery,intentGoal)
+ -- Mild transit overspeed is a vertical brake, not a new destination or
+ -- climb. Retain the current route only through the ordinary live guard.
+ if recovery.transit and intentGoal and intentGoal.transitDescent then
+  local g={};for k,v in pairs(intentGoal) do g[k]=v end
+  g.climbLimit=0;g.descentLimit=0;g.recoveryArrestOnly=true;g.recoveryFillOnly=true;g.transitArrest=true
+  g.speedLimit=math.min(g.speedLimit or C.approachDescentSpeed,recovery.speedLimit or s.speed)
+  return g
+ end
  local g=V.recoveryGoal(s,recovery.y,true)
  if recovery.arrestOnly then g.climbLimit=0;g.recoveryArrestOnly=true end
  return g
@@ -156,6 +164,15 @@ function V.liftRecovery(previous,s,intent,ctx,now)
  -- room to stop above the normal approach cushion. Escalation is one-way
  -- until the existing stability dwell releases the recovery.
  local protectedY=g.arrivalApprovedY
+ local live=V.protect(s,g);local gaps=R.clearances(s)
+ local transit=g.transitDescent and live and not live.radarHold and not live.radarDescentBlocked
+  and gaps.ready and A.finite(gaps.down) and s.vyWorld>-C.liftRecoverySink and s.tilt<2
+  and (not previous or previous.transit==true)
+ if transit then
+  local room=math.min(gaps.down-C.maneuverMinClearance,s.y-V.floorY(s))
+  local _,braking=V.stopping(s,room,false,C.seaBrakeDelay+C.gasInterval)
+  transit=room>0 and not braking
+ end
  local arrestOnly=g.arrivalAligned and not g.arrivalBraking and permitted>0
   and s.vyWorld>-C.liftRecoverySink and s.tilt<2 and A.finite(protectedY)
   and (not previous or previous.arrestOnly==true)
@@ -164,6 +181,7 @@ function V.liftRecovery(previous,s,intent,ctx,now)
   local _,braking=V.stopping(s,gap,false,C.seaBrakeDelay+C.gasInterval)
   arrestOnly=gap>0 and not braking
  end
+ arrestOnly=arrestOnly or transit
  local y=previous and previous.y or s.y
  if not arrestOnly and (not previous or previous.arrestOnly) then
   local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
@@ -172,11 +190,12 @@ function V.liftRecovery(previous,s,intent,ctx,now)
  -- An arrest-only correction may rejoin a live, safely stoppable
  -- descent once back inside its permitted envelope. Emergency recovery
  -- still requires near-zero sink and its full stability dwell.
- local stable=not overspeed and (s.vyWorld>=-.10 or arrestOnly and s.vyWorld>=-permitted)
+ local stable=not overspeed and (s.vyWorld>=-.10 or arrestOnly and not transit and s.vyWorld>=-permitted)
   and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
  local since=stable and (previous and previous.since or now) or nil
  if since and now-since>=2 then return nil end
- return {generation=ctx.generation,y=y,since=since,arrestOnly=arrestOnly or nil}
+ return {generation=ctx.generation,y=y,since=since,arrestOnly=arrestOnly or nil,transit=transit or nil,
+  speedLimit=transit and (previous and previous.speedLimit or s.speed) or nil}
 end
 function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
@@ -195,6 +214,12 @@ function V.goal(s,g)
  if not V.arrivalSafe(s,g) then return A.clamp(C.altitudeKp*math.max(0,-s.vyWorld)*2,0,0.35) end
  local up,down=g.climbLimit or g.vlimit or C.climbSpeed,g.descentLimit or g.vlimit or C.descentNear
  if g.arrivalAligned then local _,liveDown=V.limits(s,g.y,true);down=math.min(down,liveDown) end
+ if g.transitDescent then
+  -- Slow smoothly toward the buffered transit altitude. The fourth return
+  -- is the continuous nominal stopping curve, not the emergency trigger.
+  local _,_,_,cap=V.stopping(s,s.y-g.y,false,C.seaBrakeDelay+C.gasInterval)
+  down=math.min(down,C.transitSinkMax,cap)
+ end
  down=math.min(down,V.seaSinkLimit(s))
  return A.clamp(C.altitudeKp*(math.max(g.y,V.floorY(s))-s.y),-down,up)
 end
@@ -203,5 +228,17 @@ function V.ramp(old,target,dt)
  if old*target<=0 then old=0 end
  if math.abs(target)<=math.abs(old) then return target end
  return A.slew(old,target,C.verticalAccel,dt)
+end
+-- A single committed fast-loop reference. Jerk-limited acceleration away
+-- from zero for transit; reductions of safety/stop envelopes are immediate.
+function V.reference(old,oldAccel,target,dt,transit)
+ old=old or 0;oldAccel=oldAccel or 0
+ if not transit then local v=V.ramp(old,target,dt);return v,(v-old)/math.max(dt,.001) end
+ if old*target<=0 then old=0;oldAccel=0 end
+ if math.abs(target)<=math.abs(old) then return target,0 end
+ local sign=target<0 and -1 or 1
+ local a=math.min(C.verticalAccel,math.max(0,oldAccel*sign)+C.verticalJerk*dt)
+ local v=sign*math.min(math.abs(target),math.abs(old)+a*dt)
+ return v,sign*a
 end
 return V
