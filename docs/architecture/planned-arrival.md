@@ -10,11 +10,11 @@ Core remains the sole route authority; the existing Safety Supervisor, motor all
 
 | Finding | Design change |
 | --- | --- |
-| A01 | Plan before braking, up to 420 blocks out; optional straight lead, backward comfort speed envelope. No moving stop-distance threshold that toggles a fixed 2 b/s entry cap. |
+| A01 | Plan before braking, typically at least 420 blocks out when required, dynamically up to 900 blocks; optional straight lead, backward comfort speed envelope. No moving stop-distance threshold that toggles a fixed 2 b/s entry cap. |
 | A02 | For ordinary flight only, a near-level isolated angular-rate excursion below 3 deg/s can retain the ordinary vertical limit if current corrected downward clearance exceeds stopping distance plus the maneuver margin and sea-floor margin. Near-ground and arrival rate gates remain. |
 | A03 | Positive but below-target lift reserve restricts planned acceleration/vertical demand instead of invalidating a clear terminal corridor. Unknown/zero reserve or actual clearance loss remains a hard gate. |
 | A04 | Pause altitude and transit height have independent state. Terrain raises the rolling target immediately; lowering is bounded to .35 block/s. |
-| A05/A12 | A slow, nearly aligned terminal pose within six blocks can transfer to the existing signed, fixed-heading local translation guard. No relaxed final arrival threshold. Capture is bounded in time and scope. |
+| A05/A12 | A clear tracking mismatch tries a bounded rolling replan before service braking. Real clearance/authority loss still requests guarded emergency braking. A slow, nearly aligned terminal pose within six blocks can transfer to the existing signed, fixed-heading local translation guard. No relaxed final arrival threshold. Capture is bounded in time and scope. |
 | A06/A09/A10 | A straight final leg of at least 32 blocks; quintic Hermite transitions match position, tangent and curvature. The effective curvature bound is sampled with reserve; the fast guard independently checks actual curvature. Cross-track correction uses a fixed spatial scale and fades at the endpoint. |
 | A07/A08 | Earlier candidates include 32/48/64/96/128-block radii and radii derived from desired speed and live yaw authority; straight entry lead is varied. Six geometric words are compared where feasible. |
 | A11 | A paused approach retains coordinated slow buoyancy offload; genuine emergency fill remains separate. |

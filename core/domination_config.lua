@@ -132,7 +132,7 @@ return {
  cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,cruiseBiasRelease=80,
  maneuverSoftTilt=3,maneuverSoftRate=3,maneuverMinClearance=18,
  dynamicCruiseDistance=350,dynamicCruiseRolling=true,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
- approachCurveDistance=420,approachCurveMinDistance=35,approachCurveRadius=32,approachCurveLookahead=10,
+ approachCurveDistance=420,approachPlanningMax=900,approachCurveMinDistance=35,approachCurveRadius=32,approachCurveLookahead=10,
  approachCurveSpeed=1.6,approachCurveDriveMax=256,approachCurveMaxRatio=3.5,approachCurveMaxError=6,
  approachCurveMaxSpeed=5,approachFinalStraight=32,approachComfortDecel=.16,approachComfortAccel=.18,approachCaptureDistance=6,approachYawShare=.55,approachStraightMax=8,approachYawRPMPerRate=45,approachForwardRPMPerSpeed=36,
  approachCaptureTimeout=60,approachEntryDwell=.8,leaseSpeedReserve=1.2,approachCurveRetryDelay=4,approachCurveRetries=3,

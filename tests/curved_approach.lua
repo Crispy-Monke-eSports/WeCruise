@@ -59,6 +59,10 @@ for _,v in ipairs(level.approachCurve.blends) do
   assert(A.norm(a.x-b.x,a.z-b.z)<.001 and math.abs(A.angle(a.heading,b.heading))<.001 and math.abs(a.curvature-b.curvature)<.001,'geometric transitions match tangent and curvature')
  end
 end
+-- A tracking displacement in open air is a soft planning error.
+local originalLevel=level.approachCurve;s.x=s.x+12;s.time=1.2;H.refresh(s);s.liftReserve.estimatedAt=s.time
+local rolling=M.step(level,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(not rolling.emergencyBrake and (rolling.curvedApproach and level.approachCurve~=originalLevel or rolling.brakeOnly),'clear tracking mismatch must not request emergency braking')
 -- Reproduce the actual failed terminal pose from cea91f5. Do not turn
 -- 77 degrees toward the target and then back to the required heading.
 local near=H.pose({x=431.17,z=62.27,y=161.06,time=10,heading=14.03,speed=.19,vxWorld=.05,vzWorld=.18,vyWorld=0,yawRate=.2,dt=.1,poseValid=true,hasPoseInterval=true})

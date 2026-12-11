@@ -105,7 +105,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   end
   m.approachCurve=nil;m.approachCurvePause=nil;return nil
  end
- if not active and (m.approachCurveFailed or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
+ if not active and (m.approachCurveFailed or m.approachCurveComplete or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
  local lowY=G.approachHeight(s,floor,ground)
  local lift=P.lift(s)
  local corridor,corridorReason=G.turnDuringClimb(s,math.huge)
@@ -113,18 +113,21 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   or lift.headroom<=0 and 'LIFT_RESERVE_LOW' or not corridor and corridorReason or nil
  local qualified=qualificationReason==nil
  local gaps=R.clearances(s)
- local function hold(reason)
+ local function hold(reason,soft)
   m.approachCurveAbortReason=reason
+  -- A tracking error is not itself collision evidence. Service braking
+  -- is sufficient unless the independent live guard requires more.
+  m.approachPauseHard=m.approachPauseHard or not soft or not qualified
   m.approachCurvePause=m.approachCurvePause or s.time
   m.approachPauseY=m.approachPauseY or math.max(s.y,floor)
   m.message='Curved approach paused: '..reason
-  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,emergencyBrake=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason}
+  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,emergencyBrake=m.approachPauseHard or nil,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason}
  end
- local function abort(reason)
+ local function abort(reason,soft)
   m.approachCurve=nil;m.approachCurveReadySince=nil
   -- Pause altitude is independent of the planned transit height.
   m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
-  local g=hold(reason)
+  local g=hold(reason,soft)
   if m.approachCurveAttempts>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
    m.approachCurveFailed=true;m.approachCurvePause=nil;m.phase='REALIGN';m.aligned=false;m.alignSince=nil
   end
@@ -134,19 +137,20 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   if not qualified or s.speed>.3 or math.abs(s.yawRate or 0)>.5 then
    m.approachCurveReadySince=nil
    if s.time-m.approachCurvePause>20 then local g=hold('REACQUIRE_TIMEOUT');m.approachCurvePause=nil;m.approachCurveFailed=true;m.phase='REALIGN';return g end
-   return hold(m.approachCurveAbortReason or 'REACQUIRE')
+   return hold(m.approachCurveAbortReason or 'REACQUIRE',not m.approachPauseHard)
   end
   m.approachCurveReadySince=m.approachCurveReadySince or s.time
-  if s.time-m.approachCurveReadySince<C.approachCurveRetryDelay then return hold(m.approachCurveAbortReason or 'REACQUIRE') end
-  m.approachCurvePause=nil;m.approachCurveReadySince=nil;m.approachPauseY=nil
+  if s.time-m.approachCurveReadySince<C.approachCurveRetryDelay then return hold(m.approachCurveAbortReason or 'REACQUIRE',not m.approachPauseHard) end
+  m.approachCurvePause=nil;m.approachCurveReadySince=nil;m.approachPauseY=nil;m.approachPauseHard=nil
  end
  local maximum=P.approachSpeed(s)
  local yaw=P.approachYawRate(s)
  local brake=P.brake(s)
- if not active then
-  if not qualified or dist<C.approachCurveMinDistance or dist>C.approachCurveDistance
-   or (not m.approachCurveAttempts and courseError>10) or math.abs(A.angle(m.arrivalHeading,s.heading))<30 then return nil end
-  if m.approachRejectedAt and (s.time-m.approachRejectedAt<8 or math.abs(dist-m.approachRejectedDistance)<8) then return nil end
+ local radius=C.approachCurveRadius
+ local turnTarget=math.min(C.approachCurveMaxSpeed,maximum)
+ local preferred=math.max(radius,turnTarget*(1+.1*turnTarget)/math.max(.005,yaw))
+ local window=math.min(C.approachPlanningMax,math.max(C.approachCurveDistance,2*preferred+C.approachFinalStraight+P.stopDistance(s.speed,math.min(brake,C.approachComfortDecel),C.brakeDelay)))
+ local function candidate()
   local low=math.max(lowY,m.approachTransitY or lowY)
   local landing=L.requestedHeight(s,d.clearance,s.time) or low
   local verticalSeconds=math.max(0,s.y-low)/C.transitSinkMax
@@ -154,26 +158,38 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   local directCap=verticalSeconds>0 and C.approachDescentSpeed or C.referenceSpeed*math.sqrt(P.factor(s))
   local direct=P.routeSeconds(s,d,m.arrivalHeading,'forward',directCap)
   direct=math.max(direct,verticalSeconds)+finalSeconds
-  local radius=C.approachCurveRadius
-  local turnTarget=math.min(C.approachCurveMaxSpeed,maximum)
-  local preferred=math.max(radius,turnTarget*(1+.1*turnTarget)/math.max(.005,yaw))
   local lead=math.min(dist*.35,math.max(30,P.stopDistance(s.speed,math.min(brake,C.approachComfortDecel),C.brakeDelay)))
   local plan=Path.choose(s,{x=d.x,z=d.z,heading=m.arrivalHeading},{radii={radius,48,64,96,128,preferred,preferred*1.25},
    maximum=maximum,yawRate=yaw,brake=brake,delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),leads={0,lead*.5,lead},verticalSeconds=verticalSeconds,finalSeconds=finalSeconds,directSeconds=direct})
-  if not plan or plan.estimatedSeconds>direct+C.approachCurveTimeAllowance then
-   m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=plan and 'TIME_COST' or 'NO_FEASIBLE_PATH';return nil
-  end
+  if not plan or plan.estimatedSeconds>direct+C.approachCurveTimeAllowance then return nil,plan and 'TIME_COST' or 'NO_FEASIBLE_PATH' end
+  return plan
+ end
+ if not active then
+  if not qualified or dist<C.approachCurveMinDistance or dist>window
+   or (not m.approachCurveAttempts and courseError>10) or math.abs(A.angle(m.arrivalHeading,s.heading))<30 then return nil end
+  if m.approachRejectedAt and (s.time-m.approachRejectedAt<8 or math.abs(dist-m.approachRejectedDistance)<8) then return nil end
+  local plan,reason=candidate()
+  if not plan then m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=reason;return nil end
   m.approachCurve=plan;active=plan;m.approachCurveAbortReason=nil
  end
  if not qualified then return abort(qualificationReason) end
  local q=Path.track(active,s)
- if q.crossTrack>C.approachCurveMaxError then return abort('CROSS_TRACK') end
- if math.abs(A.angle(q.heading,s.heading))>35 then return abort('HEADING_TRACK') end
+ local mismatch=q.crossTrack>C.approachCurveMaxError and 'CROSS_TRACK' or math.abs(A.angle(q.heading,s.heading))>35 and 'HEADING_TRACK' or nil
+ local replanned=false
+ if mismatch then
+  -- Replan from actual position, course and speed while still moving.
+  -- The new goal must pass the same corrected swept/stopping guard below.
+  local replacement=dist>=C.approachCurveMinDistance and (m.approachCurveAttempts or 0)+1<C.approachCurveRetries and candidate()
+  if not replacement then return abort(mismatch,true) end
+  m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
+  m.approachCurve= replacement;active=replacement;q=Path.track(active,s)
+  m.approachCurveAbortReason='REPLANNED_'..mismatch;replanned=true
+ end
  if dist<=C.approachCaptureDistance and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=C.localManeuverHeading then
-  m.approachCurve=nil;m.approachCurveFailed=true;m.approachTransitY=nil;m.approachPrebrake=nil
+  m.approachCurve=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachPrebrake=nil
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
- if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK') end
+ if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
  local elapsed=m.approachHeightTime and A.clamp(s.time-m.approachHeightTime,0,.5) or 0
  local y=math.max(lowY,(m.approachTransitY or lowY)-C.approachTerrainLowerRate*elapsed)
  m.approachHeightTime=s.time
@@ -192,7 +208,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   approachRemaining=q.remaining,approachEndX=d.x,approachEndZ=d.z,approachEndHeading=m.arrivalHeading,
   approachCurvature=q.curvature,approachRadius=active.radius,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachEstimatedSeconds=active.estimatedSeconds,
-  approachDirectSeconds=active.directSeconds,approachStatus=rising and 'ALTITUDE_CORRECTION' or lowReserve and 'LIFT_RESERVE_MANAGED' or q.finalStraight and 'FINAL_STRAIGHT' or 'TRACKING'}
+  approachDirectSeconds=active.directSeconds,approachStatus=replanned and 'REPLANNED' or rising and 'ALTITUDE_CORRECTION' or lowReserve and 'LIFT_RESERVE_MANAGED' or q.finalStraight and 'FINAL_STRAIGHT' or 'TRACKING'}
  m.phase='ALT_HOLD';m.message=rising and 'Curved approach - correcting altitude' or 'Planned curved approach - coordinating heading, speed and altitude'
  local checked=profile(s,g,false)
  if rising then checked.descentLimit=0;checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end

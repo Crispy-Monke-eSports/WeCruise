@@ -207,7 +207,6 @@ function K.protect(s,g)
   curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
    or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<=0
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
-   or turnAngle>35
    or not A.finite(g.y) or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
@@ -227,6 +226,9 @@ function K.protect(s,g)
   end
   local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),P.approachSpeed(s),P.approachMainRPM(s)) or P.approachSpeed(s)
   safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or safe.speedLimit or math.huge,arc)
+  -- A heading disagreement with an otherwise clear swept corridor calls
+  -- for a lower reference and replanning, not an emergency stop.
+  if turnAngle>25 then safe.approachSpeedTarget=safe.approachSpeedTarget*A.clamp((45-turnAngle)/20,0,1) end
   if P.lift(s) and P.lift(s).headroom<P.reserveRequired(s,true) then
    safe.approachSpeedTarget=math.min(safe.approachSpeedTarget,math.max(C.approachDescentSpeed,speed))
    safe.descentLimit=math.min(safe.descentLimit or C.transitSinkMax,math.max(.18,-vy))

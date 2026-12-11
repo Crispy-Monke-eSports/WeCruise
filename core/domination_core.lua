@@ -374,7 +374,7 @@ local function navigate()
        lastRecordedTest=testKey
       end
       local m=flight:view();local plan=m.approachCurve
-      local status=g and g.approachStatus or (m.approachCurveAbortReason and 'NOT_TRACKING')
+      local status=g and g.approachStatus or (m.approachCurveComplete and 'CAPTURED') or (m.approachCurveAbortReason and 'NOT_TRACKING')
       local key=status and table.concat({m.flightId or '',status,m.approachCurveAttempts or 0,m.approachCurveAbortReason or ''},':') or nil
       if key~=lastRecordedApproach then
        if key then Rec.event('flight.approach_state',{flightId=m.flightId,status=status,reason=m.approachCurveAbortReason,attempt=m.approachCurveAttempts or 0,plan=plan,pose={x=current.x,y=current.y,z=current.z,heading=current.heading,speed=current.speed},goal=g}) end
