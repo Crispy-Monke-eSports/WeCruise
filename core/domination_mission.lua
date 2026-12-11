@@ -226,6 +226,13 @@ function M.step(m,s,gas,diag,now,searchClock)
  if g and m.siteSearch and m.siteSearch.stage~='COMPLETE' and m.siteSearch.stage~='EXHAUSTED' then
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
+ -- Ordinary flight always shares one fast vertical reference and slow
+ -- collective offload, including pauses/realignment. This flag grants no
+ -- motion authority; the live guard can still revoke climb or descent.
+ if g and m.dest and not m.testFlight and not m.siteSearch and not g.recovery and not g.seaRecovery
+  and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN' or m.phase=='DESCEND') then
+  g.verticalCoordinated=true
+ end
  local proposal=g
  local proposalPhase=m.phase
  g=V.protect(s,g)

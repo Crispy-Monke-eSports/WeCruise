@@ -184,7 +184,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
  local pressure=math.max(s.pressure or C.pressureReference,C.gasPressureMin)
  local step=math.abs(error)>C.gasDeadband and C.gasKp*error/pressure or 0
- local cruiseFine=mode=='OTHER' and g.cruiseAltitudeHold and freshDiag and (diag.verticalMode==nil or diag.verticalMode=='OTHER')
+ local cruiseFine=mode=='OTHER' and (g.cruiseAltitudeHold or g.verticalCoordinated) and freshDiag and (diag.verticalMode==nil or diag.verticalMode=='OTHER')
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
  local matchingDiag=sameGoal or recentArrival or cruiseFine
  -- Explicitly timestamped diagnostics that fail qualification may not feed
@@ -204,7 +204,8 @@ function Z.plan(state,s,g,diag,previous,dt)
   local effort=diag.collective-C.liftNeutral
   -- Average collective only in the fine regime; reset on entry from a
   -- different flight mode. Avoid chasing quantization and fast-loop noise.
-  local filtered=p.fineSettling and p.fineMode==mode and A.finite(p.fineEffort) and p.fineEffort or effort
+  local filtered=p.fineSettling and p.fineMode==mode and A.finite(p.fineEffort) and p.fineEffort
+   or g.verticalCoordinated and A.finite(p.offloadEffort) and p.offloadEffort or effort
   filtered=filtered+(effort-filtered)*dt/(4+dt)
   step=A.clamp(C.gasFineCollectiveGain*filtered,-C.gasFineRate,C.gasFineRate)
   if math.abs(filtered)<.5 then step=0 end
@@ -226,7 +227,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (error<=.1 or s.tilt>=2) then step=0 end
  -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
- local sink=math.max(0,-s.vyWorld)
+ local sink=math.max(0,-s.vyWorld,s.motionBounds and s.motionBounds.down or 0)
  local permitted=math.max(0,-desired)
  local protectedY=g.arrivalApprovedY or g.y
  local _,stopping=V.stopping(s,s.y-math.max(V.floorY(s),protectedY),false,C.seaBrakeDelay+C.gasInterval)
@@ -274,14 +275,15 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- Fast lift motors own velocity. Gas is slow collective offload during
  -- ordinary flight, not a second high-gain velocity regulator. Keep the
  -- explicit emergency and takeoff paths separate.
- local coordinated=(g.transitDescent or g.cruiseAltitudeHold or g.alignmentHold or g.arrivalAligned)
-  and not g.departureSettling and not g.testStage and not g.recoveryHold and not g.seaRecovery
+ local coordinated=(g.verticalCoordinated or g.transitDescent or g.cruiseAltitudeHold or g.alignmentHold or g.arrivalAligned)
+  and not g.departureSettling and not g.testStage and not g.recoveryHold and not g.seaRecovery and not g.recovery
  local offload=p.offloadEffort
+ if coordinated and fineSettling and A.finite(p.fineEffort) then offload=p.fineEffort end
  if coordinated and not fineSettling and not verticalBrake and not arrivalGasHold and not restoringClearance then
   step=0
   if matchingDiag and diag and A.finite(diag.collective) and not diag.severe and not diag.saturated and not waitFastRamp then
    local effort=diag.collective-C.liftNeutral
-   offload=A.finite(offload) and offload or 0
+   offload=A.finite(offload) and offload or (g.verticalCoordinated and A.finite(p.fineEffort) and p.fineEffort or 0)
    offload=offload+(effort-offload)*dt/(C.gasOffloadTau+dt)
    step=A.clamp(C.gasFineCollectiveGain*offload,-C.gasOffloadRate,C.gasOffloadRate)
    if math.abs(offload)<.5 then step=0 end

@@ -96,4 +96,17 @@ assert(plan.coordinated and gas.totalTarget-plan.total<=C.gasOffloadRate+1e-6,'s
 test.vyWorld=-.5
 _,plan=Z.plan(gas,test,transitGoal,diag,plan,1)
 assert(plan.total>=gas.totalTarget,'do not vent when sinking faster than shared reference')
+-- B11/B12: after losing the transit flag in REALIGN, gas still follows
+-- slow collective offload. A stale diagnostic cannot produce a gas step.
+local realign={x=test.x,z=test.z,y=test.y,heading=test.heading,brakeOnly=true,verticalCoordinated=true,descentLimit=0,climbLimit=.35}
+test.vyWorld=0
+local freshDiag={controlTime=test.time,goalY=realign.y,verticalMode='OTHER',desiredV=0,collective=35}
+local _,coordinated=Z.plan(gas,test,realign,freshDiag,{offloadEffort=1},1)
+assert(coordinated.coordinated and math.abs(coordinated.total-gas.totalTarget)<=math.max(C.gasOffloadRate,C.gasFineRate)+1e-6)
+freshDiag.controlTime=test.time-10
+local _,stale=Z.plan(gas,test,realign,freshDiag,coordinated,1)
+assert(stale.coordinated and stale.total==gas.totalTarget,'stale fast reference must not create new gas demand')
+realign.verticalCoordinated=nil
+local _,hold=Z.plan(gas,test,realign,freshDiag,stale,1)
+assert(not hold.coordinated and not hold.offloadEffort,'operator hold does not inherit cruise offload')
 print('PASS: cruise re-entry, concurrent climb, rolling altitude, descent window and signed axis limits')

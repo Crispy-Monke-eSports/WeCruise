@@ -262,7 +262,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if now>original.validUntil then
   if not A.finite(g.y) or not A.finite(safe.y) or math.abs(g.y-safe.y)>C.gasGoalMatchTolerance
    or not not g.arrivalAligned~=not not safe.arrivalAligned
-   or not not g.alignmentHold~=not not safe.alignmentHold then return false end
+   or not not g.alignmentHold~=not not safe.alignmentHold or not not g.verticalCoordinated~=not not safe.verticalCoordinated then return false end
  end
  if increasing==true and pose.vyWorld<-.12 and not safe.radarClimbBlocked then
   local permitted=math.max(0,-V.goal(pose,safe))
