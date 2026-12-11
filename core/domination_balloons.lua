@@ -200,6 +200,11 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- Explicitly timestamped diagnostics that fail qualification may not feed
  -- the other trim paths either (including replay of live inputs).
  if diag and diag.controlTime~=nil and not matchingDiag then diag=nil end
+ -- Realized RPM alone is not lift demand: clipping can hide unmet lift.
+ local shortfall=diag and (diag.collectiveShortfall or (A.finite(diag.requestedCollective) and A.finite(diag.collective) and diag.requestedCollective-diag.collective))
+ local liftLimited=diag and (diag.saturated or A.finite(shortfall) and shortfall>.65) or false
+ local needsLift=liftLimited and (error>.03 or s.y<g.y-.15 and s.vyWorld<=.05)
+ local protectLift=needsLift or (s.y<g.y-.15 and s.vyWorld<-.05 and not g.transitDescent and not g.arrivalAligned)
  if matchingDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local arrivalGasHold=V.arrivalGasHold(s,g)
  local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)
@@ -300,7 +305,18 @@ function Z.plan(state,s,g,diag,previous,dt)
    if s.vyWorld>desired+.10 then step=math.min(0,step) end
   end
  elseif not coordinated then offload=nil end
- if coordinated or g.recoveryArrestOnly then
+ if protectLift then
+  -- Cancel negative offload and pending vent demand; support unmet lift.
+  offload=math.max(0,offload or 0)
+  local measured=0
+  for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
+  step=math.max(0,step)
+  if needsLift and not g.radarClimbBlocked then
+   step=math.max(step,math.min(C.gasOffloadRate,C.gasFineCollectiveGain*math.max(1,A.finite(shortfall) and shortfall or 0)))
+  end
+  if measured and not state.degraded and not g.radarClimbBlocked then step=math.max(step,math.min(C.gasOffloadRate,math.max(0,measured-total)/dt)) end
+ end
+ if coordinated or g.recoveryArrestOnly or protectLift then
   local measured=0
   for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
   if measured and not state.degraded then
@@ -338,7 +354,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  local maxCollective=(p.reserveAllowed or 0)>0 and C.gasReserveMaxCollective or C.gasReserveReentryCollective
  -- A full balloon can only create pitch moment by giving up some lift. Never
  -- trade that lift away while climbing, sinking, or close to collective saturation.
- if g.fullCruise and not g.brakeOnly and s.pressure and s.pressure>=C.gasPressureMin and diag and not diag.severe and not diag.saturated
+ if not protectLift and not liftLimited and g.fullCruise and not g.brakeOnly and s.pressure and s.pressure>=C.gasPressureMin and diag and not diag.severe and not diag.saturated
   and diag.collective and diag.collective<maxCollective and math.abs(g.y-s.y)<=C.gasReserveMaxAltitudeError
   and s.vyWorld>=-C.gasReserveMaxSink and error<=0.12 and s.tilt<2
   and (not independent or (not state.degraded and A.finite(actualEnd) and A.finite(actualMid))) then
@@ -387,6 +403,12 @@ function Z.plan(state,s,g,diag,previous,dt)
   local mid=(applied.MID_A+applied.MID_B)/2
   applied.MID_A,applied.MID_B=mid,mid
  end
+ if protectLift then
+  -- Trim must not remove net buoyancy when vertical authority is missing.
+  for _,key in ipairs(Z.order) do
+   applied[key]=g.radarClimbBlocked and state.zones[key].commanded or math.max(applied[key],state.zones[key].commanded)
+  end
+ end
  if arrivalGasHold then
   for _,key in ipairs(Z.order) do
    local commanded=state.zones[key].commanded
@@ -396,6 +418,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local integerApplied=independent and Z.roundZones(applied) or applied
  for _,key in ipairs(Z.order) do for n,v in pairs(Z.targets(key,integerApplied[key])) do targets[n]=v end end
  local recovering=cut==0 and g.fullCruise and ((p.reserveCut or 0)>0 or p.recoverReserve) and state.totalTarget<total-5
- return targets,{arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,coordinated=coordinated or nil,offloadEffort=offload,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,effectiveLever=lever,leverQuality=leverQuality,geometry=Z.moments(applied,s,lever)}
+ return targets,{liftShortfall=shortfall,liftDeficitProtected=protectLift or nil,arrivalGasHold=arrivalGasHold or nil,restoringClearance=restoringClearance or nil,descentLagLimited=descentLagLimited,arrestFillLimited=arrestFillLimited,verticalBrake=verticalBrake,gasRiseLimit=rise,predictedY=projected,followedFastRamp=not not ((sameGoal or recentArrival) and not waitFastRamp and diag and A.finite(diag.desiredV)),waitingFastRamp=not not waitFastRamp,desiredV=desired,arrivalBraking=g.arrivalBraking or false,fineSettling=not not fineSettling,fineEffort=fineSettling and p.fineEffort or nil,fineMode=fineSettling and mode or nil,coordinated=coordinated or nil,offloadEffort=offload,departureEffort=departureEffort,trim=allocatedBias,bias=bias,mainFF=mainFF,actualTrim=actual,trimLag=lag,filtered=filtered,wanted=volumes,error=error,total=total,reserveCut=cut,reserveAllowed=reserve,allocatedTotal=total-cut,recoverReserve=recovering,independent=independent,endTrim=endTrim,midTrim=midTrim,actualEndTrim=actualEnd,actualMidTrim=actualMid,endReserveCut=2*endCut,midReserveCut=2*midCut,applied=applied,integerApplied=integerApplied,trackingReady=pairReady,effectiveLever=lever,leverQuality=leverQuality,geometry=Z.moments(applied,s,lever)}
 end
 return Z

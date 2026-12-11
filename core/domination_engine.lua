@@ -210,8 +210,9 @@ function E.pollHealth()
  snapshot.topology={}
  for n,m in pairs(snapshot.motors) do
   local known=observedTopology[n] or {}
-  local row={network=m.network~=nil and m.network or known.network,
-             anchor=m.anchor~=nil and m.anchor or known.anchor}
+  m.identityCoherent=not m.inFlight and not writing[n] and m.observedRevision==revisions[n]
+  local row={network=m.identityCoherent and m.network~=nil and m.network or known.network,
+             anchor=m.identityCoherent and m.anchor~=nil and m.anchor or known.anchor}
   observedTopology[n]=row;snapshot.topology[n]=row
  end
  if calibration:observe(C,snapshot.motors,stressCaps,snapshot.time) then
@@ -219,7 +220,7 @@ function E.pollHealth()
  end
  derate(snapshot,snapshot.time)
  calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
- snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups}
+ snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups,networkUnverified=calibration.networkUnverified or nil}
  local meters=H.kineticMeters();snapshot.meters=meters
  -- A meter and its charged targets must describe the same command
  -- revision. Do not mix a pre-write target with a post-write stress value.

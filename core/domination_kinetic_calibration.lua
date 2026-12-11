@@ -102,17 +102,23 @@ end
 local function normalize(self,cfg,motors)
  local known,prefix=identityRows(self.hardwareId or (self.saved and self.saved.identity))
  if prefix~=cfg.motorPrefix then known={} end
- local normalized={}
+ local normalized={};local pending=false;local activeUnknown=false
  for _,n in ipairs(names) do
   local m=motors[n] or {};local row={network=m.network,anchor=m.anchor}
   local prev=known[n]
   if prev and prev.id~=tostring(cfg.motors[n]) then prev=nil end
   local idle=not m.error and m.overstress==false and m.target==0 and m.speed==0 and m.hasSource==false
   row.expectedIdle=idle
-  if not finiteId(row.network) then
+  -- A sample crossing a command revision cannot establish a changed physical identity.
+  -- Retain the last live-confirmed identity only for comparison, never to grant a new budget.
+  if m.identityCoherent==false and not m.error and m.overstress==false and not idle then
+   pending=true
+   if self.hardwareId and prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor)
+   else row.network=nil;row.anchor=nil end
+  elseif not finiteId(row.network) then
    if idle then
     if prev then row.network=decodeId(prev.network);row.anchor=decodeId(prev.anchor) end
-   end
+   else activeUnknown=true end
   elseif not finiteId(row.anchor) and prev and finiteId(row.network)==prev.network then
    row.anchor=decodeId(prev.anchor)
   end
@@ -123,17 +129,22 @@ local function normalize(self,cfg,motors)
   unknownGroups[cfg.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main']=true
  end end
  self.unknownGroups=unknownGroups
- return K.identity(cfg,normalized,true)
+ return K.identity(cfg,normalized,true),pending,activeUnknown
 end
 local function conservative(caps,limits)
  for _,g in ipairs(groups) do caps[g]=math.min(caps[g] or limits[g],math.floor(.75*limits[g])) end
 end
 function K:observe(cfg,motors,caps,now)
  if not self.loaded then self:load() end
- local identity=normalize(self,cfg,motors)
+ local identity,pending,activeUnknown=normalize(self,cfg,motors)
+ if pending and not activeUnknown and (not identity or not self.hardwareId or compatible(self.hardwareId,identity)) then
+  if not self.hardwareId and (self.saved or self.loadReason~='missing') then conservative(caps,self.limits) end
+  self.state='NETWORK_SAMPLE_PENDING';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
+ end
  if not identity then
-  -- An unknown ACTIVE controller is not an expected idle omission.
-  if self.saved or self.loadReason~='missing' then conservative(caps,self.limits) end
+  -- Missing coherent identity freezes upward probing and persistence;
+  -- live health separately handles absent source, failed reads and actual overload.
+  if not self.hardwareId and (self.saved or self.loadReason~='missing') then conservative(caps,self.limits) end
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  local restored=false

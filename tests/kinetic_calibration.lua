@@ -41,6 +41,19 @@ assert(reloaded.lift==32 and reloaded.main==100 and reloaded.side==math.floor(.7
 data.S1.network=nil
 reboot:observe(C,data,reloaded,2)
 assert(reboot.state=='NETWORK_UNVERIFIED' and reboot:flush(50)==nil)
+-- A command transition must not reduce established caps.
+local race=K.new(limits,'/data/kinetic_calibration.json.race');local rc={}
+race:observe(C,motors,rc,0)
+local transition=copy(motors);transition.S2.network=nil;transition.S2.identityCoherent=false;transition.S2.overstress=false
+transition.S2.target=-55;transition.S2.speed=64;transition.S2.hasSource=true
+local original=copy(rc)
+race:observe(C,transition,rc,1)
+assert(race.state=='NETWORK_SAMPLE_PENDING' and rc.lift==original.lift and rc.main==original.main and rc.side==original.side and not race.candidate)
+race:observe(C,motors,rc,1.6);assert(race.state=='REVALIDATED' and rc.lift==original.lift)
+transition.S2.identityCoherent=true;race:observe(C,transition,rc,2)
+assert(race.state=='NETWORK_UNVERIFIED' and rc.lift==original.lift and not race.candidate)
+transition.S2.network='new-confirmed';race:observe(C,transition,rc,3)
+assert(race.state=='NETWORK_CHANGED' and rc.lift<=48)
 -- A verified inactive T1 and missing optional anchor are not a topology change.
 local idle=copy(motors);idle.T1.network=nil;idle.T1.anchor=nil
 idle.T1.target=0;idle.T1.speed=0;idle.T1.hasSource=false;idle.T1.overstress=false

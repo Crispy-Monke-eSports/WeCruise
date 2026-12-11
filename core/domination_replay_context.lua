@@ -40,7 +40,7 @@ function R.gas(state,s,g,diag,previous,dt,now)
  for name,z in pairs(state.zones) do zones[name]={volume=z.volume,commanded=z.commanded,lift=z.lift} end
  local fast={}
  if diag then
-  for _,k in ipairs({'collective','saturated','severe','goalY','verticalMode','controlTime','generation','desiredV','appliedMain','pitchDemand'}) do fast[k]=diag[k] end
+  for _,k in ipairs({'collective','requestedCollective','collectiveShortfall','saturated','severe','goalY','verticalMode','controlTime','generation','desiredV','appliedMain','pitchDemand'}) do fast[k]=diag[k] end
  else fast=nil end
  return {version=R.version,pose=R.pose(s),goal=State.copy(g),diag=fast,previous=State.copy(previous),
   state={zones=zones,totalTarget=state.totalTarget,degraded=state.degraded,fault=state.fault},dt=dt,now=now}
