@@ -261,6 +261,7 @@ function B.route(m,s)
   local leg=math.min(length*.75,400,math.max(240,length*.4))
   local h=math.rad(bearing)
   local revision=route and route.revision+1 or 1
+  if route then m.departCurve=nil;m.approachCurve=nil;m.approachExecution=nil;m.departCurveStarted=nil end
   route={version=2,id=tostring(m.flightId or m.started or s.time)..':'..revision,revision=revision,legRevision=0,
    origin={x=s.x,y=s.y,z=s.z},destination={x=d.x,z=d.z,heading=m.arrivalHeading,clearance=d.clearance},
    bearing=bearing,directLength=length,joining={x=s.x+leg*math.sin(h),z=s.z+leg*math.cos(h),heading=bearing},

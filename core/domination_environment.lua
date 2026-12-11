@@ -9,13 +9,22 @@ function E.project(s,readings)
  local localLower=math.huge;local localComplete=true
  local _,_,radius=G.envelope(s);local _,_,heading=A.orientation(s.q)
  local tiltLoss=G.terrainTiltLoss(s,radius)
- for g in pairs(G.dirs) do out.groups[g]={count=0,online=0,distance=math.huge} end
+ local period=C.radarCacheTicks/C.simulationTicksPerSecond
+ for g in pairs(G.dirs) do out.groups[g]={count=0,online=0,distance=math.huge,cacheAgeBound=period} end
  out.readings={}
  for n,p in pairs(G.layout) do
   local g=G.group(n);local v=G.dirs[g];local a=out.groups[g];a.count=a.count+1
   local row=State.copy(readings[n] or {kind='UNKNOWN',error='Missing observation'})
   row.mount=p;row.direction=v;out.readings[n]=row
   local d,k=row.raw,row.kind
+  -- A read returns a cached beam. The source tick is not exported by
+  -- Avionics; include one internal period plus acquisition/pose skew.
+  local age=period
+  if A.finite(row.contactStarted) and A.finite(row.contactFinished) and row.contactFinished>=row.contactStarted then
+   age=age+math.max(math.abs(row.contactStarted-s.time),math.abs(row.contactFinished-s.time))
+  end
+  row.cacheAgeBound=age;row.sourceEarliest=s.time-age
+  a.cacheAgeBound=math.max(a.cacheAgeBound,age)
   if d then
    a.online=a.online+1
    local x,y,z=p[1]+.5+v[1]*.51,p[2]+.5+v[2]*.51,p[3]+.5+v[3]*.51
@@ -115,25 +124,30 @@ function E.clearances(s)
   or not A.finite(r.x) or not A.finite(r.y) or not A.finite(r.z) then return {} end
  local motion=s.motionBounds or {}
  local speed,vy,yaw=math.max(s.speed or 0,motion.speed or 0),s.vyWorld or 0,math.max(math.abs(s.yawRate or 0),motion.yaw or 0)
- local function uncertaintyAt(src)
+ local period=C.radarCacheTicks/C.simulationTicksPerSecond
+ local function uncertaintyAt(src,age)
   if not src.q or not A.finite(src.time) or s.time<src.time or s.time-src.time>1
    or not A.finite(src.x) or not A.finite(src.y) or not A.finite(src.z) then return nil end
   local ax,ay,az=A.rotation(A.mul(s.q,A.conj(src.q)))
-  return A.norm(s.x-src.x,s.z-src.z)+speed*.5+math.rad(A.norm(ax,ay,az)+.5*math.max(s.rate or yaw,motion.rate or 0))*radius
+  return A.norm(s.x-src.x,s.z-src.z)+speed*age+math.rad(A.norm(ax,ay,az)+age*math.max(s.rate or yaw,motion.rate or 0))*radius
  end
- local uncertainty=uncertaintyAt(r)
  local downSource=r.downSource or r
- local downUncertainty=uncertaintyAt(downSource)
+ local function ageFor(n)
+  local a=r.groups and r.groups[n];local age=a and a.cacheAgeBound
+  return A.finite(age) and math.max(period,age) or period
+ end
+ local downAge,upAge=ageFor('down'),ageFor('up')
+ local downUncertainty=uncertaintyAt(downSource,downAge)
  local function available(n)
   local a=r.groups and r.groups[n]
-  local error=n=='down' and downUncertainty or (n~='down' and uncertainty or nil)
+  local error=n=='down' and downUncertainty or (n~='down' and uncertaintyAt(r,ageFor(n)) or nil)
   if error and a and a.ready and A.finite(a.distance) then return a.distance-error end
  end
  local down,up=available('down'),available('up')
- local localDown=downUncertainty and A.finite(r.localClearance) and r.localClearance-downUncertainty+math.min(0,s.y-downSource.y)-.5*math.max(0,-vy,motion.down or 0) or nil
+ local localDown=downUncertainty and A.finite(r.localClearance) and r.localClearance-downUncertainty+math.min(0,s.y-downSource.y)-downAge*math.max(0,-vy,motion.down or 0) or nil
  return {radius=radius,localDown=localDown,fore=available('fore'),aft=available('aft'),port=available('port'),starboard=available('starboard'),
-  down=down and A.finite(downSource.lowest) and down+math.min(0,s.y+hullLow-downSource.y-downSource.lowest)-.5*math.max(0,-vy,motion.down or 0) or nil,
-  up=up and up-math.max(0,s.y-r.y)-.5*math.max(0,vy,motion.up or 0) or nil,
+  down=down and A.finite(downSource.lowest) and down+math.min(0,s.y+hullLow-downSource.y-downSource.lowest)-downAge*math.max(0,-vy,motion.down or 0) or nil,
+  up=up and up-math.max(0,s.y-r.y)-upAge*math.max(0,vy,motion.up or 0) or nil,
   ready=r.ready and downUncertainty~=nil}
 end
 -- The central radar and the swept hull minimum describe different locations.

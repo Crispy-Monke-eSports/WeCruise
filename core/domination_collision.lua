@@ -334,7 +334,32 @@ function K.protect(s,g)
   local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
    and f>=10+brake(forward,P.brake(s),C.brakeDelay)
-  safe.emergencyBrake=not (replan or verticalOnly or serviceStop)
+  -- A positive, stationary stand-off restriction is not an exhausted
+  -- stopping envelope. Keep all existing motion prohibitions, but avoid
+  -- counterthrust when every actual velocity is within the service margin.
+  local standOffOnly=physicalRisk and not evidenceLoss and not rotating and not g.emergencyBrake
+   and not (curveBlocked or curveResourceBlocked or concurrentBlocked or overlapBlocked or localBlocked or searchBlocked
+    or g.travel or g.alignTurn or g.reverseCorrection or g.localTranslation or g.searchMovement or g.avoidance)
+   and speed<=.05 and yaw<=.1
+  if standOffOnly then
+   local contact=false
+   for n,row in pairs(physical) do
+    if not A.finite(row.available) or row.available<=.25 then standOffOnly=false;break end
+    if row.available<row.required then
+     if n=='up' or n=='down' or row.velocity>.03 then standOffOnly=false;break end
+     local seen=false
+     for beam in pairs(G.layout) do if G.group(beam)==n then
+      local reading=r and r.readings and r.readings[beam]
+      if not reading or reading.kind~='terrain' and reading.kind~='NO RETURN' then standOffOnly=false;break end
+      if reading.kind=='terrain' then seen=true end
+     end end
+     if not seen then standOffOnly=false;break end
+     contact=true
+    end
+   end
+   standOffOnly=standOffOnly and contact
+  end
+  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -348,7 +373,7 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report((verticalOnly or serviceStop) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report((verticalOnly or serviceStop or standOffOnly) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
