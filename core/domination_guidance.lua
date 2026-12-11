@@ -100,6 +100,9 @@ end
 local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local active=m.approachCurve
  if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.localManeuver or m.liftHold or parked or m.siteSearch then
+  if active or m.approachCurvePause then
+   m.approachCurveAbortReason=m.liftHold and 'LIFT_HOLD' or (m.avoid or m.avoidBlocked) and 'DETOUR' or m.arrivalReposition and 'ARRIVAL_REPOSITION' or m.localManeuver and 'LOCAL_MANEUVER' or parked and 'PARKED' or m.siteSearch and 'SITE_SEARCH' or 'TEST_FLIGHT'
+  end
   m.approachCurve=nil;m.approachCurvePause=nil;return nil
  end
  if not active and (m.approachCurveFailed or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
@@ -187,7 +190,8 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  m.phase='ALT_HOLD';m.message=rising and 'Curved approach - correcting altitude' or 'Planned curved approach - coordinating heading, speed and altitude'
  local checked=profile(s,g,false)
  if rising then checked.descentLimit=0;checked.climbLimit=math.min(checked.climbLimit,C.climbSpeed) end
- if V.protect(s,checked).radarHold then return abort('LIVE_SWEEP_OR_BRAKING') end
+ local protected=V.protect(s,checked)
+ if protected.radarHold then return abort(protected.approachAbortReason or 'LIVE_SWEEP_OR_BRAKING') end
  return checked
 end
 function G.navigate(M,m,s,gas)

@@ -416,7 +416,8 @@ local function gasCycle(reconcile)
  local g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),os.clock())
  local ok,gas=pcall(E.setGas,g,s,function(increasing,correcting)
   local now=os.clock();local latest=flight:intentView(now)
-  return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,safetyContext(sample,g),now,increasing,correcting)
+  local ctx=safetyContext(sample,g);ctx.liftDiagnostic=E.diag
+  return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,ctx,now,increasing,correcting)
  end,function()
   -- The 42 burner reads may yield across several pose/intent revisions.
   -- Refresh before planning, without reusing authority across generations.

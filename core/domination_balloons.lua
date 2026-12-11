@@ -141,17 +141,7 @@ function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
  elseif projected<g.y-C.departAltitudeTolerance then trim=math.max(0,trim) end
  return trim,filtered
 end
--- One qualification contract for the live gas worker. Legacy offline fixtures
--- without a generation are not treated as live authority.
-function Z.validDiag(diag,s,g,generation,now)
- if not diag or not s or not g or not A.finite(diag.controlTime) or not A.finite(now)
-  or now<diag.controlTime or now-diag.controlTime>C.gasControlMaxAge
-  or (generation~=nil and diag.generation~=generation) or not A.finite(diag.goalY)
-  or math.abs(diag.goalY-g.y)>C.gasGoalMatchTolerance then return nil end
- local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
- if diag.verticalMode~=mode then return nil end
- return diag
-end
+Z.validDiag=V.controlDiag
 -- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end
@@ -200,11 +190,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  -- Explicitly timestamped diagnostics that fail qualification may not feed
  -- the other trim paths either (including replay of live inputs).
  if diag and diag.controlTime~=nil and not matchingDiag then diag=nil end
- -- Realized RPM alone is not lift demand: clipping can hide unmet lift.
- local shortfall=diag and (diag.collectiveShortfall or (A.finite(diag.requestedCollective) and A.finite(diag.collective) and diag.requestedCollective-diag.collective))
- local liftLimited=diag and (diag.saturated or A.finite(shortfall) and shortfall>.65) or false
- local needsLift=liftLimited and (error>.03 or s.y<g.y-.15 and s.vyWorld<=.05)
- local protectLift=needsLift or (s.y<g.y-.15 and s.vyWorld<-.05 and not g.transitDescent and not g.arrivalAligned)
+ local protectLift,needsLift,shortfall,liftLimited=V.liftDeficit(s,g,diag,desired)
  if matchingDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
  local arrivalGasHold=V.arrivalGasHold(s,g)
  local fineSettling=not arrivalGasHold and (g.alignmentHold or (g.arrivalAligned and g.arrivalRequestedY) or cruiseFine)

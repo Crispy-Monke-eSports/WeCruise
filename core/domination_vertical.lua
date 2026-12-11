@@ -223,6 +223,35 @@ function V.goal(s,g)
  down=math.min(down,V.seaSinkLimit(s))
  return A.clamp(C.altitudeKp*(math.max(g.y,V.floorY(s))-s.y),-down,up)
 end
+-- One qualification contract for the live gas worker. Legacy offline fixtures
+-- without a generation are not treated as live authority.
+function V.controlDiag(diag,s,g,generation,now)
+ if not diag or not s or not g or not A.finite(diag.controlTime) or not A.finite(now)
+  or now<diag.controlTime or now-diag.controlTime>C.gasControlMaxAge
+  or (generation~=nil and diag.generation~=generation) or not A.finite(diag.goalY)
+  or math.abs(diag.goalY-g.y)>C.gasGoalMatchTolerance then return nil end
+ local mode=g.arrivalAligned and 'ARRIVAL' or g.alignmentHold and 'ALIGN_HOLD' or 'OTHER'
+ if diag.verticalMode~=mode then return nil end
+ return diag
+end
+-- Shared deficit policy for gas planning and the live write lease.
+-- A clipped collective is not evidence that the ship has excess buoyancy.
+function V.liftDeficit(s,g,diag,desired)
+ if not s or not g or not A.finite(g.y) then return false,false,nil,false end
+ desired=desired or V.goal(s,g)
+ if diag and A.finite(diag.desiredV) then
+  desired=desired>=0 and A.clamp(diag.desiredV,0,desired) or A.clamp(diag.desiredV,desired,0)
+ end
+ local error=desired-s.vyWorld
+ local projected=s.y+s.vyWorld*(s.vyWorld<0 and C.gasSinkLookahead or C.ceilingBrake)
+ if s.vyWorld>0 and projected>g.y then error=math.min(error,-C.altitudeKp*(projected-g.y)) end
+ if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
+ local shortfall=diag and (diag.collectiveShortfall or (A.finite(diag.requestedCollective) and A.finite(diag.collective) and diag.requestedCollective-diag.collective))
+ local limited=diag and (diag.saturated or A.finite(shortfall) and shortfall>.65) or false
+ local needs=limited and (error>.03 or s.y<g.y-.15 and s.vyWorld<=.05)
+ local protect=needs or (s.y<g.y-.15 and s.vyWorld<-.05 and not g.transitDescent and not g.arrivalAligned)
+ return protect,needs,shortfall,limited
+end
 function V.ramp(old,target,dt)
  -- Never slew through a newly imposed safety cap. Only acceleration away from zero is limited.
  if old*target<=0 then old=0 end

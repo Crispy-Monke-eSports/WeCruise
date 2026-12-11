@@ -238,6 +238,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if not safe or not g then return false end
  if safe.testActuation~=g.testActuation then return false end
  if g.testActuation then return true end
+ if increasing==false and V.liftDeficit(pose,safe,V.controlDiag(ctx.liftDiagnostic,pose,safe,ctx.generation,now)) then return false end
  -- Recheck after each yield: a fill plan from just before the threshold
  -- must not keep venting once the live clearance demands recovery.
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end

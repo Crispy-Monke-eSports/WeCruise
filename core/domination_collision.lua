@@ -207,21 +207,21 @@ function K.protect(s,g)
    or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not P.lift(s) or P.lift(s).headroom<P.reserveRequired(s,true)
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
    or speed>C.approachCurveMaxSpeed+.15 or turnAngle>35
-   or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
+   or not A.finite(g.y) or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
    or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
    or not A.finite(g.approachSampleX) or not A.finite(g.approachSampleZ)
   local stop=brake(speed,P.brake(s),C.brakeDelay)
   for _,n in ipairs({'fore','aft','port','starboard'}) do
-   if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true end
+   if not A.finite(gaps[n]) or gaps[n]<radius+10+stop then curveBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
   end
   -- Revalidate vertical profile independently of the tangent.
   local terrainY=r and r.ready and r.kind=='terrain' and A.finite(r.surfaceRefY) and r.surfaceRefY+C.dynamicCruiseBuffer+C.approachTerrainMargin
-  if terrainY and terrainY>safe.y then safe.y=terrainY;safe.descentLimit=0 end
-  if safe.y>s.y+.5 then
+  if terrainY and A.finite(safe.y) and terrainY>safe.y then safe.y=terrainY;safe.descentLimit=0 end
+  if A.finite(safe.y) and safe.y>s.y+.5 then
    safe.descentLimit=0
-   if not u or u<safe.y-s.y+10 then curveBlocked=true end
+   if not u or u<safe.y-s.y+10 then curveBlocked=true;safe.approachAbortReason='ROOF_FOR_ALTITUDE_CORRECTION' end
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
   end
   local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),C.approachCurveMaxSpeed) or C.approachCurveMaxSpeed

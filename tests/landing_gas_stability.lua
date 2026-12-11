@@ -98,4 +98,18 @@ local state=chambers(11385,11475)
 local _,protectedPlan=Z.plan(state,s,turn,observed,{offloadEffort=-9},.75)
 assert(protectedPlan.liftDeficitProtected and protectedPlan.total>=state.totalTarget,'clipped collective must never cause net deflation')
 for _,key in ipairs(Z.order) do assert(protectedPlan.applied[key]>=state.zones[key].commanded-1e-8) end
+-- A vent authorized before the shortfall must lose its lease when
+-- the live collective demand is clipped, even before another gas plan.
+local hold={x=s.x,z=s.z,y=s.y+.05,heading=0,climbLimit=.6,descentLimit=.3}
+local live={goal=hold,generation=2,validUntil=s.time+10,revision=2}
+local liveCtx={generation=2,health={},movementAuthorized=true,activeRoute=true}
+s.vyWorld=-.08
+local liveGoal=assert(Safety.gasGoal(s,live,liveCtx,s.time))
+assert(Safety.gasValid(s,live,live,liveGoal,liveCtx,s.time,false))
+liveCtx.liftDiagnostic=fast(hold,0,47,'OTHER')
+liveCtx.liftDiagnostic.generation=2;liveCtx.liftDiagnostic.collectiveShortfall=9
+assert(not Safety.gasValid(s,live,live,liveGoal,liveCtx,s.time,false),'new lift deficit must revoke a pending vent')
+assert(Safety.gasValid(s,live,live,liveGoal,liveCtx,s.time,true),'lift deficit does not revoke safe fill')
+liveCtx.liftDiagnostic.controlTime=s.time-C.gasControlMaxAge-1
+assert(Safety.gasValid(s,live,live,liveGoal,liveCtx,s.time,false),'stale diagnostic is not live authority')
 print('PASS: landing gas follows observed fill, mild overspeed arrests without climbing, emergency response unchanged')
