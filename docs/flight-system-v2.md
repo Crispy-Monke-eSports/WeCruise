@@ -1,0 +1,81 @@
+# Flight system v2: architecture and migration (#57)
+
+## Failure evidence (be64014, 2026-12-11)
+
+The uploaded recording started already airborne and almost on the outbound
+bearing. DEPART completed at 5.1 s. The first terminal plan started at 11.25 s
+and was revoked at 11.60 s when all four lift target-revision fences conflicted.
+A retained reserve of 6.248 normalized units became 0, even though the source
+and rotation observations were positive. This is uncertainty in spare-command
+authority, not proof of actual lift loss. The first counterthrust was +256 RPM
+on both mains. The planner then deleted the curve, latched emergency braking,
+waited for four continuous seconds of evidence and repeatedly chose the same
+geometry after REALIGN. Four tracking episodes totalled 1.7 s at navigation
+publication; PAUSED totalled 71.7 s. 928/1117 active control samples reported
+emergency braking; 1094/1117 safety samples reported NORMAL. The route gained
+only 5.47 blocks toward the destination in 89.45 s before manual HOLD.
+The first 758.71 block path was 1.72 times the roughly 435 block direct distance.
+No actual gyro/drive/degraded fault was reported by the 194 health snapshots.
+These observations do not certify every unseen volume or future flight.
+
+## Target architecture
+
+Separate six concerns and give each exactly one owner:
+1. Observation: timestamped pose, radar, gas, rotor and health evidence.
+   Separate source/topology/rotation/overstress from mutable RPM targets.
+   Preserve provenance, generation, expiry and explicit contradictions.
+2. Capability: conservative signed force/moment, acceleration and braking
+   envelope, not a boolean 'reserve ready'. Track acknowledged and pending
+   commands in a monotonic ledger. An uncertain reduction never releases
+   capacity. Do not equate an ordinary command change with hardware failure.
+3. Route: one persistent geometric route, with takeoff clearance, joining
+   segment, transit and terminal capture; explicit plan ID and progress.
+   Plans have no authority. Compare direct+turn and curved alternatives using
+   actual path length, feasible acceleration and time, and reject unobserved
+   terrain as clearance evidence. Replan only on geometric invalidation,
+   route change or bounded fallback. Resource uncertainty is not geometry.
+4. Reference generation: one time-continuous velocity/heading/altitude
+   profile constrained by capability, corridor, acceleration and jerk.
+   Integrators do not reset just because the display phase changes.
+5. Safety: one live decision over actual motion and current evidence. Axis
+   constraints, service brake, emergency stop and physical fault are distinct.
+   Navigation cannot latch emergency counterthrust for resource loss.
+   Actuator leases retain existing generation/staleness fences.
+6. Control: retain validated attitude feedback and hardware HAL initially;
+   replace ad hoc per-phase allocations with one signed constrained wrench
+   request. Slow buoyancy offload must not fight the fast vertical regulator.
+
+The controller's status is a projection of the route/execution state, not the
+source of movement authority. Do not create a second actuator writer or
+bypass the existing live guard during migration.
+
+## Migration and acceptance
+
+- Slice 1: resource execution state independent of curve geometry; explicit
+  service-brake request and independent physical emergency classification.
+  Resume on fresh evidence; repeated resource loss falls back once rather
+  than cycling through identical paths. Preserve existing independent
+  radar, stopping, topology, generation and operator HOLD protections.
+- Slice 2: replace whole-target-revision coupling with separately time-fenced
+  hardware identity/health and conservative per-motor command intervals.
+  Test actual overlapping target read/write traces, source loss, overload,
+  topology change, stale and reboot. No new credit for uncertain evidence.
+- Slice 3: single route/segment owner for departure, transit and terminal;
+  vertical/horizontal profiles and guard limits applied without losing plan
+  progress; no phase-specific duplicate qualification timers.
+- Slice 4: shared signed physical model/allocator, validated against actual
+  rotation, thrust, acceleration and yaw inertia with held-out flights.
+- Slice 5: chronological replay of production workers plus closed-loop plant
+  with actuator lag, gas, sensor delay and terrain. Compare against frozen
+  raw logs. Tests with constructed snapshots alone are insufficient.
+- Final acceptance: full departure to verified arrival in open terrain,
+  repeat with initial course offsets (0/90/180 degrees), sensor jitter,
+  temporarily missing resource evidence, a real lost source, terrain and
+  roof obstacles, and operator HOLD during all segments. No new movement
+  on missing required evidence; no unbounded stop/replan cycles; no emergency
+  counterthrust without an explicit safety or physical fault reason. Measure
+  mission time, useful progress, service/emergency duty cycle, update rate,
+  altitude error and arrival error. Run new Minecraft flights, not just CI.
+
+This document is a migration contract, not evidence that the full new flight
+system exists. Slice 1 is deliberately bounded; slices 2–5 remain open.

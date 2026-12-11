@@ -1,7 +1,7 @@
 -- Collision policy over the latest observed environment and braking envelope.
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
-local L=require('domination_arrival');local K={}
+local L=require('domination_arrival');local Motion=require('domination_motion_policy');local K={}
 -- A low-clearance exception only for bounded final-position corrections.
 -- The full directional radar and braking checks below remain mandatory.
 function K.arrivalPrecision(s,g,gaps)
@@ -239,11 +239,13 @@ function K.protect(s,g)
  end
  -- A curved path is a proposal, never a swept-volume certificate. Require
  -- room to stop and sweep in EVERY observed direction on each fast tick.
- local curveBlocked=false
+ local curveBlocked,curveResourceBlocked=false,false
  if g.curvedApproach then
-  local curveLift=P.lift(s,true)
+  local capability=Motion.reserve(s,true)
+  local curveLift=capability.lift
+  curveResourceBlocked=capability.mode=='BRAKE'
   curveBlocked=not g.travel or not g.alignTurn or g.arrivalAligned or g.avoidance or g.noTranslate or g.brakeOnly
-   or not gaps.ready or not P.physics(s) or s.brakeUnavailable or not curveLift or curveLift.headroom<=0
+   or not gaps.ready or not P.physics(s) or s.brakeUnavailable
    or not low or low<C.maneuverMinClearance or not u or u<math.max(10,upLimit) or s.tilt>=2
    or not A.finite(g.y) or not A.finite(g.approachRemaining) or g.approachRemaining<0 or not A.finite(g.approachCurvature)
    or not A.finite(g.approachRadius) or g.approachRadius<C.approachCurveRadius
@@ -308,7 +310,7 @@ function K.protect(s,g)
    velocity=row and row.velocity,poseRevision=s.poseRevision,radarRevision=s.radarRevision or r and r.radarRevision,
    radarAge=r and A.finite(r.time) and s.time-r.time or nil,source='LIVE_RADAR'}
  end
- local moving=curveBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
+ local moving=curveBlocked or curveResourceBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
   or b<4+brake(rearward,P.brake(s),C.brakeDelay)
   or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
@@ -316,7 +318,7 @@ function K.protect(s,g)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
  if moving then
   safe.radarHoldReason=safe.approachAbortReason or (not gaps.ready and 'RADAR_INCOMPLETE') or (s.brakeUnavailable and 'BRAKE_UNAVAILABLE') or (not P.physics(s) and 'PHYSICS_UNAVAILABLE')
-   or (curveBlocked and 'CURVE_AUTHORITY') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
+   or (curveBlocked and 'CURVE_AUTHORITY') or (curveResourceBlocked and 'CURVE_RESOURCE') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
    or (localBlocked and 'LOCAL_TRANSLATION_AUTHORITY') or (searchBlocked and 'SEARCH_AUTHORITY') or (g.reverseCorrection and not reverse and 'REVERSE_AUTHORITY')
    or (not u or u<upLimit) and 'ROOF_CLEARANCE' or (not low and 'DOWN_CLEARANCE') or (rotating and 'SWEPT_TURN_CLEARANCE')
    or (not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
@@ -335,7 +337,13 @@ function K.protect(s,g)
   local verticalOnly=concurrentBlocked and (g.climbTransit or g.departureTurn) and not g.transitDescent
    and not evidenceLoss and not physicalRisk and not rotating and not overlapBlocked and not localBlocked and not searchBlocked and not safe.approachAbortReason
    and s.tilt<C.maneuverSoftTilt and A.finite(g.y) and g.y>=s.y and vy>=-.10
-  safe.emergencyBrake=not (replan or verticalOnly)
+  -- Resource loss forbids new curve motion but is not collision evidence.
+  -- The service braking envelope (not emergency braking) must cover the
+  -- actual motion before choosing this softer action.
+  local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
+   and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
+   and f>=10+brake(forward,P.brake(s),C.brakeDelay)
+  safe.emergencyBrake=not (replan or verticalOnly or serviceStop)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -349,7 +357,7 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report(verticalOnly and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report((verticalOnly or serviceStop) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
@@ -413,7 +421,9 @@ function K.protect(s,g)
    elseif caps.aft<C.reverseCorrectionSpeed then axis='aft' end
    if axis then reason='AXIS_SPEED_CAP' end
   elseif safe.approachStatus=='LIFT_RESERVE_RETAINED' then axis='down';reason='LIFT_RESERVE_RETAINED' end
-  report(axis and 'LIMITED' or 'NORMAL',axis,reason,axis and 'LIMIT_AXIS' or 'FOLLOW_GOAL',axis and physical[axis])
+  if g.brakeOnly and g.motionConstraint and not g.emergencyBrake then
+   report('LIMITED',axis,g.motionConstraint,'SERVICE_STOP_REQUEST',axis and physical[axis])
+  else report(axis and 'LIMITED' or 'NORMAL',axis,reason,axis and 'LIMIT_AXIS' or 'FOLLOW_GOAL',axis and physical[axis]) end
  end
  return safe
 end

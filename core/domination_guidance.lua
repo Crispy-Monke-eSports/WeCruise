@@ -2,7 +2,7 @@
 local A=require('domination_math');local C=require('domination_config')
 local finite,clamp=A.finite,A.clamp
 local V=require('domination_vertical');local P=require('domination_performance');local R=require('domination_radar');local L=require('domination_arrival')
-local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local Environment=require('domination_environment');local G={}
+local Arrival=require('domination_arrival_guidance');local Path=require('domination_approach_path');local Environment=require('domination_environment');local Motion=require('domination_motion_policy');local G={}
 local function profile(s,g,arrival)
  g.climbLimit,g.descentLimit=V.limits(s,g.y,arrival);g.vlimit=math.max(g.climbLimit,g.descentLimit);return g
 end
@@ -125,15 +125,15 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   if active or m.approachCurvePause then
    m.approachCurveAbortReason=m.liftHold and 'LIFT_HOLD' or (m.avoid or m.avoidBlocked) and 'DETOUR' or m.arrivalReposition and 'ARRIVAL_REPOSITION' or m.localManeuver and 'LOCAL_MANEUVER' or parked and 'PARKED' or m.siteSearch and 'SITE_SEARCH' or 'TEST_FLIGHT'
   end
-  m.approachCurve=nil;m.approachCurvePause=nil;return nil
+  m.approachCurve=nil;m.approachCurvePause=nil;m.approachExecution=nil;return nil
  end
  if not active and (m.approachCurveFailed or m.approachCurveComplete or (m.phase~='CRUISE' and m.phase~='ALT_HOLD')) then return nil end
  local lowY=G.approachHeight(s,floor,ground)
- local lift=P.lift(s,active~=nil)
+ local capability=Motion.reserve(s,active~=nil)
+ local lift=capability.lift
  local tangent=active and Path.sample(active,math.min(active.length,active.progress+C.approachCurveLookahead)).heading
  local corridor,corridorReason=G.turnDuringClimb(s,math.huge,tangent or (m.approachCurveCommitted and s.heading or nil))
- local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not lift and 'LIFT_RESERVE_UNKNOWN'
-  or lift.headroom<=0 and 'LIFT_RESERVE_LOW' or not corridor and corridorReason or nil
+ local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not corridor and corridorReason or capability.mode=='BRAKE' and capability.reason or nil
  local qualified=qualificationReason==nil
  local gaps=R.clearances(s)
  local function hold(reason,soft)
@@ -144,10 +144,10 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachCurvePause=m.approachCurvePause or s.time
   m.approachPauseY=m.approachPauseY or math.max(s.y,floor)
   m.message='Curved approach paused: '..reason
-  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,emergencyBrake=m.approachPauseHard or nil,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason}
+  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason,motionConstraint='PLANNING_SERVICE_STOP'}
  end
  local function abort(reason,soft,qualificationPause)
-  m.approachCurve=nil;m.approachCurveReadySince=nil
+  m.approachCurve=nil;m.approachExecution=nil;m.approachCurveReadySince=nil
   -- Pause altitude is independent of the planned transit height.
   -- Losing evidence is not proof that the geometry failed. Keep the
   -- terminal commitment and consume retries only for failed plans.
@@ -157,6 +157,28 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
    m.approachCurveFailed=true;m.approachCurvePause=nil;m.phase='REALIGN';m.aligned=false;m.alignSince=nil
   end
   return g
+ end
+ -- A reserve gap is an execution constraint, not a geometric failure.
+ -- Keep the actual plan/progress and let the independent live guard
+ -- grade the braking request. No hard-stop latch in navigation.
+ if active then
+  local execution=Motion.advance(m.approachExecution,s,capability,lowY~=nil and corridor)
+  m.approachExecution=execution
+  if execution.mode=='FALLBACK' then
+   m.approachCurve=nil;m.approachCurvePause=nil;m.approachCurveFailed=true;m.approachCurveRecoveryPending=nil
+   m.approachCurveReadySince=nil;m.approachPauseHard=nil;m.approachPauseY=nil;m.approachTransitY=nil
+   m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+   m.effectiveCruiseY=math.max(P.cruise(m),s.y)
+   m.approachCurveAbortReason='RESOURCE_FALLBACK';m.phase='REALIGN';m.aligned=false;m.alignSince=nil
+   return {x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,
+    cruiseAltitudeHold=true,approachStatus='RESOURCE_FALLBACK',motionConstraint='LIFT_RESERVE'}
+  elseif execution.mode=='BRAKE' then
+   m.approachCurveAbortReason=execution.reason
+   m.message='Curve service stop: '..tostring(execution.reason)
+   return {x=s.x,z=s.z,y=math.max(execution.holdY or s.y,floor),heading=s.heading,brakeOnly=true,rotationBlocked=true,
+    descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='RESOURCE_PAUSED',
+    approachAbortReason=execution.reason,motionConstraint='LIFT_RESERVE'}
+  end
  end
  if m.approachCurvePause then
   if not qualified or s.speed>.3 or math.abs(s.yawRate or 0)>.5 then
@@ -195,7 +217,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   if m.approachRejectedAt and (s.time-m.approachRejectedAt<8 or math.abs(dist-m.approachRejectedDistance)<8) then return nil end
   local plan,reason=candidate()
   if not plan then m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason=reason;return nil end
-  m.approachCurve=plan;active=plan;m.approachCurveCommitted=true;m.approachCurveAbortReason=nil
+  m.approachCurve=plan;active=plan;m.approachExecution=nil;m.approachCurveCommitted=true;m.approachCurveAbortReason=nil
  end
  if not qualified then return abort(qualificationReason,false,true) end
  local q=Path.track(active,s)
@@ -212,7 +234,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachCurveAbortReason='REPLANNED_'..mismatch;replanned=true
  end
  if dist<=C.approachCaptureDistance and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=C.localManeuverHeading then
-  m.approachCurve=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+  m.approachCurve=nil;m.approachExecution=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
