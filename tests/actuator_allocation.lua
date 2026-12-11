@@ -154,3 +154,26 @@ local budget2={shared={room=240,motors={M1={prior=0,cost=1},M2={prior=0,cost=1},
 local fit,diag2=Mix.allocate(demand2,{kinetic=budget2,liftFeedforward=function(v)return 15*math.abs((v.M1 or 0)+(v.M2 or 0))/512,0 end})
 assert(K.feasible(fit,budget2) and math.abs(diag2.residual.pitch)<1.5)
 print('PASS: allocation saturation, signed trim, side leases, predictive counter-yaw, degraded lift and measured budgets')
+
+-- B16: unrelated writes do not invalidate an independently metered network.
+local motorRows={S1={network='lift',target=-40,speed=64,hasSource=true,overstress=false,identityCoherent=true,started=1},
+ M1={network='drive',target=60,speed=64,hasSource=true,overstress=false,identityCoherent=true,started=1}}
+local meterRows={lift={capacity=1000,used=300,impact={S1=1},started=1},drive={capacity=1000,used=300,impact={M1=1},started=1}}
+local fence={S1=true,M1=true}
+local q,anchors,status,age=K.qualify(nil,motorRows,meterRows,nil,fence,1)
+assert(q['string:lift'] and q['string:drive'] and age==1)
+fence.S1=false;motorRows.S1.inFlight=true;motorRows.S1.identityCoherent=false
+motorRows.M1.started=1.5;meterRows.drive.started=1.5
+q,anchors,status,age=K.qualify(anchors,motorRows,meterRows,nil,fence,1.5)
+assert(status['string:lift']=='RETAINED' and status['string:drive']=='MEASURED' and age==1)
+assert(anchors['string:lift'].time==1 and anchors['string:drive'].time==1.5)
+motorRows.M1.started=5;meterRows.drive.started=5
+q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5)
+assert(not q['string:lift'] and status['string:lift']=='EXPIRED' and q['string:drive'])
+fence.S1=true;motorRows.S1.inFlight=nil;motorRows.S1.identityCoherent=true;motorRows.S1.started=5;meterRows.lift.started=5
+q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5)
+assert(status['string:lift']=='MEASURED')
+motorRows.S1.overstress=true
+q,anchors,status=K.qualify(anchors,motorRows,meterRows,nil,fence,5.1)
+assert(not q['string:lift'] and status['string:lift']=='TOPOLOGY_OR_HEALTH_CHANGED' and q['string:drive'])
+print('PASS: independent network fences, retained age, expiry and overload contradiction')

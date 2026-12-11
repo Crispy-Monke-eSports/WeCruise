@@ -229,19 +229,19 @@ function E.pollHealth()
  snapshot.meters=meters
  -- A meter and its charged targets must describe the same command
  -- revision. Do not mix a pre-write target with a post-write stress value.
- local coherent=true
- for n,m in pairs(snapshot.motors) do if m.inFlight or writing[n] or meterWriting[n] or m.observedRevision~=revisions[n] or meterRevisions[n]~=revisions[n] then coherent=false;break end end
- local measured=coherent and K.budgets(snapshot.motors,meters,snapshot.topology) or {}
+ local coherent=true;local fence={}
+ for n,m in pairs(snapshot.motors) do
+  fence[n]=not m.inFlight and not writing[n] and not meterWriting[n] and m.observedRevision==revisions[n] and meterRevisions[n]==revisions[n]
+  if not fence[n] then coherent=false end
+ end
  snapshot.publishedAt=os.clock()
- if next(measured) then
-  kineticAnchor={time=snapshot.time,budgets=measured}
-  snapshot.kinetic=measured;snapshot.kineticStatus='MEASURED'
- elseif not coherent then
-  snapshot.kinetic,snapshot.kineticStatus=K.retain(kineticAnchor,snapshot.motors,meters,snapshot.publishedAt)
-  if not snapshot.kinetic then kineticAnchor=nil end
- else kineticAnchor=nil;snapshot.kineticStatus='UNAVAILABLE' end
- snapshot.kineticMeasuredAt=kineticAnchor and kineticAnchor.time
- snapshot.kineticSampleCoherent=coherent;snapshot.kinetic=snapshot.kinetic or {}
+ snapshot.meterRevisions=meterRevisions;snapshot.meterFence=fence
+ snapshot.kinetic,kineticAnchor,snapshot.kineticNetworkStatus,snapshot.kineticMeasuredAt=K.qualify(kineticAnchor,snapshot.motors,meters,snapshot.topology,fence,snapshot.publishedAt)
+ local kinds={}
+ for _,status in pairs(snapshot.kineticNetworkStatus) do kinds[status]=true end
+ local kind,count=nil,0;for value in pairs(kinds) do kind=value;count=count+1 end
+ snapshot.kineticStatus=count==1 and kind or count>1 and 'MIXED' or 'UNAVAILABLE'
+ snapshot.kineticSampleCoherent=coherent
  snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
  if not next(snapshot.kinetic) then snapshot.kinetic=nil end
  local transient=#snapshot.issues>0
@@ -259,7 +259,7 @@ function E.healthForFlight(now,g)
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and kineticFresh and h.kinetic or nil,kineticReserve=not stale and kineticFresh and h.kineticReserve or nil}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and kineticFresh and h.kinetic or nil,kineticReserve=not stale and kineticFresh and h.kineticReserve or nil,kineticStatus=h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
 end
 -- A lease includes the constraints used by the allocator, not just
 -- movement permission. Harmless new polls do not cause propulsion churn;
@@ -298,7 +298,8 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
    local current=h.kinetic and h.kinetic[id]
    -- Missing budget is a loss of prediction, not observed overload.
    -- Existing bounded batch can finish; next allocation uses current evidence.
-   if not current and (h.kineticStatus=='CAPACITY_CHANGED_OR_LOW' or h.kineticStatus=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
+   local status=h.kineticNetworkStatus and h.kineticNetworkStatus[id] or h.kineticStatus
+    if not current and (status=='CAPACITY_CHANGED_OR_LOW' or status=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
    if current then
    for n,m in pairs(prior.motors) do
     if not current.motors[n] or current.motors[n].cost~=m.cost then return reject('KINETIC_COEFFICIENT_OR_TOPOLOGY') end

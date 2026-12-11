@@ -54,6 +54,43 @@ function K.retain(anchor,motors,meters,now)
  end
  return retained,'RETAINED'
 end
+-- Independently fence each metered network. An unrelated RSC write must
+-- not invalidate an otherwise coherent measurement. A changed identity
+-- or health observation is never allowed to renew the previous anchor.
+function K.qualify(previous,motors,meters,topology,fence,now)
+ local budgets,anchors,status={}, {}, {}
+ local oldest
+ for id,meter in pairs(meters or {}) do
+  local key=type(id)..':'..tostring(id)
+  local coherent=true
+  for n,m in pairs(motors) do
+   local known=topology and topology[n]
+   if meter.impact and meter.impact[n]~=nil or m.network==id or known and known.network==id then
+    if not fence[n] or m.identityCoherent==false or m.inFlight or m.error or m.overstress~=false then coherent=false end
+   end
+  end
+  local old=previous and previous[key]
+  local anchor,view,why
+  if coherent then
+   local direct=K.budgets(motors,{[id]=meter},topology)[key]
+   if direct then
+    local stamp=A.finite(meter.started) and meter.started or now
+    for n in pairs(direct.motors) do local at=motors[n].started;if A.finite(at) then stamp=math.min(stamp,at) end end
+    if stamp<=now and now-stamp<=C.healthTimeout then
+     anchor={time=stamp,budgets={[key]=direct}};view=direct;why='MEASURED'
+    else why='EXPIRED' end
+   else why='TOPOLOGY_OR_HEALTH_CHANGED' end
+  else
+   local retained
+   retained,why=K.retain(old,motors,meters,now)
+   if retained then anchor=old;view=retained[key] end
+  end
+  status[key]=why
+  if view then budgets[key]=view;anchors[key]=anchor;oldest=math.min(oldest or anchor.time,anchor.time) end
+ end
+ for key in pairs(previous or {}) do if not status[key] then status[key]='METER_UNAVAILABLE' end end
+ return budgets,anchors,status,oldest
+end
 -- Parallel writes cannot spend a pending reduction. Check the peak of
 -- acknowledged starting commands and the candidate. A pure reduction
 -- remains permitted even if a newer measurement says we are over budget.
