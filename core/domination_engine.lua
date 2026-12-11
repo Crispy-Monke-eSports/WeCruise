@@ -26,6 +26,7 @@ local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{}
 -- observation only for topology-change detection; raw observations still
 -- drive calibration, stress accounting and every measured budget.
 local observedTopology={}
+local kineticAnchor
 local zeroSince,discrepancies,stallSince={},{},{}
 -- The cap is learned per actuator group, with symmetric lift/main allocation.
 -- Persist validated stable caps; only slowly probe upward after a quiet minute.
@@ -224,8 +225,17 @@ function E.pollHealth()
  -- revision. Do not mix a pre-write target with a post-write stress value.
  local coherent=true
  for n,m in pairs(snapshot.motors) do if m.inFlight or writing[n] or m.observedRevision~=revisions[n] then coherent=false;break end end
- snapshot.kinetic=coherent and K.budgets(snapshot.motors,meters,snapshot.topology) or {}
- snapshot.kineticSampleCoherent=coherent;snapshot.publishedAt=os.clock()
+ local measured=coherent and K.budgets(snapshot.motors,meters,snapshot.topology) or {}
+ snapshot.publishedAt=os.clock()
+ if next(measured) then
+  kineticAnchor={time=snapshot.time,budgets=measured}
+  snapshot.kinetic=measured;snapshot.kineticStatus='MEASURED'
+ elseif not coherent then
+  snapshot.kinetic,snapshot.kineticStatus=K.retain(kineticAnchor,snapshot.motors,meters,snapshot.publishedAt)
+  if not snapshot.kinetic then kineticAnchor=nil end
+ else kineticAnchor=nil;snapshot.kineticStatus='UNAVAILABLE' end
+ snapshot.kineticMeasuredAt=kineticAnchor and kineticAnchor.time
+ snapshot.kineticSampleCoherent=coherent;snapshot.kinetic=snapshot.kinetic or {}
  snapshot.kineticReserve=K.summary(snapshot.kinetic,snapshot.motors)
  if not next(snapshot.kinetic) then snapshot.kinetic=nil end
  local transient=#snapshot.issues>0
@@ -239,22 +249,24 @@ function E.healthForFlight(now,g)
  local gas=E.gas
  local bearing=E.bearingState
  local bearingLimited=not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited
+ local kineticFresh=h.kinetic and A.finite(h.kineticMeasuredAt) and now>=h.kineticMeasuredAt and now-h.kineticMeasuredAt<=C.healthTimeout
  local gasStale=not gas.time or now-gas.time>math.max(4,C.gasInterval*4)
  return {degraded=h.degraded or bearingLimited or (g and (gas.degraded or gasStale or not gas.ready)) or false,
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
-  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and h.kinetic or nil,kineticReserve=not stale and h.kineticReserve or nil}
+  gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=not stale and kineticFresh and h.kinetic or nil,kineticReserve=not stale and kineticFresh and h.kineticReserve or nil}
 end
 -- A lease includes the constraints used by the allocator, not just
 -- movement permission. Harmless new polls do not cause propulsion churn;
 -- a batch is rechecked against tighter/new constraints before and after each
 -- yielding call and again before committing the completed cycle.
-local function allocationLease(initial,out,original,initialDegraded)
- local observed=initial
+local function allocationLease(initial,out,original,initialDegraded,onReject)
+ local observed=initial;local before=State.copy(E.cmd)
+ local function reject(reason) if onReject then onReject(reason) end;return false end
  return function()
-  if original and not original(out) then return false end
+  if original and not original(out) then return reject('SAFETY_LEASE') end
   -- Rotor evidence can change independently of the RSC health revision.
   if not initialDegraded and E.healthForFlight(os.clock()).degraded
-   and math.max(math.abs(out.M1 or 0),math.abs(out.M2 or 0),math.abs(out.T1 or 0))>C.degradedMax then return false end
+   and math.max(math.abs(out.M1 or 0),math.abs(out.M2 or 0),math.abs(out.T1 or 0))>C.degradedMax then return reject('HARDWARE_DEGRADED') end
   local h=E.health
   if A.finite(h.time) and os.clock()-h.time>C.healthTimeout then return false end
   if h==observed then return true end
@@ -278,13 +290,17 @@ local function allocationLease(initial,out,original,initialDegraded)
   end
   for id,prior in pairs(observed.kinetic or {}) do
    local current=h.kinetic and h.kinetic[id]
-   if not current then return false end
+   -- Missing budget is a loss of prediction, not observed overload.
+   -- Existing bounded batch can finish; next allocation uses current evidence.
+   if not current and (h.kineticStatus=='CAPACITY_CHANGED_OR_LOW' or h.kineticStatus=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
+   if current then
    for n,m in pairs(prior.motors) do
     if not current.motors[n] or current.motors[n].cost~=m.cost then return false end
    end
-   for n in pairs(current.motors) do if not prior.motors[n] then return false end end
+   for n in pairs(current.motors) do if not prior.motors[n] then return reject('KINETIC_TOPOLOGY') end end
+   end
   end
-  if not K.feasible(out,h.kinetic) then return false end
+  if not K.transitionFeasible(before,out,h.kinetic) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
  end
@@ -294,14 +310,17 @@ local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
  local stale=not A.finite(h.time) or now<h.time or now-h.time>C.healthTimeout
+ local kineticExpired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.healthTimeout)
  local bearing=E.bearingState
  local degraded=not not (h.degraded or not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited)
  local coefficient=flightModel.brakeCeiling
  local sideCoefficient=math.min(flightModel.sideBrakePositiveCeiling or math.huge,flightModel.sideBrakeNegativeCeiling or math.huge)
  if sideCoefficient==math.huge then sideCoefficient=nil end
  local p=publishedBrake
- if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient or p.sideCoefficient~=sideCoefficient or p.bearing~=bearing then
-  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,sideCoefficient=sideCoefficient,bearing=bearing,env=P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearing)}
+ if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient or p.sideCoefficient~=sideCoefficient or p.bearing~=bearing or p.kineticExpired~=kineticExpired then
+  local input=h
+  if kineticExpired then input=State.copy(h);input.kinetic=nil;input.kineticReserve=nil end
+  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,sideCoefficient=sideCoefficient,bearing=bearing,kineticExpired=kineticExpired,env=P.brakingEnvelope(input,coefficient,stale,degraded,sideCoefficient,bearing)}
   publishedBrake=p
  end
  return p.env
@@ -327,7 +346,8 @@ function E.update(s,g,lease,decision,generation)
  local out,diag=F.step(candidate,s,g,h)
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
- local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded),diag.testOverride and diag.testActuation or nil)
+ local leaseReason
+ local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end),diag.testOverride and diag.testActuation or nil)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  E.controlObservation=observation
  Rec.record('control',{time=s.time,dt=s.dt,goal=g,diagnostics=diag,requested=out,health=h,braking=s.braking,actuation=observation})
@@ -348,7 +368,7 @@ function E.update(s,g,lease,decision,generation)
   -- A yielding write cannot be cancelled. Correct the propulsion motors at
   -- the first opportunity; leave lift motors for the next fresh control cycle.
   local stopped,stopError=E.stopDrive();E.lastMotorOK=false
-  Rec.event('actuator.generation_correction',{ok=stopped,error=stopError})
+  Rec.event('actuator.generation_correction',{ok=stopped,error=stopError,reason=leaseReason or 'HEALTH_OR_TOPOLOGY'})
   if not stopped then return false,stopError,h,true end
   return ok,err,h,true
  end

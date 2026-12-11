@@ -123,7 +123,14 @@ local idle={M1={network=9,target=30},T1={target=0,speed=0,hasSource=false,overst
 local meter={[9]={used=50,capacity=100,impact={M1=1,T1=2},idle={T1=true}}}
 local idleBudget=K.budgets(idle,meter)
 assert(idleBudget['number:9'].motors.T1.prior==0 and not K.feasible({T1=21},idleBudget))
+idle.M1.overstress=false
+local retained=assert(K.retain({time=1,budgets=idleBudget},idle,meter,2))
+assert(retained==idleBudget and retained['number:9'].motors.M1.prior==30)
+assert(not K.retain({time=1,budgets=idleBudget},idle,meter,1+C.healthTimeout+.01))
+assert(K.transitionFeasible({M1=70,T1=0},{M1=60,T1=0},idleBudget))
+assert(not K.transitionFeasible({M1=70,T1=0},{M1=30,T1=20},idleBudget),'pending reduction cannot fund a concurrent rise')
 idle.T1.target=1;assert(next(K.budgets(idle,meter))==nil,'active unidentified RSC cannot qualify a budget')
+assert(not K.retain({time=1,budgets=idleBudget},idle,meter,2))
 meters[12].capacity=0
 motors.M2.network=14
 assert(next(K.budgets(motors,meters))==nil,'topology changes and invalid capacity disable prediction')

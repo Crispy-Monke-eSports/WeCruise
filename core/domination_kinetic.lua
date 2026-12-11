@@ -21,11 +21,45 @@ function K.budgets(motors,meters,topology)
    end
    for n in pairs(r.impact or {}) do if not rows[n] then complete=false end end
    if complete and next(rows) then
-    out[type(id)..':'..tostring(id)]={room=math.max(0,r.capacity*(1-C.kineticHeadroom)-r.used),motors=rows,provisional=r.provisional or nil}
+    out[type(id)..':'..tostring(id)]={room=math.max(0,r.capacity*(1-C.kineticHeadroom)-r.used),motors=rows,provisional=r.provisional or nil,network=id,capacity=r.capacity,used=r.used}
    end
   end
  end
  return out
+end
+-- A measurement anchor is immutable. Incoherent polls do not renew its age
+-- or move the charged RPM baseline. Only a verified new anchor credits reductions.
+function K.retain(anchor,motors,meters,now)
+ if not anchor or not A.finite(anchor.time) or now<anchor.time or now-anchor.time>C.healthTimeout then return nil,'EXPIRED' end
+ for _,group in pairs(anchor.budgets) do
+  local meter=meters and meters[group.network]
+  if not meter or not A.finite(meter.used) or not A.finite(meter.capacity) then return nil,'METER_UNAVAILABLE' end
+  if meter.capacity~=group.capacity or meter.used>=meter.capacity*(1-C.kineticHeadroom) then return nil,'CAPACITY_CHANGED_OR_LOW' end
+  for n in pairs(group.motors) do
+   local m=motors[n]
+   local idle=m and meter.idle and meter.idle[n] and m.network==nil and m.target==0 and m.speed==0 and m.hasSource==false
+   if not m or m.error or m.overstress~=false or (m.network~=group.network and not idle) then return nil,'TOPOLOGY_OR_HEALTH_CHANGED' end
+  end
+ end
+ return anchor.budgets,'RETAINED'
+end
+-- Parallel writes cannot spend a pending reduction. Check the peak of
+-- acknowledged starting commands and the candidate. A pure reduction
+-- remains permitted even if a newer measurement says we are over budget.
+function K.transitionFeasible(before,after,budgets)
+ for _,group in pairs(budgets or {}) do
+  local existing,peak=0,0
+  for n,m in pairs(group.motors) do
+   local a=before[n];local b=after[n]
+   if a==nil then a=m.prior end
+   if b==nil then b=a end
+   local old=math.max(0,math.abs(a)-m.prior)*m.cost
+   existing=existing+old
+   peak=peak+math.max(old,math.max(0,math.abs(b)-m.prior)*m.cost)
+  end
+  if peak>math.max(group.room,existing)+1e-7 then return false end
+ end
+ return true
 end
 function K.summary(budgets,motors)
  local room,known,provisional

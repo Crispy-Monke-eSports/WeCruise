@@ -266,7 +266,8 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   -- planner target. A fresh protective rise or newly required braking
   -- still invalidates the batch immediately.
   local bound=g.arrivalAligned and safe.arrivalApprovedY or safe.y
-  if not A.finite(bound) or bound>g.y or (safe.descentLimit==0 and g.descentLimit~=0)
+  if not A.finite(bound) or (g.arrivalAligned and bound>g.y) or (not g.arrivalAligned and bound>g.y+C.gasGoalMatchTolerance)
+   or (safe.descentLimit==0 and g.descentLimit~=0)
    or (safe.arrivalBraking and not g.arrivalBraking) then return false end
  end
  return true
