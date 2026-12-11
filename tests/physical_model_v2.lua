@@ -32,6 +32,13 @@ assert(pred.quality=='MODEL_SHADOW' and not pred.usableForMotion)
 local n=0
 for _,row in pairs(pred.rows) do n=n+1;if row.kind=='lift' then assert(row.predicted>row.actual and row.predicted<row.steady) end end
 assert(n==12)
+local pose={time=1.1,physics={time=1.1,center={C.radarOrigin[1]+.58,C.radarOrigin[2]+17.97,C.radarOrigin[3]+1}}}
+local budget={N={room=100000,motors={}}};for n,rpm in pairs(commands) do budget.N.motors[n]={prior=math.abs(rpm),cost=336} end
+local request=Mix.wrench(commands)
+local candidate=Mix.dynamicAllocate(request,commands,pose,{rows=rows,time=1},{main=256,side=256,lift=56},budget,1.1,false)
+assert(candidate.quality=='MODEL_SHADOW' and not candidate.usableForMotion and candidate.cost<=candidate.baselineCost)
+assert(require('domination_kinetic').feasible(candidate.candidate,budget))
+for n,v in pairs(candidate.candidate) do if C.liftSign[n] then assert(v*C.liftSign[n]>=1 and math.abs(v)<=56) end end
 rows.ship_propeller_bearing_fore_port_0.thrust=0
 assert(Mix.rotorForecast(rows,commands,20,nil,1,1.1).quality=='PARTIAL')
 assert(Mix.rotorForecast(rows,commands,20,nil,1,6).quality=='UNKNOWN')

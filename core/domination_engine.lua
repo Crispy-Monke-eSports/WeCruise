@@ -23,17 +23,12 @@ validConfig()
 local function parallelJobs(jobs) if #jobs>0 then parallel.waitForAll(table.unpack(jobs)) end end
 local revisions,writing,changedAt,rewrite,driveSince,bearingSince={},{},{},{},{},{}
 -- Monotonic, bounded write journal for the v2 shadow command envelope.
--- It records intents before yielding and completion separately; no new
--- write authority and no changes to the existing lease or scheduler.
 local commandJournal={}
 -- Optional identities disappear on an unloaded RSC. Keep the last definite
--- observation only for topology-change detection; raw observations still
--- drive calibration, stress accounting and every measured budget.
 local observedTopology={}
 local kineticAnchor
 local zeroSince,discrepancies,stallSince={},{},{}
 -- The cap is learned per actuator group, with symmetric lift/main allocation.
--- Persist validated stable caps; only slowly probe upward after a quiet minute.
 local stressSince,stressCaps,stressLast,stressProbe={},{},{},{}
 local function stressGroup(n) return C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main' end
 local groupMax={lift=C.liftMax,side=C.sideMax,main=C.mainMax}
@@ -52,8 +47,6 @@ local function derate(snapshot,now)
  local groups,peaks,unknown={},{},{}
  for n in pairs(affected) do groups[stressGroup(n)]=true end
  -- A stationary motor on a shared overloaded network must not teach a
- -- zero ceiling. Use the actual highest group readback, not a pending
- -- write or the smallest of four lift commands.
  for n,m in pairs(snapshot.motors) do
   local group=stressGroup(n)
   if m.error or type(m.overstress)~='boolean' or not A.finite(m.target)
@@ -63,7 +56,6 @@ local function derate(snapshot,now)
   end
  end
  -- Shared-network overload: shed nonessential propulsion before lift.
- -- If the propulsion target has reached zero, the next poll can reduce lift.
  if groups.lift and ((groups.main and (peaks.main or 0)>5) or (groups.side and (peaks.side or 0)>5)) then
   groups.lift=nil;stressLast.lift=now
  end
@@ -72,8 +64,6 @@ local function derate(snapshot,now)
    local prior=stressCaps[group] or max
    local peak=peaks[group] or 0
    -- One reduction, then wait for the lower target to actually be
-   -- observed. A pulse beyond the normal hardware ceiling may only
-   -- require restoring the normal ceiling, not reducing it further.
    local first=stressCaps[group]==nil
    if peak>0 and (first or (peak<=prior+1 and now-(stressProbe[group] or now)>=1)) then
     stressCaps[group]=math.min(prior,math.floor(peak*.75))
@@ -104,7 +94,6 @@ local function apply(out,refresh,lease,experiment,stop)
   local safeZero=target==0 and not C.liftSign[motor] and (stop or not available)
   if not available and not safeZero then E.cmd[motor]=nil end
   -- For an unverified stopped drive retry at the next health sample, not on
-  -- every fast control tick. Explicit STOP always overrides this pacing.
   local lastStop=E.driveStop[motor]
   local retryStop=safeZero and (not lastStop or lastStop.health~=health)
   if target~=nil and ((available and not safeZero and (rewrite[motor] or E.cmd[motor]~=target)) or
@@ -155,10 +144,6 @@ function E.stopDrive()
 end
 function E.sample() return S.sample() end
 -- Poll target AND network state. RSC getSpeed is network RPM, not actual propeller RPM.
--- Never equate it with the requested shaft target. Optional bearing mapping logs actual rotation/thrust.
--- During an otherwise healthy departure, prefer a natural gap between
--- lift writes. A single scheduler yield is the entire delay budget. Never
--- hold a motor write, retry indefinitely or defer fault/stale-health reads.
 function E.pollHealth(preferQuiet)
  local queuedAt=os.clock()
  local old=E.health
@@ -215,7 +200,6 @@ function E.pollHealth(preferQuiet)
    end)
    m.finished=os.clock()
    -- Readback/polling faults revoke ordinary allocation, not reachability
-   -- for emergency zero. Explicit overload retains the derate path.
    snapshot.commandable[motor]=m.commandable==true
    snapshot.availability[motor]=m.commandable==true and (ok or m.overstress==true and A.finite(m.target))
    snapshot.verified[motor]=m.commandable==true and ok and expected~=nil and not inFlight and not writing[motor]
@@ -227,7 +211,6 @@ function E.pollHealth(preferQuiet)
   end
  end
  -- Sample the meter concurrently with the RSC reads. This shortens
- -- the revision fence without delaying the fast control coroutine.
  local meters={}
  local meterRevisions=State.copy(revisions);local meterWriting=State.copy(writing)
  jobs[#jobs+1]=function() snapshot.meterStarted=os.clock();meters=H.kineticMeters();snapshot.meterFinished=os.clock() end
@@ -255,7 +238,6 @@ function E.pollHealth(preferQuiet)
  snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups,networkUnverified=calibration.networkUnverified or nil}
  snapshot.meters=meters
  -- A meter and its charged targets must describe the same command
- -- revision. Do not mix a pre-write target with a post-write stress value.
  local coherent=true;local fence={}
  for n,m in pairs(snapshot.motors) do
   fence[n]=not m.inFlight and not writing[n] and not meterWriting[n] and m.observedRevision==revisions[n] and meterRevisions[n]==revisions[n]
@@ -274,7 +256,6 @@ function E.pollHealth(preferQuiet)
  local transient=#snapshot.issues>0
  for _,m in pairs(snapshot.motors) do if m.error and not m.transientOverstress then transient=false end end
  snapshot.transientOverstress=transient
- snapshot.commandEnvelope=P.commandEnvelope(snapshot,commandJournal,revisions,os.clock())
  local interval,why=K.intervalBudget(snapshot,commandJournal,revisions,os.clock())
  snapshot.capabilityInterval=interval;snapshot.capabilityIntervalReason=why
  E.health=snapshot;return snapshot
@@ -298,9 +279,6 @@ function E.healthForFlight(now,g)
   gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and 'INTERVAL_ESTIMATED' or h.kineticStatus,kineticNetworkStatus=h.kineticNetworkStatus}
 end
 -- A lease includes the constraints used by the allocator, not just
--- movement permission. Harmless new polls do not cause propulsion churn;
--- a batch is rechecked against tighter/new constraints before and after each
--- yielding call and again before committing the completed cycle.
 local function allocationLease(initial,out,original,initialDegraded,onReject)
  local observed=initial;local before=State.copy(E.cmd)
  local function reject(reason) if onReject then onReject(reason) end;return false end
@@ -327,13 +305,11 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
    local old=value(observed.stressCaps,stressGroup(n))
    local cap=value(h.stressCaps,stressGroup(n))
    -- Raw test overrides can exceed normal hard caps, never evade a
-   -- newly tightened measured stress cap in the middle of a write.
    if cap and (not old or cap<old) and math.abs(out[n] or 0)>cap then return reject('STRESS_CAP_'..stressGroup(n)) end
   end
   for id,prior in pairs(observed.kinetic or {}) do
    local current=h.kinetic and h.kinetic[id]
    -- Missing budget is a loss of prediction, not observed overload.
-   -- Existing bounded batch can finish; next allocation uses current evidence.
    local status=h.kineticNetworkStatus and h.kineticNetworkStatus[id] or h.kineticStatus
     if not current and (status=='CAPACITY_CHANGED_OR_LOW' or status=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
    if current then
@@ -351,6 +327,7 @@ local function allocationLease(initial,out,original,initialDegraded,onReject)
 end
 local flightModel={}
 local lastMotion
+local lastDynamicAllocation
 local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
@@ -373,10 +350,9 @@ end
 function E.update(s,g,lease,decision,generation)
  local healthSnapshot=E.health
  local healthTime=healthSnapshot.time
- local h=E.healthForFlight(s.time,g)
+ local h=E.healthForFlight(os.clock(),g)
  if not s.pressure then h.degraded=true end
  -- Observe before issuing a new command, against the independently read
- -- previous verified targets. Do not retain or learn across stale leases.
  local now=os.clock()
  local b=E.bearingState
  if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=require('domination_mixer').physicalWrench(b.commands,s,b.rows,b.time) end
@@ -390,6 +366,12 @@ function E.update(s,g,lease,decision,generation)
  h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
+ -- Evaluate the new physical optimizer at a bounded slow cadence. The
+ if b and g and g.travel and not g.radarHold and not g.brakeOnly and not h.degraded and not diag.emergencyBrake and not diag.testOverride
+  and (not lastDynamicAllocation or now-lastDynamicAllocation>=.5) then
+  lastDynamicAllocation=now
+  diag.dynamicAllocation=Mix.dynamicAllocate(diag.allocation.requested,out,s,b,{main=diag.allocation.limits.main,side=diag.allocation.limits.side,lift=h.stressCaps and h.stressCaps.lift},h.kinetic,now,g.curvedApproach)
+ end
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local leaseReason
@@ -410,18 +392,15 @@ function E.update(s,g,lease,decision,generation)
   poseRevision=observation.poseRevision,decisionRevision=observation.decisionRevision,generation=observation.generation})
  if stale or not ok then
   -- The candidate integrators never become authoritative on an incomplete batch.
-  -- The next iteration starts from known gateway commands, not the failed demand.
   local c=E.controller
   c.main=(E.cmd.M1 or 0)/2+(E.cmd.M2 or 0)/2;c.side=E.cmd.T1 or 0
   c.yaw=((E.cmd.M1 or 0)-(E.cmd.M2 or 0))/2
   -- Preserve previously committed hover/attitude trim through an aborted
-  -- propulsion batch. Only unknown lift writes invalidate those integrators.
   for _,n in ipairs({'S1','S2','S3','S4'}) do if E.cmd[n]==nil then c.vTrim,c.pTrim,c.rTrim=0,0,0;break end end
   E.diag=nil;E.collective=nil
  end
  if stale then
   -- A yielding write cannot be cancelled. Correct the propulsion motors at
-  -- the first opportunity; leave lift motors for the next fresh control cycle.
   local stopped,stopError=E.stopDrive();E.lastMotorOK=false
   Rec.event('actuator.generation_correction',{ok=stopped,error=stopError,reason=leaseReason or 'HEALTH_OR_TOPOLOGY'})
   if not stopped then return false,stopError,h,true end
@@ -433,7 +412,6 @@ function E.update(s,g,lease,decision,generation)
  return ok,err,h,false
 end
 -- Project already-observed control/health into a small display contract.
--- Readback is never treated as measured thrust; unknowns stay absent.
 function E.performanceStatus(now,generation,s,ctx)
  local o=E.controlObservation;local h=E.health;local d=E.diag
  local available=s and A.finite(s.time) and now>=s.time and now-s.time<=C.sensorTimeout and not ctx.recovering
@@ -484,7 +462,6 @@ function E.pollBearings()
  end
  E.bearingState={time=started,publishedAt=now,rows=rows,commands=commands,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
  -- Forecast under a fixed hypothetical command. Do not equate the target
- -- with actual kinetic RPM; the raw prediction is descriptive only.
  E.bearingState.forecast=Mix.rotorForecast(rows,commands,C.rotorTickHz,nil,started,now)
  return E.bearingState
 end
@@ -492,7 +469,6 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  -- Per-device health/target every cycle; shared chamber values once per
- -- validated zone. Reconciliation and periodic topology checks read all.
  local full=not chamberValidation.time or state.time-chamberValidation.time>=10 or reconcile~=nil
   or chamberValidation.signature~=table.concat(list,'|')
  local representatives={};for _,key in ipairs(Z.order) do representatives[Z.zones[key].names[1]]=true end
@@ -528,7 +504,6 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  end
  parallelJobs(jobs)
  -- A failed/missing representative does not fabricate chamber data. Try
- -- another healthy mapped burner; revalidate membership on the next cycle.
  for _,key in ipairs(Z.order) do
   local spec=Z.zones[key];local shared
   local function valid(r) return r and not r.error and r.capacity==spec.capacity and A.finite(r.volume) and A.finite(r.volumeTarget) end

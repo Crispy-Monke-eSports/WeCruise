@@ -1,5 +1,4 @@
 -- Bounded-curvature, forward-only terminal path in X/Z. Pure geometry:
--- no radar authority, no writes, and no assertion that unsensed space is free.
 local A=require('domination_math');local C=require('domination_config');local B={}
 local pi=math.pi;local tau=2*pi
 local function mod(x)return x%tau end
@@ -9,7 +8,6 @@ local function add(t,k,a,b,c)
  if a and b and c then t[#t+1]={kinds=k,amount={a,b,c},length=a+b+c} end
 end
 -- All six Dubins words. Angles use ordinary mathematical orientation,
--- converted at the API boundary to Minecraft heading (+Z zero, +X 90).
 function B.candidates(s,d,r)
  if not A.finite(r) or r<=0 then return nil end
  local dx,dz=d.x-s.x,d.z-s.z
@@ -61,8 +59,6 @@ local function rawSample(p,distance)
  return {x=x,z=z,heading=math.deg(pi/2-theta),curvature=curvature}
 end
 -- Quintic Hermite transitions match position, tangent AND curvature
--- at both ends. The parameter is nominal arc length; a sampled lower
--- metric bound is retained for conservative stopping distances.
 local function coefficients(p0,p1,d0,d1,a0,a1)
  local a=a0/2;local u=p1-p0-d0-a;local v=d1-d0-2*a;local w=a1-2*a
  return {p0,d0,a,10*u-4*v+.5*w,-15*u+7*v-w,6*u-3*v+.5*w}
@@ -114,8 +110,6 @@ end
 -- Speed planning shares the live yaw and horizontal braking envelope.
 function B.arcSpeed(radius,yawRate,maximum,mainRPM)
  -- Provisional simultaneous main demand from logged straight and turning
- -- runs. The sum reserves differential headroom; it cannot raise the
- -- established geometric/radar speed ceiling.
  local shared=.8*(mainRPM or C.mainMax)/(C.approachForwardRPMPerSpeed+math.deg(1/radius)*C.approachYawRPMPerRate)
  return math.min(maximum,C.approachCurveMaxSpeed,shared,5*(math.sqrt(1+.4*radius*yawRate)-1))
 end
@@ -142,7 +136,6 @@ function B.speedAt(p,distance,maximum,yawRate,brake,delay,mainRPM)
  return math.max(0,cap)
 end
 -- Estimate by forward integration over short arc-length steps, respecting
--- the backward speed envelope. No new acceleration coefficient is assumed.
 function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  local at=A.clamp(distance,0,p.length);local v=math.max(0,speed);local seconds=0
  while at<p.length-1e-8 do
@@ -154,7 +147,6 @@ function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  return seconds+v/brake
 end
 -- Finish the turn before the destination. A straight final leg provides
--- time to unwind yaw and correct cross-track drift before capture.
 function B.terminalCandidates(s,d,r,straight,lead)
  lead=math.max(8,lead or 0)
  local startHeading=math.rad(s.heading)
@@ -189,8 +181,6 @@ function B.choose(s,d,options)
    if p.length<=distance*C.approachCurveMaxRatio then
     local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
     -- A tight arc spends shared main motor authority on yaw. Penalize
-    -- prolonged high yaw demand and short transitions rather than assuming
-    -- independent longitudinal and rotational actuators.
     local arc=0;for i,k in ipairs(p.segments) do if p.kinds:sub(i,i)~='S' then arc=arc+k end end
     local turnSpeed=B.arcSpeed(p.radius,options.yawRate,options.maximum,options.mainRPM)
     local share=math.min(1,math.deg(turnSpeed/p.radius)*C.yawKd/C.mainMax)
@@ -199,7 +189,6 @@ function B.choose(s,d,options)
     local entryCap=B.speedAt(p,0,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
     local lostEntry=math.max(0,s.speed-entryCap)
     -- Explicit comfort preference: avoid a tight turn which throws away
-    -- existing momentum, even if its geometric length is shorter.
     local score=estimate+lostEntry*12+math.max(0,math.min(3.2,options.maximum)-turnSpeed)*22
     p.couplingSeconds=coupling;p.arcSpeed=turnSpeed;p.entrySpeed=entryCap;p.selectionScore=score
     if not best or score<best.selectionScore-1e-6 or math.abs(score-best.selectionScore)<=1e-6 and horizontal<best.horizontalSeconds then
@@ -213,7 +202,6 @@ function B.choose(s,d,options)
 end
 function B.track(p,s)
  -- Local, monotonic path projection: do not jump to a later segment at a
- -- self-near loop or when the ship drifts past the terminal point.
  local first=math.max(0,p.progress-2)
  local last=math.min(p.length,p.progress+math.max(8,(s.speed or 0)*3+5))
  local closest,score=p.progress,math.huge
@@ -239,7 +227,6 @@ function B.track(p,s)
  local weight=A.clamp(remain/math.max(8,lookahead),0,1)
  if p.finalStraight and p.progress>=p.turnEnd then heading=p.endHeading+A.angle(heading,p.endHeading)*weight end
  -- Blend the rate feedforward across each geometric junction. The path
- -- itself remains exact Dubins geometry; this is a bounded command blend.
  local span=math.max(3,(s.speed or 0)*3);local curvature=here.curvature
  if not p.blends then
   curvature=0;for i=-2,2 do curvature=curvature+B.sample(p,p.progress+i*span/2).curvature/5 end
@@ -248,8 +235,6 @@ function B.track(p,s)
  return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain*(p.distanceScale or 1),crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
 end
 -- Persistent route contract. Geometry lives in the two compatibility slots
--- (never duplicate a spline in the recorder). This is their sole owner
--- for ordinary planned legs. Phases become a projection, not plan identity.
 local slot={DEPARTURE='departCurve',TERMINAL='approachCurve'}
 function B.route(m,s)
  if not m.dest then m.routeV2=nil;return nil end

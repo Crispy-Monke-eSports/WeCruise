@@ -12,8 +12,6 @@ function M.mix(p,r,collective,available,liftCap)
  local cap=liftCap and clamp(liftCap,0,C.liftMax) or C.liftMax
  if missing then
   -- Same surveyed lift geometry, without writing the missing actuator.
-  -- Bounded least squares in the original (collective,pitch,roll) basis;
-  -- pitch/roll errors have priority over collective.
   local names={'S1','S2','S3','S4'}
   local axes={{-.25,.25},{-.25,-.25},{.25,.25},{.25,-.25}}
   local values,out={},{}
@@ -86,8 +84,6 @@ function M.wrench(out,nominal,yawSide)
  return w
 end
 -- Current regulators are calibrated in RPM-equivalent setpoints. Convert
--- those setpoints to nominal force targets once at the regulator boundary;
--- below this function nothing optimizes common/differential RPM.
 function M.demand(main,yaw,side,pitch,roll,collective)
  local d=M.wrench({M1=main+yaw,M2=main-yaw,T1=side},true)
  d.pitch,d.roll,d.collective=pitch,roll,collective
@@ -95,7 +91,6 @@ function M.demand(main,yaw,side,pitch,roll,collective)
 end
 
 -- Surveyed physical wrench in plot-local coordinates. Predicted and observed
--- API thrust are separate; neither is an acceleration or a new safety lease.
 local rotorProfile=require('domination_rotor_profile').rotors
 local function localCOM(s)
  local p=s and s.physics;local c=p and p.center
@@ -106,7 +101,6 @@ local function localCOM(s)
 end
 M.localCOM=localCOM
 -- Normalize the physical T1 yaw arm to the calibrated main differential
--- basis. Bound its effect; unknown COM keeps the established controller.
 function M.sideYawCoefficient(s)
  local com=localCOM(s);if not com then return C.alignAssistYaw end
  local main1,main2=rotorProfile.aft_port_1.mount,rotorProfile.aft_starboard_2.mount
@@ -150,9 +144,6 @@ function M.physicalWrench(out,s,rows,observedAt)
 end
 
 -- Independent rotor dynamics model. The observed thrust is signed in the
--- actual bearing frame; conversion to body axes uses the surveyed mount.
--- Predict raw API force, not pressure/airflow-adjusted applied force.
--- The input ticks are simulation ticks, never a wall-clock duration.
 function M.rotorResponse(kind,initial,target,ticks)
  local sails=C.rotorSailPower[kind]
  if not sails or not A.finite(initial) or not A.finite(target) or not A.finite(ticks) or ticks<0 then return nil end
@@ -209,8 +200,6 @@ local function fitLift(d,op,reserved)
  for _,n in ipairs(lift) do if op.override[n]==nil then out[n]=baseline[n] end end
  if K.feasible(out,op.kinetic,op.override) then return out,use,scale,false end
  -- Re-solve the wrench within the shared RPM budget; do not scale the
- -- finished lift commands. Begin at a feasible point and spend remaining
- -- room by reducing weighted attitude and collective error.
  out=copy(reserved)
  for _,n in ipairs(lift) do if op.override[n]==nil then out[n]=0 end end
  local function solveWrench()
@@ -225,7 +214,6 @@ local function fitLift(d,op,reserved)
  local function errorCost()
   local c,p,r=solveWrench()
   -- Allocating attitude against the actual rotor basis is deliberately
-  -- more valuable than meeting the collective request during a shortfall.
   return (d.collective-c)^2+16*((d.pitch-p)^2+(d.roll-r)^2)
  end
  for _=1,5 do
@@ -240,7 +228,6 @@ local function fitLift(d,op,reserved)
   end end
  end
  -- Transfer budget between a pair when a coordinate is stuck against
- -- the shared ceiling. Coarse-to-fine, fixed order and bounded work.
  for _,step in ipairs({8,4,2,1}) do
   for _,from in ipairs(lift) do for _,to in ipairs(lift) do
    if from~=to and exists(from,op) and exists(to,op) and op.override[from]==nil and op.override[to]==nil
@@ -274,13 +261,8 @@ local function fitMains(d,op,out)
  local l1,h1=signedForce('M1',lo1),signedForce('M1',hi1)
  local l2,h2=signedForce('M2',lo2),signedForce('M2',hi2)
  -- For q1=c+d and q2=c-d, choose the priority axis first, then
- -- intersect the two signed motor-force intervals for the other axis.
  if op.curveDrive then
   -- In a qualified moving curve reserve a portion of the common forward
-  -- force, then satisfy differential yaw with the remaining signed budget.
-  -- Both mains stay in their forward quadrant; ordinary yaw feedback may
-  -- not consume all the translation authority. Large tracking errors and
-  -- emergency braking use the existing unrestricted priority branches.
   local minCommon=clamp(common*.55,(l1+l2)*.5,(h1+h2)*.5)
   if C.forwardSign<0 then h1=math.min(h1,0);h2=math.min(h2,0)
    diff=clamp(diff,math.max((l1-h2)*.5,minCommon-h2,l1-minCommon),math.min((h1-l2)*.5,h1-minCommon,minCommon-l2))
@@ -300,7 +282,6 @@ local function fitMains(d,op,out)
  out.M1,out.M2=want1,want2
  if K.feasible(out,op.kinetic,op.override) then return false end
  -- Both mains may have separately fitted inside the same remaining
- -- network room. Optimize against a joint reservation, not late clipping.
  out.M1,out.M2=op.override.M1,op.override.M2
  local best1,best2,bestPrimary,bestSecond=0,0,math.huge,math.huge
  local bestFloor=math.huge
@@ -364,7 +345,6 @@ function M.allocate(d,op)
    local room=K.reservation(op.kinetic,out,'T1')
    local upper=math.min(cap('T1',op),room.T1 or C.sideMax,math.floor(op.assistRPM))
    -- Supplemental T1 fills an outstanding yaw demand. It never replaces
-   -- differential main moment, drives against a side request, or overshoots.
    assistRPM=sign(remaining)*math.min(upper,math.floor(math.abs(fromForce('T1',remaining/op.yawSide))))
    if assistRPM~=0 then out.T1=assistRPM end
   end
@@ -378,8 +358,6 @@ function M.allocate(d,op)
   local liftLimited
   out,use,scale,liftLimited=fitLift(requested,op,held)
   -- The second lift allocation must not sacrifice its attitude authority
-  -- for a previously reserved normal-drive command. Retry only on budget
-  -- pressure; the ordinary unconstrained calibrated path is unchanged.
   if liftLimited and op.kinetic then
    local desired=copy(held);local best,bestUse,bestScale=out,use,scale
    local function score(candidate,pitch,roll)
@@ -414,5 +392,82 @@ function M.allocate(d,op)
   lift={pitchResidual=residual.pitch,rollResidual=residual.roll,collectiveResidual=residual.collective,infeasible=liftInfeasible},utilization=use,liftScale=scale}
  if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical;diag.sideYawCoefficient=op.yawSide;diag.physicalModelVersion=1 end
  return out,diag
+end
+-- Dynamic physical allocation at a fixed 20-tick horizon. Solve a bounded
+function M.dynamicAllocate(d,seed,pose,bearing,caps,budget,now,curve)
+ local result={quality='UNKNOWN',usableForMotion=false,version=2}
+ local com=localCOM(pose)
+ if not com or not bearing or bearing.limited or not budget or not next(budget) then return result end
+ local observed=M.rotorForecast(bearing.rows,seed,0,nil,bearing.time,now)
+ if observed.quality~='MODEL_SHADOW' then return result end
+ local desired={}
+ local side=fromForce('T1',d.side*C.sideSign)
+ local yaw=d.yaw-signedForce('T1',side)*M.sideYawCoefficient(pose)
+ desired.T1=side;desired.M1=fromForce('M1',d.forward*C.forwardSign+yaw*C.yawSign)
+ desired.M2=fromForce('M2',d.forward*C.forwardSign-yaw*C.yawSign)
+ for i,n in ipairs(lift) do
+  desired[n]=C.liftSign[n]*M.rpm(d.collective+4*d.pitch*liftAxes[i][1]+4*d.roll*liftAxes[i][2])
+ end
+ local function zeros()return {0,0,0,0,0,0} end
+ local columns,offset,target,scale={},zeros(),zeros(),zeros()
+ local limits={}
+ local function contribution(axis,r,f)
+  local v={0,0,0};v[axis]=f
+  return {v[1],v[2],v[3],r[2]*v[3]-r[3]*v[2],r[3]*v[1]-r[1]*v[3],r[1]*v[2]-r[2]*v[1]}
+ end
+ for _,n in ipairs(names) do
+  if not A.finite(seed[n]) or not A.finite(desired[n]) then return result end
+  local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
+  local sg=C.liftSign[n] or (kind=='main' and C.forwardSign or C.sideSign)
+  local max=math.min(kind=='lift' and C.liftHigh or kind=='main' and C.mainMax or C.sideMax,caps[kind] or math.huge)
+  local lo,hi=-max,max
+  if kind=='lift' then lo,hi=sg<0 and -max or math.min(C.liftMin,max),sg<0 and -math.min(C.liftMin,max) or max
+  elseif curve and kind=='main' and seed[n]*C.forwardSign>=0 then if C.forwardSign<0 then hi=0 else lo=0 end end
+  limits[n]={lo=math.ceil(lo),hi=math.floor(hi)}
+  if seed[n]<lo or seed[n]>hi then return result end
+  local col=zeros();columns[n]=col
+  local retain=M.rotorResponse(kind,1,0,C.rotorTickHz)
+  for _,suffix in ipairs(C.bearingGroups[n]) do
+   local spec=rotorProfile[suffix];local mount=spec.mount
+   local r={mount[1]+.5-com[1],mount[2]+.5-com[2],mount[3]+.5-com[3]}
+   local perRPM=contribution(spec.axis,r,sg*C.bearingRotationPerRPM*C.rotorForcePerDegree[kind])
+   local existing=contribution(spec.axis,r,observed.rows[suffix].actual)
+   for i=1,6 do
+    col[i]=col[i]+perRPM[i]*(1-retain);offset[i]=offset[i]+existing[i]*retain
+    target[i]=target[i]+perRPM[i]*desired[n];scale[i]=scale[i]+math.abs(perRPM[i])*math.max(1,max)
+   end
+  end
+ end
+ local weights={2,12,3,24,4,24}
+ local function predict(out)
+  local v={table.unpack(offset)}
+  for n,col in pairs(columns) do for i=1,6 do v[i]=v[i]+col[i]*out[n] end end
+  return v
+ end
+ local function cost(v)
+  local error=0
+  for i=1,6 do error=error+weights[i]*((v[i]-target[i])/math.max(1,scale[i]))^2 end
+  return error
+ end
+ if not K.feasible(seed,budget) then return result end
+ local out=copy(seed);local v=predict(out);local initial=cost(v);local best=initial
+ for _=1,4 do
+  for _,n in ipairs(names) do
+   local col=columns[n];local num,den=0,0
+   for i=1,6 do local w=weights[i]/math.max(1,scale[i])^2;num=num+w*col[i]*(target[i]-v[i]);den=den+w*col[i]^2 end
+   local reservation=K.reservation(budget,out,n)
+   local room=reservation[n] or math.huge
+   local lo,hi=math.max(limits[n].lo,-room),math.min(limits[n].hi,room)
+   if den>1e-20 and lo<=hi then
+    local prev=out[n];local nextRPM=clamp(round(prev+num/den),lo,hi)
+    out[n]=nextRPM
+    local nextV=predict(out);local score=cost(nextV)
+    if K.feasible(out,budget) and score<best-1e-12 then v=nextV;best=score else out[n]=prev end
+   end
+  end
+ end
+ result.quality='MODEL_SHADOW';result.horizonTicks=C.rotorTickHz;result.sourceAt=bearing.time
+ result.requestedWrench=target;result.predictedWrench=v;result.baselineCost=initial;result.cost=best;result.candidate=out
+ return result
 end
 return M

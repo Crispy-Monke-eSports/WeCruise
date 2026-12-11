@@ -13,7 +13,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   detail.stoppingDistance=P.stopDistance(s.speed,aBrake,C.brakeDelay)
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
   -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
-  -- No arbitrary referenceSpeed or currentSpeed+2 ceiling on this route.
   local pathDistance=distance
   if g.curvedApproach and A.finite(g.approachRemaining) then
    local moved=A.norm(s.x-g.approachSampleX,s.z-g.approachSampleZ)
@@ -35,8 +34,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if g.brakeOnly then speedGoal=0 end
   if g.travel and not f.precision then speedGoal=speedGoal*clamp((math.cos(math.rad(err))-0.5)/0.5,0,1) end
   -- Seek the maximum currently permitted RPM whenever there is sufficient
-  -- speed headroom. Taper into the smaller of the radar and destination
-  -- stopping envelopes; feedback compensates drag only near that boundary.
   local safeLongCruise=fullPowerCruise
    and not health.degraded and not warning and not hardFault and math.abs(err)<3
    and speedGoal>C.cruiseSpeedMargin and distance>C.approachHeadingLockDistance
@@ -44,7 +41,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if not safeLongCruise then f.cruiseBias=0
   elseif f.lastCruiseGoal and trackingGoal<f.lastCruiseGoal-.05 then
    -- Retain learned drag compensation during small target changes; release
-   -- it quickly only when the actual stopping envelope is shrinking.
    f.cruiseBias=slew(f.cruiseBias or 0,0,C.cruiseBiasRelease,dt)
   end
   f.lastCruiseGoal=safeLongCruise and trackingGoal or nil
@@ -70,7 +66,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
   if g.overlapTurn then
    -- Translation during alignment uses the strict warning thresholds and
-   -- can only advance forward, never add lateral or reverse intent.
    if warning or health.degraded or hardFault then forwardTarget=0 else forwardTarget=math.max(0,forwardTarget) end
    sideTarget=0
   end
@@ -80,8 +75,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local cap=math.min(driveCap,(g.travel or g.brakeOnly or g.localTranslation) and C.mainMax or 24)*turnScale
   local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly and not g.arrivalAligned and not g.arrivalPrecision and not g.searchMovement and not g.radarHold
   -- T1 has its own budget: the longitudinal precision ramp must not cap
-  -- a guarded lateral relocation. Keep the existing cruise, brake and
-  -- fine-docking budgets; withdraw extra authority on stability warning.
   strongSide=localSide and not warning and not health.degraded and not hardFault and driveCap>0
   local sideCap=strongSide and C.localSideRPM or math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
   appliedSideCap=sideCap
@@ -90,7 +83,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local demand=(g.travel and 120 or precisionGain)*forwardError
   if g.curvedApproach and not emergencyBrake then
    -- Ordinary drag compensation preserves speed without demanding a large
-   -- steady error. Safety caps below still dominate this nominal reference.
    local gain=model and model.mainForward
    gain=A.finite(gain) and math.min(gain,C.approachForwardRPMPerSpeed) or C.approachForwardRPMPerSpeed
    demand=demand+clamp(gain*forwardTarget,0,cap)
@@ -99,12 +91,9 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   if cruiseBiasActive then
    local bias=f.cruiseBias or 0
    -- PI drag compensation: preserve the steady-state RPM across the target
-   -- speed, with anti-windup at the allocation cap. Do not reset on each
-   -- overshoot; that was the recurring acceleration/coast cycle.
    local dragGain=model and model.mainForward
    if A.finite(dragGain) and not g.testStage and not g.reverseAuthorized and not g.brakeOnly and not emergencyBrake then
     -- Replace, do not add to, the fallback PI bias when the calibrated
-    -- drag fit is available. Fade before the protected speed ceiling.
     local factor=math.sqrt(clamp(C.localSideReferenceFactor/P.factor(s),.5,2))
     local headroom=clamp((speedGoal-s.speed)/C.cruiseSpeedMargin,0,1)
     local actual=math.max(0,(f.appliedMain or 0)*C.forwardSign)
@@ -121,26 +110,19 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    demand=demand+bias
    if forwardError>0 then
     -- Full allowed thrust outside the transition band, smoothly reduced
-    -- inside it. The learned attitude cap, differential yaw allocation
-    -- and motor slew limits continue to apply downstream.
     cruisePowerFraction=clamp((speedGoal-s.speed-C.cruiseSpeedMargin)/C.cruiseSpeedMargin,0,1)
     demand=math.max(demand,cap*cruisePowerFraction)
    end
   end
   -- Only the explicit experimental acceleration goal requests a step to
-  -- full available power. Latest protected speed, stability and allocation
-  -- still apply; the normal cruise feedback and gains remain unchanged.
   if safeLongCruise and g.testStage=='ACCEL' and g.testAccelMethod=='STEP' and s.speed<speedGoal-.15 and forwardError>0 then
    demand=cap;detail.testFullPower=true
   end
   detail.forwardDemandBeforeLimit=demand;f.previousForwardDemand=demand
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
-  -- demand immediately if already at/above the available envelope.
   if g.travel and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) then m=C.forwardSign*math.min(0,m*C.forwardSign) end
   -- Controlled service counter-thrust for a shrinking destination envelope;
-  -- actual force is still limited by stability and the live motor allocation.
-  -- No reverse acceleration is introduced at rest.
   local brakeGoal=g.curvedApproach and hardSpeed or speedGoal
   if g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0 then
    m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-brakeGoal)/1.2,0,1)))
@@ -148,8 +130,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local sideFF=0
   if strongSide and math.abs(sideTarget)>.001 then
    -- Isolated tests show asymmetric lateral drag. Use only a fraction of
-   -- the estimated steady RPM, pressure/load corrected, so the feedback
-   -- does not have to create a large steady velocity error.
    local gain=sideTarget>0 and C.localSideFFPositive or C.localSideFFNegative
    local dragGain=model and (sideTarget>0 and model.sidePositive or sideTarget<0 and model.sideNegative)
    if A.finite(dragGain) and not g.testStage and not emergencyBrake then
@@ -168,7 +148,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
   end
   -- Use the same signed stopping demand for local/approach motion on each
-  -- axis. Near zero, avoid chasing noise or converting braking to thrust.
   if (g.localTranslation or g.reverseCorrection or g.overlapBrake) and not emergencyBrake then
    local function counter(velocity,target,output,maxRPM)
     local magnitude=math.abs(velocity)
@@ -185,8 +164,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the
-   -- measured body-axis velocity, taper near zero, never initiate reverse
-   -- travel. The degraded/hard-fault caps and final yaw mixer still apply.
    emergencyBrakeFraction=clamp((math.abs(along)-C.emergencyBrakeReleaseSpeed)/(C.emergencyBrakeFullSpeed-C.emergencyBrakeReleaseSpeed),0,1)
    m=-C.forwardSign*(along<0 and -1 or 1)*driveCap*emergencyBrakeFraction
   end
@@ -210,20 +187,17 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
  if hard then f.main,f.side=0,0 else
   if emergencyBrake then
    -- Do not spend ~11 seconds slewing from zero to maximum counter-thrust.
-   -- Exit braking immediately at low speed; normal slew resumes afterwards.
    f.main=m
   else
    f.main=slew(f.main,m,math.abs(m)<math.abs(f.main) and C.mainFall or C.mainSlew*accelScale,dt)
   end
   -- Never keep driving an already overspeed lateral axis while slewing
-  -- toward braking. A sign reversal then uses the normal bounded ramp.
   if strongSide and t*f.side<=0 and math.abs(f.side)>0 and
    math.abs(detail.sideVelocity or 0)>=math.abs(detail.sideTarget or 0) and
    f.side*C.sideSign*(detail.sideVelocity or 0)>0 then f.side=0 end
   f.side=slew(f.side,t,strongSide and C.localSideSlew or C.sideSlew,dt)
   f.main=clamp(f.main,-driveCap,driveCap)
   -- Revoke high lateral authority in the same tick when entering a lower
-  -- envelope. Ordinary commands retain their existing slew.
   f.side=clamp(f.side,-appliedSideCap,appliedSideCap)
  end
  detail.mainAfterSlew=f.main;detail.sideAfterSlew=f.side

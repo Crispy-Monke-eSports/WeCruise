@@ -6,7 +6,6 @@ function V.floorY(s)
  return C.seaLevelY+C.seaClearance+(low and math.max(0,-low) or C.seaHullOffset)
 end
 -- One stopping model for sea floor, arrival and gas planning. Actual
--- acceleration is diagnostic, not permission to assume faster braking.
 function V.stopping(s,gap,climbing,delay)
  local reserve=P.lift(s)
  local a=(climbing and C.climbBrake or C.descentBrake)*P.factor(s)
@@ -36,24 +35,18 @@ local function protected(s,g)
   safe.descentLimit=math.min(safe.descentLimit or safe.vlimit or C.descentNear,cap)
   safe.arrivalBraking=braking
   -- The live approved height covers both the requested center clearance
-  -- and observed hull/rotor clearance. Never vent lift while below it.
   safe.arrivalClearanceRecovery=A.finite(safe.arrivalApprovedY) and s.y<safe.arrivalApprovedY or nil
   if safe.arrivalClearanceRecovery then safe.descentLimit=0 end
   -- If a fresh safe bound is above us, allow a slow corrective climb,
-  -- provided overhead radar and the sea-floor guard have not blocked it.
   if safe.y>s.y and not safe.radarClimbBlocked then safe.climbLimit=math.max(safe.climbLimit or 0,C.descentNear) end
  elseif safe and (safe.arrivalRecovery or safe.arrivalCorrection) and safe.descentLimit==0
    and A.finite(safe.y) and safe.y>s.y then
   -- Alignment/repositioning can need the exact same clearance restoration
-  -- before the actual landing is authorized. Do not lose the gas interlock
-  -- merely because the previous descent lost alignment.
   safe.arrivalClearanceRecovery=true
  end
  return safe
 end
 -- Preserve the mission/clearance; apply the floor to its actuator goal. A submerged
--- ship may climb for safety but cannot translate/turn toward an unauthorized route.
--- Copy rather than mutating the shared goal observed by the other Core workers.
 function V.protect(s,g)
  local floor=V.floorY(s)
  local below=s.y<floor
@@ -71,8 +64,6 @@ function V.protect(s,g)
  return protected(s,safe)
 end
 -- One fill guard for the planner, per-burner write path and live lease.
--- Include the commanded hold height: the fast loop may already be climbing
--- to restore its margin before measured clearance crosses the lower bound.
 function V.arrivalGasHold(s,g)
  return not not (g and (g.arrivalClearanceRecovery or (g.arrivalAligned and (g.arrivalBraking
   or (g.descentLimit==0 and A.finite(g.y) and g.y>s.y)))))
@@ -98,8 +89,6 @@ function V.limits(s,y,arrival)
   if radar and A.finite(radar.time) and s.time>=radar.time and s.time-radar.time<=1
    and gaps.ready and A.finite(gaps.up) and gaps.up>15 and s.tilt<2 then
    -- Keep the documented cruise-independent hard cap. Use measured ascent
-   -- and good spare command authority only to recover a small amount of
-   -- the conservative clearance-based reduction; shrink near plateau.
    local lift=A.clamp(reserve.headroom/4,0,1)
    if A.finite(reserve.observedAcceleration) and reserve.observedAcceleration>0 and s.vyWorld>.25
     and A.finite(reserve.gasVolume) and reserve.gasVolume>=10000 then
@@ -119,16 +108,12 @@ function V.limits(s,y,arrival)
  if not agl then sink=math.min(sink,C.descentNear) end
  local angular=math.max(math.abs(s.pitchRate or 0),math.abs(s.rollRate or 0))
  -- A brief rate excursion with near-level attitude and abundant observed
- -- vertical stopping room is a regulation disturbance, not a landing risk.
  local gaps=R.clearances(s);local _,_,stop=V.stopping(s,math.huge,false,C.seaBrakeDelay+C.gasInterval)
  local clear=not arrival and s.tilt<1 and angular<3 and gaps.ready and A.finite(gaps.down) and gaps.down>C.maneuverMinClearance+stop and s.y-V.floorY(s)>stop+C.descentCushion
  if s.tilt>2 or angular>1 and not clear then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
 end
 -- Use the ordinary regulator for reacquisition, not a second controller.
--- No destination movement or descent is granted by this goal. Current
--- velocity is actively arrested and altitude is held at the first valid
--- post-gap observation, with the usual radar/sea-floor checks.
 function V.recoveryGoal(s,y,verticalOnly)
  local target=math.max(A.finite(y) and y or s.y,V.floorY(s))
  local up=V.limits(s,target,false)
@@ -141,10 +126,8 @@ function V.recoveryGoal(s,y,verticalOnly)
   noTranslate=verticalOnly or nil,recoveryFillOnly=verticalOnly or nil}
 end
 -- A mild overspeed well clear of the landing surface needs braking, not
--- a commanded climb. Both the gas and fast loops use this exact goal.
 function V.liftRecoveryGoal(s,recovery,intentGoal)
  -- Mild transit overspeed is a vertical brake, not a new destination or
- -- climb. Retain the current route only through the ordinary live guard.
  if recovery.transit and intentGoal and intentGoal.transitDescent then
   local g={};for k,v in pairs(intentGoal) do g[k]=v end
   g.climbLimit=0;g.descentLimit=0;g.recoveryArrestOnly=true;g.recoveryFillOnly=true;g.transitArrest=true
@@ -157,7 +140,6 @@ function V.liftRecoveryGoal(s,recovery,intentGoal)
  return g
 end
 -- A recovery overlay cannot survive route revocation or generation change.
--- Use a wider entry band than exit to avoid speed/attitude oscillation.
 function V.liftRecovery(previous,s,intent,ctx,now)
  if not ctx.movementAuthorized or ctx.holdPending or ctx.faultLatched or ctx.recovery or ctx.bootResume
   or not intent or intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil
@@ -168,8 +150,6 @@ function V.liftRecovery(previous,s,intent,ctx,now)
  local overspeed=s.vyWorld<-math.max(.55,permitted+.25)
  if not previous and not overspeed then return nil end
  -- Only use the gentler response during a still-authorized descent with
- -- room to stop above the normal approach cushion. Escalation is one-way
- -- until the existing stability dwell releases the recovery.
  local protectedY=g.arrivalApprovedY
  local live=V.protect(s,g);local gaps=R.clearances(s)
  local transit=g.transitDescent and live and not live.radarHold and not live.radarDescentBlocked
@@ -195,8 +175,6 @@ function V.liftRecovery(previous,s,intent,ctx,now)
   y=math.min(C.guardY,s.y+math.min(1,stopping))
  end
  -- An arrest-only correction may rejoin a live, safely stoppable
- -- descent once back inside its permitted envelope. Emergency recovery
- -- still requires near-zero sink and its full stability dwell.
  local stable=not overspeed and (s.vyWorld>=-.10 or arrestOnly and not transit and s.vyWorld>=-permitted)
   and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
  local since=stable and (previous and previous.since or now) or nil
@@ -209,7 +187,6 @@ function V.arrivalSafe(s,g)
  local r=s.radar
  if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end
  -- A radar hold may rewrite the actuator target to the present position.
- -- Descent authorization must still refer to the real destination.
  return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.max(math.abs(s.yawRate),s.motionBounds and s.motionBounds.yaw or 0)<=C.arrivalYawRate
   and A.norm((g.arrivalX or g.x)-s.x,(g.arrivalZ or g.z)-s.z)<=1 and math.max(s.speed,s.motionBounds and s.motionBounds.speed or 0)<=C.arrivalAlignSpeed and s.tilt<=2
 end
@@ -223,7 +200,6 @@ function V.goal(s,g)
  if g.arrivalAligned then local _,liveDown=V.limits(s,g.y,true);down=math.min(down,liveDown) end
  if g.transitDescent then
   -- Slow smoothly toward the buffered transit altitude. The fourth return
-  -- is the continuous nominal stopping curve, not the emergency trigger.
   local _,_,_,cap=V.stopping(s,s.y-g.y,false,C.seaBrakeDelay+C.gasInterval)
   down=math.min(down,C.transitSinkMax,cap)
  end
@@ -231,7 +207,6 @@ function V.goal(s,g)
  return A.clamp(C.altitudeKp*(math.max(g.y,V.floorY(s))-s.y),-down,up)
 end
 -- One qualification contract for the live gas worker. Legacy offline fixtures
--- without a generation are not treated as live authority.
 function V.controlDiag(diag,s,g,generation,now)
  if not diag or not s or not g or not A.finite(diag.controlTime) or not A.finite(now)
   or now<diag.controlTime or now-diag.controlTime>C.gasControlMaxAge
@@ -242,7 +217,6 @@ function V.controlDiag(diag,s,g,generation,now)
  return diag
 end
 -- Shared deficit policy for gas planning and the live write lease.
--- A clipped collective is not evidence that the ship has excess buoyancy.
 function V.liftDeficit(s,g,diag,desired)
  if not s or not g or not A.finite(g.y) then return false,false,nil,false end
  desired=desired or V.goal(s,g)
@@ -266,7 +240,6 @@ function V.ramp(old,target,dt)
  return A.slew(old,target,C.verticalAccel,dt)
 end
 -- A single committed fast-loop reference. Jerk-limited acceleration away
--- from zero for transit; reductions of safety/stop envelopes are immediate.
 function V.reference(old,oldAccel,target,dt,transit)
  old=old or 0;oldAccel=oldAccel or 0
  if not transit then local v=V.ramp(old,target,dt);return v,(v-old)/math.max(dt,.001) end

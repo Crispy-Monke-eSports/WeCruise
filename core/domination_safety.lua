@@ -1,5 +1,4 @@
 -- Safety Supervisor: evaluates current observations and expiring navigation
--- proposals. It never writes mission state or hardware.
 local C=require('domination_config')
 local A=require('domination_math')
 local V=require('domination_vertical')
@@ -10,7 +9,6 @@ local Estimator=require('domination_estimator')
 local Test=require('domination_test_flight');local Mix=require('domination_mixer')
 local S={};S.__index=S
 -- Never trust a marker on an incoming goal. Only Core's current authorized
--- mission stage can grant an experimental actuator mode.
 local function experimentalMode(g,ctx,h,now,intent)
  if g and ctx.movementAuthorized and not ctx.faultLatched and not ctx.bootResume
   and not ctx.holdPending and not ctx.recovery and not h.blockDrive and not h.gyroFault
@@ -26,7 +24,6 @@ local function experimental(g,ctx,h,now,intent)
 end
 function S.liftRecovery(previous,pose,intent,ctx,now)
  -- A campaign label is not an actuator override. Only a live, authorized
- -- destructive pulse bypasses the normal sink response.
  if experimentalMode(intent and intent.goal,ctx,ctx.health or {},now,intent) then return nil end
  return V.liftRecovery(previous,pose,intent,ctx,now)
 end
@@ -37,8 +34,6 @@ end
 local function recoveryGoal(p,ctx)
  local y=ctx.recovery and ctx.recovery.y or ctx.resumeAltitude or p.y
  -- The first sample has no verified velocity; never command counterthrust
- -- from a fabricated derivative. No active braking for a fault or a
- -- non-authorized/pending plan.
  if ctx.activeRoute and not ctx.faultLatched and not ctx.holdPending and p.hasPoseInterval~=false then
   return V.recoveryGoal(p,y)
  end
@@ -136,7 +131,6 @@ function S:evaluate(pose,intent,ctx,now)
 end
 function S:view() return self.last end
 -- Recheck the lease at each actuator write. A newer radar scan can invalidate
--- a previously feasible command, without requiring identical scan IDs.
 function S.valid(d,pose,generation,now,health,out)
  if not d or d.generation~=generation then return false,'GENERATION' end
  if not Estimator.fresh(pose,now) then return false,'POSE_INVALID_OR_STALE' end
@@ -144,7 +138,6 @@ function S.valid(d,pose,generation,now,health,out)
  if pose.poseRevision~=d.poseRevision then return false,'POSE_REVISION' end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
  -- Intentional crash pulses are not collision-limited. Pose freshness,
- -- real hardware health and the generation lease above remain mandatory.
  if d.goal and d.goal.testActuation then return true end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
@@ -157,8 +150,6 @@ function S.valid(d,pose,generation,now,health,out)
      local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
      local velocity=({fore=forward,aft=-forward,port=side,starboard=-side})[n]
      -- Small changes far outside current motion cannot exhaust the
-     -- reaction-inclusive envelope during this short, bounded lease.
-     -- No relaxation at low clearance or for absent evidence.
      if not demand or demand>1e-8 and math.max(0,velocity)+C.leaseSpeedReserve>=limit then return false,'AXIS_LIMIT_'..n end
     end
    end
@@ -190,7 +181,6 @@ function S.gasGoal(pose,intent,ctx,now)
  if not Estimator.fresh(pose,now) or ctx.holdPending then return nil end
  if ctx.faultLatched or (ctx.movementAuthorized and ctx.liftRecovery and ctx.liftRecovery.generation==ctx.generation) then
   -- Gas authority is isolated from propulsion and is fill-only. A failed
-  -- attitude sensor or large tilt makes the upward path unverifiable.
   if not pose.hasPoseInterval or pose.tilt>=4 then return nil end
   local g=ctx.faultLatched and faultRecoveryGoal(pose,ctx) or V.liftRecoveryGoal(pose,ctx.liftRecovery,intent and intent.generation==ctx.generation and now<=intent.validUntil and intent.goal or nil)
   local safe=V.protect(pose,g)
@@ -218,7 +208,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if correcting then
   local safe=S.gasGoal(pose,latest,ctx,now)
   -- Reconciliation itself cannot grant fill authority. Require a live
-  -- clearance on every write and forbid it once the route is on HÅLL.
   if not safe or not increasing or safe.radarClimbBlocked or safe.testActuation
    or (not ctx.movementAuthorized and not safe.recoveryFillOnly) then return false end
   local radar=pose.radar;local gaps=R.clearances(pose)
@@ -230,8 +219,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   return not not (increasing~=false and safe and safe.recoveryFillOnly)
  end
  -- Recovery gas has no navigation intent; Core's generation lease and
- -- the current recovery goal are its authority. Recheck before each
- -- yielding write, and revoke it immediately on HOLD/fault/resume.
  if g and g.recoveryHold and (ctx.recovery or ctx.bootResume) then
   local safe=S.gasGoal(pose,nil,ctx,now)
   if not safe or not safe.recoveryHold then return false end
@@ -242,8 +229,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if not original or not latest or original.generation~=ctx.generation
   or not A.finite(original.validUntil) then return false end
  -- A yielding peripheral batch may cross an intent renewal. A NEW fresh
- -- same-generation intent can revalidate ordinary gas authority, within
- -- one gas interval; the live clearance and direction checks below remain.
  if now>original.validUntil and (latest==original or not ctx.movementAuthorized
   or now>original.validUntil+C.gasInterval or not A.finite(latest.validUntil)
   or latest.validUntil<=original.validUntil or now>latest.validUntil
@@ -254,7 +239,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if g.testActuation then return true end
  if increasing==false and V.liftDeficit(pose,safe,V.controlDiag(ctx.liftDiagnostic,pose,safe,ctx.generation,now)) then return false end
  -- Recheck after each yield: a fill plan from just before the threshold
- -- must not keep venting once the live clearance demands recovery.
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
  if increasing==true and safe.radarClimbBlocked then return false end
  if increasing==false and (safe.seaRecovery or safe.recoveryFillOnly
@@ -267,7 +251,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if increasing==true and pose.vyWorld<-.12 and not safe.radarClimbBlocked then
   local permitted=math.max(0,-V.goal(pose,safe))
   -- Only actual arrest, not ordinary authorized sinking, can override
-  -- a changed downward target. Match the slow loop's braking envelope.
   if safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery or safe.recoveryFillOnly
    or -pose.vyWorld>math.max(.5,permitted+.15) then return true end
  end
@@ -277,7 +260,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   if not old or old.radarDescentBlocked or not old.transitDescent then return false end
  end
  -- Revoke a materially changed vertical target before expiry as well.
- -- A genuine sink-arrest fill was handled above.
  if increasing==true and A.finite(g.y) and A.finite(safe.y)
   and g.y-safe.y>C.gasGoalMatchTolerance and safe.y<pose.y then return false end
  if increasing==false and A.finite(g.y) and A.finite(safe.y)
@@ -286,8 +268,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  -- Do not keep descending toward a superseded lower target.
  if g.y and g.y<pose.y then
   -- Compare the physical lower bound, not a slightly different buffered
-  -- planner target. A fresh protective rise or newly required braking
-  -- still invalidates the batch immediately.
   local bound=g.arrivalAligned and safe.arrivalApprovedY or safe.y
   if not A.finite(bound) or (g.arrivalAligned and bound>g.y) or (not g.arrivalAligned and bound>g.y+C.gasGoalMatchTolerance)
    or (safe.descentLimit==0 and g.descentLimit~=0)

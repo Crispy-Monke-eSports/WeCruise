@@ -1,5 +1,4 @@
 -- Controlled Minecraft measurement campaign. Legacy test states remain
--- readable for recovery and replay; new Bridge requests never select them.
 local A=require('domination_math');local C=require('domination_config')
 local R=require('domination_radar');local P=require('domination_performance');local V=require('domination_vertical')
 local T={version=5,radius=1200,seconds=3600}
@@ -13,7 +12,6 @@ function T.measuring(q) return q and q.campaign==T.measurementCampaign end
 local latestEvidence='163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b'
 local stages={TRANSIT=true,CLIMB=true,BAND=true,YAW_AB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
 -- A/B comparisons use the same nominal speed and alternating directions.
--- Store actual entry speed and achieved power: never compare unlike runs blindly.
 local targets={6,6,6,6}
 local normalMethod={accel='NORMAL',brake='NORMAL',turn='NORMAL'}
 local methods={
@@ -23,8 +21,6 @@ local methods={
  {accel='PI',brake='COAST',turn='FAST'}
 }
 -- All entries are fixed onboard policy, never arbitrary motor orders from Bridge.
--- The final trial deliberately allows impact. It runs last because recovery
--- and a return to the base may no longer be physically possible.
 local trials={
  {name='FULL_FORWARD',seconds=90},{name='FULL_BRAKE',seconds=60},
  {name='YAW_PORT',seconds=20},{name='YAW_STARBOARD',seconds=20},
@@ -63,7 +59,6 @@ function T.motorOverride(mode)
  elseif mode=='YAW_STARBOARD' then yaw(1)
  elseif mode=='SIDE_PORT' or mode=='SIDE_STARBOARD' then
   -- Isolate T1: no main propulsion or differential yaw can mask its
-  -- thrust or yaw moment. Retain the normal vertical/attitude regulator.
   out.M1=0;out.M2=0
   out.T1=(mode=='SIDE_PORT' and -1 or 1)*C.sideSign*C.sideMax
  elseif mode=='PITCH_UP' then lift(1,0)
@@ -107,7 +102,6 @@ function T.atBase(s)
  return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and hover>=1-1e-6 and hover<=1+.35 and T.eligible(s)
 end
 -- A named follow-up campaign defines the allowed order. The journal only
--- removes matching recorded trials; it cannot add or reorder any manoeuvre.
 local campaign='free-air-followup'
 local followupOrder={9,10,11,12,13,14,15,19,20,21,22,18,23}
 function T.remainingPlan(completed)
@@ -189,7 +183,6 @@ function T.abort(m,s,reason)
  if not q or q.stage=='RETURN' or q.stage=='ABORT' then return end
  if q.stage=='TRANSIT' then
   -- No experimental motion has started. Continue only the ordinary
-  -- authorized route to base, without starting experiments after interruption.
   stage(q,s,'RETURN');q.reason=reason;return
  end
  stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
@@ -212,7 +205,6 @@ function T.interruptOverstress(m,s)
  return true
 end
 -- Rebase monotonic timers after a computer reboot. Keep completed results
--- and the authorized destination; never resume a raw actuator pulse blindly.
 function T.resume(m,s)
  local q=m.testFlight
  if not q or q.stage=='RETURN' then return false end
@@ -236,14 +228,10 @@ function T.resume(m,s)
   nextStage='TRIAL_RECOVER';nextY=C.cruiseY
  elseif nextStage=='NAV_CRAB' or nextStage=='NAV_TURN' or nextStage=='NAV_FORWARD' then
   -- Keep journal ordinals and completed measurements. Restart only the
-  -- interrupted leg from a fresh, settled pose, with a new timer and target.
-  -- For turn-then-forward, keep the heading of the original comparison,
-  -- not the possibly half-turned heading at the time of the reboot.
   q.nav={restarted=true,restartHeading=nextStage~='NAV_CRAB' and q.nav and q.nav.heading or nil}
   nextStage='NAV_PREP'
  elseif nextStage=='ACCEL' or nextStage=='BRAKE' or (T.measuring(q) and nextStage=='TURN') then
   -- Incomplete acceleration/braking pairs are not valid measurements.
-  -- Repeat only this pair after revalidation, preserving completed pairs.
   q.peak=0;q.brakeX=nil;q.brakeZ=nil;q.brakeSpeed=nil
   q.turnResult=nil;q.accelResult=nil;q.entry=nil;q.steady=nil;q.capSince=nil
   if T.measuring(q) then q.bandX=s.x;q.bandZ=s.z;nextStage='BAND' else nextStage='TURN' end
@@ -257,8 +245,6 @@ function T.resume(m,s)
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
 -- Destructive pulses are deliberately unprotected. Settling is useful
--- for reproducibility, but neither an altitude nor a flight envelope is
--- an admission condition. Limit waiting rather than abandoning the campaign.
 local function trialSettled(s,q)
  return stopped(s) or s.time-q.stageSince>=10
 end
@@ -268,7 +254,6 @@ local function nextTrial(q)
   return nil
  end
  -- Complete the remaining actuator experiments before the deliberate
- -- loss-of-lift trials, retaining their historic numeric identities.
  if q.priorResultsCommit==latestEvidence then
   if q.repeatLowAltitude and q.trial==modes.FULL_LIFT then return modes.OVERDRIVE_BANK_PORT end
   if q.trial==modes.OVERDRIVE_PITCH_DOWN then return modes.GAS_DRAIN end
@@ -340,8 +325,6 @@ end
 function T.step(m,s,gas,diag,now)
  local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
  -- Do not advance to another experimental pulse while a network is
- -- still overloaded. Core will interrupt an active pulse once; this
- -- guard avoids spending a subsequent trial on a non-running motor.
  if diag and diag.transientOverstress and q.stage~='YAW_AB' then
   m.message='TEST KINETIC RECOVERY';return V.recoveryGoal(s,math.max(s.y,q.y))
  end
@@ -366,7 +349,6 @@ function T.step(m,s,gas,diag,now)
   local phase=q.stage
   if measuring then
    -- Do not continue a comparison on a different corridor, an unknown
-   -- clearance, or invalid physics. Keep the failed leg and return normally.
    if #q.results<q.index and (phase=='BAND' or phase=='TURN' or phase=='ACCEL' or phase=='BRAKE') then
     q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
      seconds=math.max(0,s.time-q.stageSince),distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z)),
@@ -387,7 +369,6 @@ function T.step(m,s,gas,diag,now)
   local nav=phase=='NAV_PREP' or phase=='NAV_CRAB' or phase=='NAV_TURN' or phase=='NAV_FORWARD'
   if reason~='TEST_TIME_LIMIT' and (comparison or nav or phase=='UP' or phase=='DOWN') then
    -- Keep the controlled method's protective envelope (it is what we are
-   -- measuring), but never turn its inability to finish into a campaign abort.
    if comparison then
     if #q.results<q.index then
      q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
@@ -427,8 +408,6 @@ function T.step(m,s,gas,diag,now)
   m.phase='ALT_HOLD'
   local g=V.recoveryGoal(s,q.y);g.testIndex=q.index;if measuring then g.measurementStage=q.stage else g.testStage=q.stage end
   -- No raw actuator override is legal here. Verify fresh observations and
-  -- settle before issuing a new stage goal; saturation at the measured
-  -- vertical ceiling is not a reason to block the vertical trial forever.
   local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN' or (measuring and q.resumeStage=='BAND')
   local trialResume=q.resumeStage=='TRIAL_PREP' or q.resumeStage=='TRIAL_RECOVER'
   if trialResume then g.testSettle=true end
@@ -451,7 +430,6 @@ function T.step(m,s,gas,diag,now)
   m.message='TEST REVALIDATE';return g
  end
  -- Active destructive pulses deliberately tolerate attitude, low clearance and
- -- loss of reserve. A real Core/pose/hardware failure still revokes authority.
  if T.experimental(q.stage) then
   if q.version~=T.version then return abort('TEST_VERSION_CHANGED') end
   if not trial then return abort('INVALID_TRIAL') end
@@ -463,7 +441,6 @@ function T.step(m,s,gas,diag,now)
   q.trialPeakSink=math.max(q.trialPeakSink or 0,-s.vyWorld)
   q.trialMinY=math.min(q.trialMinY or s.y,s.y)
   -- A near-contact reading after a substantial fall is evidence of contact,
-  -- not an assertion that the mod physically destroyed the ship.
   local contact=q.trialY and q.trialY-s.y>10 and gaps.down and gaps.down<=.3
   local h=math.rad(s.heading)
   local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
@@ -492,14 +469,10 @@ function T.step(m,s,gas,diag,now)
   m.message='TEST '..q.stage;return g
  end
  -- Best-effort recovery before the next destructive pulse. The repeat
- -- campaign gives altitude restoration extra time, not an indefinite gate.
- -- No clearance, reserve or stability prerequisite for the next pulse. The Core's pose/authority/actuator
- -- leases still decide whether a command can actually be delivered.
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   local latest=q.campaign==campaign or q.priorResultsCommit==latestEvidence
   -- Restore altitude after a large drop, without making successful
-  -- recovery an admission condition. Avoid descending from FULL_LIFT.
   if latest then
    q.recoveryY=q.recoveryY or math.max(C.cruiseY,A.clamp(s.y,C.minY,C.guardY))
   end
@@ -540,8 +513,6 @@ function T.step(m,s,gas,diag,now)
  end
  local vertical=q.stage=='UP' or q.stage=='DOWN' or (measuring and q.stage=='BAND')
  -- Collective saturation is a useful result of a vertical performance test,
- -- not by itself a reason to cancel the rest of the experiment. Real tilt,
- -- severe controller conditions, missing telemetry and corridor checks remain.
  if not good and not vertical and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and (not room(s,gaps) or range(s)>T.radius) then
   if s.time-q.stageSince<10 then local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true;return g end
@@ -581,7 +552,6 @@ function T.step(m,s,gas,diag,now)
   local probe=q.yawProbe
   if not probe then
    -- Repeat an interrupted turn only after safely returning to its original
-   -- heading. That setup turn is not included in the measured interval.
    g.heading=startHeading;g.alignTurn=true
    q.yawAdmission=admission(q.yawAdmission,stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1)
    q.yawPrep=q.yawAdmission.since;q.prepBlocker=q.yawAdmission.reason
@@ -707,7 +677,6 @@ function T.step(m,s,gas,diag,now)
   -- Experimental vertical target remains inside the observed corridor.
   if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
   -- An unreachable altitude is a measured outcome, not a failed mission.
-  -- Require sustained near-zero vertical motion AND no meaningful progress.
   local p=q.verticalProgress
   if not p then
    p={startY=s.y,bestY=s.y,anchorY=s.y,progressSince=s.time,peakSpeed=0}

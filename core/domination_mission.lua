@@ -37,7 +37,6 @@ function M.clearance(m,id,s)
  return true,'Departure cleared'
 end
 -- Use a local maneuver only when fresh full-direction observations already
--- establish braking/translation room. Otherwise use ordinary departure.
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
@@ -90,7 +89,6 @@ function M.authorizeSearch(m,data,utc)
  return true,'Alternative search and arrival authorized'
 end
 -- Reacquire an already authorized route with a fresh pose and radar.
--- Never restore stale descent permission or rotate during a renewed climb.
 function M.resume(m,s)
  if not m.dest then return end
  m.routeV2=nil;Path.route(m,s)
@@ -133,7 +131,6 @@ function M.resume(m,s)
   local routeY=P.cruise(m)
   local course=dist>.1 and math.deg(math.atan2(m.dest.x-s.x,m.dest.z-s.z)) or s.heading
   -- Restore a buffered transit approach only after fresh geometry proves
-  -- its complete remaining vertical corridor. Never restore final descent.
   if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
    and finite(savedApproach) and Guidance.terrain(s) and s.speed<=C.approachDescentSpeed+.1
    and Guidance.resumeCorridor(s,m.dest,course) then
@@ -145,7 +142,6 @@ function M.resume(m,s)
    end
   end
   -- A verified en-route restart need not repeat takeoff. Lost evidence
-  -- falls back to the original guarded reacquisition.
   if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
    and not m.avoidBlocked and math.abs(s.y-routeY)<=P.departTolerance()
    and math.abs(s.vyWorld or 0)<=.25 and s.tilt<2 and math.abs(s.yawRate or 0)<=.5
@@ -164,8 +160,6 @@ function M.step(m,s,gas,diag,now,searchClock)
   m.phase='ARRIVED';m.arrivalDecisionId=nil
   if m.avoid or m.avoidBlocked then D.reset(m,true) end
   -- Same existing one-block reapproach threshold, not a new flight.
-  -- Require observed terrain, complete fresh directional gaps, live physics
-  -- and clearance for the entire vertical maneuver before beginning.
   local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
   if dist>1 and Guidance.terrain(s) and P.physics(s,now) and not s.brakeUnavailable then
    local gaps=R.clearances(s)
@@ -185,7 +179,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  end
  P.update(m,s,gas,diag,V.floorY(s),now)
  -- A low-route candidate is not a map. If live forward terrain blocks
- -- it, return to the original high route only through a guarded climb.
  if m.dynamicCruise and not m.approachCurve and not m.approachCurvePause and not m.testFlight and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then
   local gaps=R.clearances(s);local terrain=false
   for n,h in pairs(s.radar and s.radar.hits or {}) do if n:match('^fore_') and h.kind=='terrain' then terrain=true end end
@@ -210,14 +203,11 @@ function M.step(m,s,gas,diag,now,searchClock)
   m.message=m.performance or 'Lift reserve unavailable'
   if m.phase~='DEPART' then
    -- Keep horizontal motion inhibited until altitude and reserve are both
-   -- ready. From above cruise height this requires a vertical way back:
-   -- clamping y to the current height would make the release unreachable.
    local recoveringDown=m.reserveReady and s.speed<=.15 and not s.brakeUnavailable
     and not (g.avoidance or g.searchMovement or g.arrivalAligned or g.noTranslate or g.radarHold)
     and finite(g.y) and g.y<s.y and finite(g.descentLimit) and g.descentLimit>0
    if recoveringDown then
     -- Stay below the reserve check's 0.25 b/s settling boundary. The normal
-    -- hull, sea-floor and actuator guards still have final say.
     g.descentLimit=math.min(g.descentLimit,.20)
     m.message='Lift reserve restored - descending before continuing'
    else
@@ -229,8 +219,6 @@ function M.step(m,s,gas,diag,now,searchClock)
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
  -- Ordinary flight always shares one fast vertical reference and slow
- -- collective offload, including pauses/realignment. This flag grants no
- -- motion authority; the live guard can still revoke climb or descent.
  if g and m.dest and not m.testFlight and not m.siteSearch and not g.recovery and not g.seaRecovery
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN' or m.phase=='DESCEND') then
   g.verticalCoordinated=true
@@ -242,17 +230,12 @@ function M.step(m,s,gas,diag,now,searchClock)
  Path.describeRoute(m,s,g)
  if m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
  -- Only commit completion after the final actuator safety guard has accepted
- -- the goal; otherwise the blackbox could record arrived without its event.
- -- A lateral hold is not itself a failed stationary landing: a dockside
- -- obstacle may prohibit motion without invalidating the vertical clearance.
- -- Require a valid descent/arrival goal, not permission for translation.
  if m.phase=='ARRIVED' and (not g or g.radarDescentBlocked or g.seaRecovery) then
   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
   m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
  end
  if completed then
   -- Keep mission completion separate from current station-keeping health.
-  -- All actuator restrictions above remain effective; no flight is relaunched.
   local settled=m.phase=='ARRIVED' and g and g.arrivalAligned and not g.radarDescentBlocked and not g.seaRecovery
   m.parkedStatus=settled and 'HOLDING' or 'REVALIDATING'
   m.phase='ARRIVED';m.returning=nil;m.arrivalY=m.arrivalY or verifiedY
@@ -261,8 +244,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  elseif m.returning then m.parkedStatus='CORRECTING'
  end
  -- A verified arrival at the test base is an intermediate waypoint.
- -- Retain the same flight ID, recording and audio ledger. No intermediate
- -- ARRIVED checkpoint/event or new operator clearance is published.
  if m.phase=='ARRIVED' and m.testFlight and m.testFlight.stage=='TRANSIT' then
   if Test.atBase(s) and not m.siteSearch then
    local started,recordingStarted=m.started,m.recordingStarted
@@ -273,7 +254,6 @@ function M.step(m,s,gas,diag,now,searchClock)
     m.testFlight=Test.measuring(prior) and Test.newMeasurement(s) or Test.new(s,prior.remainingOnly,prior.campaignPlan);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
     m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
     -- The prior arrival goal belongs to the old generation. Publish only
-    -- a new, guarded experimental climb goal.
     g=V.protect(s,Test.step(m,s,gas,diag,now))
    else m.testFlight.stage='RETURN';m.testFlight.reason='BASE_START_FAILED' end
   else

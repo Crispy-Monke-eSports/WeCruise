@@ -125,11 +125,11 @@ function E.clearances(s)
  local motion=s.motionBounds or {}
  local speed,vy,yaw=math.max(s.speed or 0,motion.speed or 0),s.vyWorld or 0,math.max(math.abs(s.yawRate or 0),motion.yaw or 0)
  local period=C.radarCacheTicks/C.simulationTicksPerSecond
- local function uncertaintyAt(src,age)
+ local function uncertaintyBase(src)
   if not src.q or not A.finite(src.time) or s.time<src.time or s.time-src.time>1
    or not A.finite(src.x) or not A.finite(src.y) or not A.finite(src.z) then return nil end
   local ax,ay,az=A.rotation(A.mul(s.q,A.conj(src.q)))
-  return A.norm(s.x-src.x,s.z-src.z)+speed*age+math.rad(A.norm(ax,ay,az)+age*math.max(s.rate or yaw,motion.rate or 0))*radius
+  return A.norm(s.x-src.x,s.z-src.z)+math.rad(A.norm(ax,ay,az))*radius
  end
  local downSource=r.downSource or r
  local function ageFor(n)
@@ -137,10 +137,12 @@ function E.clearances(s)
   return A.finite(age) and math.max(period,age) or period
  end
  local downAge,upAge=ageFor('down'),ageFor('up')
- local downUncertainty=uncertaintyAt(downSource,downAge)
+ local sideBase=uncertaintyBase(r);local downBase=downSource==r and sideBase or uncertaintyBase(downSource)
+ local rate=speed+math.rad(math.max(s.rate or yaw,motion.rate or 0))*radius
+ local downUncertainty=downBase and downBase+rate*downAge
  local function available(n)
   local a=r.groups and r.groups[n]
-  local error=n=='down' and downUncertainty or (n~='down' and uncertaintyAt(r,ageFor(n)) or nil)
+  local error=n=='down' and downUncertainty or (n~='down' and sideBase and sideBase+rate*ageFor(n) or nil)
   if error and a and a.ready and A.finite(a.distance) then return a.distance-error end
  end
  local down,up=available('down'),available('up')

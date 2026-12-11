@@ -1,6 +1,4 @@
 -- Flight Manager: owns mission, authority, generation and NavigationIntent.
--- Legacy mission algorithms operate on a private working copy and publish once.
--- No hardware, modem, disk or coroutine operations in this module.
 local M=require('domination_mission')
 local S=require('domination_state')
 local C=require('domination_config')
@@ -17,7 +15,6 @@ function F.new(restored,loadError,savedFault)
   faultLatched=loadError~=nil or m.phase=='FAULT',
   faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
  -- A durable accepted route remains authorized; boot recovery fences
- -- route movement, but permits the normal regulator to arrest drift.
  if m.flightId then m.planRevision=m.planRevision or 1 end
  if loadError then m.phase='FAULT';m.message=f.faultReason end
  f.store:publish(m)
@@ -202,7 +199,6 @@ function F:arrivalLost()
  self.store:publish(m)
 end
 -- Watch meaningful progress toward the authorized target, not time in a
--- single phase. ALIGN/DESCEND oscillation must not restart the deadline.
 local function watchProgress(self,m,s,g)
  local phase=m.phase
  local arrival=phase=='ALIGN' or phase=='DESCEND' or m.arrivalReposition or m.arrivalRecoveryY
@@ -219,7 +215,6 @@ local function watchProgress(self,m,s,g)
  local leg=arrival and 'arrival' or 'travel'
  local dt=watch.lastTime and s.time-watch.lastTime or 0
  -- Only contiguous observations count. Time in another leg, sensor
- -- recovery or a gap longer than the navigation lease is not stall time.
  local elapsed=watch.leg==leg and dt>0 and dt<=C.goalTimeout and dt or 0
  watch.leg=leg;watch.lastTime=s.time
  local q=watch[leg]
@@ -243,8 +238,6 @@ local function watchProgress(self,m,s,g)
  elseif q.altitude and altitude<=q.altitude-.60 then q.altitude=altitude;progress=true end
  q.elapsed=progress and 0 or q.elapsed+elapsed
  -- Near a verified arrival, position/heading/height cannot improve by
- -- the coarse progress increments. Preserve the authorized station hold
- -- and report incomplete stability without inventing ARRIVED or cancelling.
  local a=m.arrivalAssessment
  local settling=phase=='DESCEND' and g.arrivalAligned and not g.radarHold
   and not g.radarDescentBlocked and not g.seaRecovery and a and a.assessmentStatus=='SAFE'

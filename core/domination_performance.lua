@@ -5,7 +5,6 @@ function P.physics(s,now)
  if p and A.finite(p.time) and observed>=p.time and observed-p.time<=C.physicsMaxAge and A.finite(p.mass) and p.mass>0 then return p end
 end
 -- Surveyed S rotors act along body Y. Project that axis into world Y;
--- a horizontal or inverted lift bank has no positive vertical authority.
 function P.upProjection(s)
  local q=s.q
  if not q or not A.finite(q.w) or not A.finite(q.x) or not A.finite(q.y) or not A.finite(q.z) then return nil end
@@ -13,8 +12,6 @@ function P.upProjection(s)
  return A.clamp(up,-1,1)
 end
 -- Estimate only spare propeller command authority, not total buoyancy or
--- measured thrust. Gas/pressure/mass qualify it; observed acceleration is
--- independently derived from consecutive fresh kinematic samples.
 function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  if state.generation~=generation then state.anchor=nil;state.last=nil;state.acceleration=nil;state.generation=generation end
  local last=state.last
@@ -30,7 +27,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  state.last=s.hasPoseInterval and A.finite(s.vyWorld) and {time=s.time,vy=s.vyWorld,source=s.linearSource} or nil
  local result={quality='UNKNOWN',estimatedAt=now,observedAcceleration=acceleration,generation=generation}
  -- Fail closed unless the complete snapshot below explicitly establishes
- -- a bounded revision race; an unknown observation never refreshes a reserve.
  local anchor=state.anchor;state.anchor=nil
  if diag and diag.testActuation then state.last=nil;state.acceleration=nil;result.observedAcceleration=nil;return result end
  local p=P.physics(s,now)
@@ -47,8 +43,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
  -- The new evidence path uses independently qualified source/topology,
- -- full meter and signed command intervals, plus all eight rotating
- -- lift rotors. It does not interpret a revision change as power loss.
  if interval and interval.quality=='INTERVAL_ESTIMATED' and A.finite(interval.validUntil) and now<=interval.validUntil
   and now>=interval.sourceAt and bearings and bearings.rows and not bearings.limited then
   local candidate,qualified,base={},true,{}
@@ -90,8 +84,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
   local incoherent=motor.inFlight or motor.identityCoherent==false
   if incoherent then
    -- Only an observed, still rotating network with the same identity and
-   -- a real write overlap can be treated as a race. It may nevertheless
-   -- be a real failure; the affected group's spare force is zero.
    local old=anchor and anchor.rows[name]
    if not old or old.network==nil or motor.network~=old.network or not A.finite(motor.speed) or math.abs(motor.speed)<.1
     or type(motor.hasSource)~='boolean' then return result end
@@ -106,8 +98,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval)
  if race then
   if not anchor or now<anchor.time or now-anchor.time>1.25 or anchor.generation~=generation then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
   -- No credit for a lower command while the read/write fence is open.
-  -- This reserve is only for an already active curve; new departure,
-  -- new descent and acceleration remain forbidden.
   for name,row in pairs(rows) do
    local prior=anchor.rows[name]
    if not prior or prior.network==nil or row.network~=prior.network then return {quality='UNKNOWN',estimatedAt=now,generation=generation} end
@@ -136,8 +126,6 @@ function P.factor(s)
  return math.min(1,p and C.referenceMass/p.mass or .5)*pressure
 end
 -- Project existing reactive/predictive actuator limits, with no new
--- hardware reads. Account for the opposite axis/lift RPM already commanded:
--- a proposed decrease provides no credit while hardware writes can yield.
 function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings)
  local env={version=1,coefficient=coefficient,sideCoefficient=sideCoefficient,main=0,side=0}
  if stale or h.blockDrive or h.gyroFault then
@@ -168,8 +156,6 @@ function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings
  return env
 end
 -- Headroom is pressure/mass-normalized command authority, not measured
--- acceleration. Match the 2-unit reserve used by the stopping model;
--- turning must also retain margin as angular demand grows.
 function P.reserveRequired(s,turning)
  return C.liftReserveMinimum+(turning and math.min(1,.25*math.abs(s.yawRate or 0)) or 0)
 end
@@ -177,9 +163,6 @@ function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
 end
 -- One horizontal braking envelope. The physical coefficient is an
--- upper bound; live authority and observed low response only reduce it.
--- Legacy recordings have no kinetic snapshot: retain their recorded
--- degradation and, when available, recorded control-model coefficient.
 function P.brake(s,emergency,axis)
  local calibration=emergency and C.emergencyBrakeAccel or C.brakeAccel
  local env=type(s.braking)=='table' and s.braking or nil
@@ -209,7 +192,6 @@ function P.turn(s)
  return math.sqrt(math.min(P.factor(s),ratio,1))
 end
 -- Reduce the physical yaw envelope if the shared main-drive authority is
--- weakened. It can never raise the established yaw limit.
 function P.approachMainRPM(s)
  local main=s.braking and s.braking.main
  return C.mainMax*(A.finite(main) and A.clamp(main,0,1)^(1/C.thrustExponent) or 1)
@@ -222,8 +204,6 @@ function P.approachYawRate(s)
  return math.rad(C.approachYawShare*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
 end
 -- Shared route accounting. Estimates rank local choices, not permissions.
--- Use calibrated upper bounds conservatively; no altitude speed bonus until
--- comparable, held-out Minecraft runs establish one.
 function P.stopDistance(speed,accel,delay)
  return speed*delay+speed*speed/(2*accel)
 end
@@ -282,9 +262,6 @@ function P.routeSeconds(s,d,arrivalHeading,mode,forwardCap)
  return (departTurn or 0)+transit+arrivalTurn
 end
 -- Accept only paired, reviewed altitude bands for this installation. A single
--- quick pass (or a confounded low-altitude run) cannot change flight planning.
--- Speeds are held-out conservative values, not peaks. No extrapolation or
--- interpolation through an unobserved altitude/condition, and no new authority.
 local function cruiseEvidence(s)
  local evidence=C.cruiseAltitudeEvidence
  if type(evidence)~='table' or type(evidence.commit)~='string' or #evidence.commit~=40 or not evidence.commit:match('^%x+$')
@@ -356,7 +333,7 @@ function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
 end
 function P.remaining(m,s,g,target)
  if not m.dest or not g or g.radarHold or g.radarClimbBlocked or g.radarDescentBlocked or m.testFlight or m.avoid or m.avoidBlocked
-  or m.siteSearch or m.liftHold or m.approachCurvePause or g.approachStatus=='PAUSED' or g.realignEscapeStatus
+  or m.siteSearch or m.liftHold or m.approachCurvePause or g.approachStatus=='PAUSED' or g.approachStatus=='RESOURCE_PAUSED' or g.approachStatus=='CORRIDOR_PAUSED' or g.realignEscapeStatus
   or s.brakeUnavailable or not P.physics(s)
   or not s.radar or not s.radar.ready or not A.finite(s.radar.time) or s.radar.time>s.time or s.time-s.radar.time>1 then return nil end
  local phase=m.phase
@@ -375,7 +352,6 @@ function P.remaining(m,s,g,target)
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
   -- A live explicit speed envelope is part of the current route cost.
-  -- Do not extrapolate a fast cruise through a known limited leg.
   if mode=='forward' and g.travel and not g.curvedApproach and A.finite(g.speedLimit) then
    if g.speedLimit<=0 then return nil end
    forwardCap=math.min(forwardCap or C.referenceSpeed*math.sqrt(P.factor(s)),g.speedLimit)
@@ -412,8 +388,6 @@ end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end
 -- One evidence dwell for normal flight and experiment setup. A verified
--- bounded interruption freezes accumulated time, never grants permission.
--- Stale, contradictory, unstable and expired observations reset it.
 function P.admission(previous,now,reason,pauseEligible,required)
  local old=previous or {};local since,paused,last=old.since,old.paused,old.last
  if not A.finite(now) or last and now<last then return {seconds=0,ready=false,reason='TIME_DISCONTINUITY'} end
@@ -479,8 +453,6 @@ function P.update(m,s,gas,diag,floor,now)
 end
 
 -- Bounded observations of one Domination, not an extra control authority.
--- Readback is an RPM setpoint, not measured thrust. Rates come from pose;
--- learn only if there are no signs of stalled/overloaded drive or saturation.
 local adaptable={'accel','brake','yaw','vertical','mainForward','mainReverse','sidePositive','sideNegative','sideBrakePositive','sideBrakeNegative'}
 local motors={'M1','M2','S1','S2','S3','S4','T1'}
 local coefficients={accel=4,brake=5,yaw=45,vertical=4,mainForward=256,mainReverse=256,sidePositive=1000,sideNegative=1000,sideBrakePositive=4,sideBrakeNegative=4}
@@ -539,7 +511,6 @@ local function measure(state,key,value,now)
  end
  if (key=='brake' or key=='sideBrakePositive' or key=='sideBrakeNegative') and entry.n>=6 and entry.error<math.max(.02,.35*entry.mean) then
   -- Poor or absent response stays relevant until explicit service/reboot.
-  -- Expiring the descriptive fit never makes the envelope optimistic again.
   local ceiling=key..'Ceiling'
   state[ceiling]=math.min(state[ceiling] or math.huge,math.max(0,.75*(entry.mean-entry.error)))
  end
@@ -571,7 +542,6 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
      measure(state,'accel',df/(factor*q.main/C.mainMax),now)
     elseif q.braking and q.main<=-32 and q.forward>1 and prev.forward>1 and math.abs(df)<=4 then
      -- Partial service braking cannot calibrate full available braking.
-     -- Actual lack of deceleration remains safety evidence at any meaningful reverse command.
      if df>=-.01 or q.main<=-.9*C.mainMax then measure(state,'brake',math.max(0,-df/factor),now) end
     elseif q.cruise and q.main*q.forward>0 and math.abs(q.forward)>=1 and math.abs(df)<.10
       and math.abs(q.main)>=24 and math.abs(q.main)<C.mainMax-8 then
@@ -580,7 +550,6 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
     end
    end
    -- Signed lateral braking requires actual counter-thrust from a fresh
-   -- independent bearing sample. Never infer it solely from RSC RPM.
    if straight and math.abs(q.main)<16 and math.abs(q.forward)<.25 and q.side*prev.side>0
     and math.abs(q.side)>.08 and q.side*q.sideRPM<0 and A.finite(q.sideThrust) and q.side*q.sideThrust<0
     and q.sideThrustTime~=state.lastSideBrakeSample and math.abs(q.sideRPM)>=32 and math.abs(ds)<=4 then
@@ -631,11 +600,8 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
 end
 
 -- Separate actuator capability from route geometry. No hardware writes or
--- collision authority here. Only the live guard can approve motion.
 local M={};P.motionPolicy=M
 -- V2 independent signed-axis observation. This describes stand-off and
--- physical stopping margin separately; it never grants motion and does
--- not supersede unknown swept geometry, dynamic contact or the live guard.
 function M.axisEvidence(rows,qualified)
  local out={quality=qualified and 'OBSERVED_MARGINS' or 'UNKNOWN',usableForMotion=false,axes={},threats={},restrictions={},unknown={}}
  for _,name in ipairs({'fore','aft','port','starboard','up','down'}) do
@@ -667,10 +633,6 @@ function M.reserve(s,active)
  return {mode='BRAKE',reason=(direct or retained) and 'LIFT_RESERVE_LOW' or 'LIFT_RESERVE_UNKNOWN'}
 end
 -- Execution state owns temporary resource loss, not the route. An evidence
--- interruption cannot erase a plan or reset a mission deadline. A stopped
--- vessel can start moving again only on direct evidence. Repeated resource
--- interruptions choose a single, conservative non-curve fallback for this
--- mission, rather than looping through REALIGN and the same terminal plan.
 function M.advance(previous,s,capability,geometryOK)
  local state={}
  for k,v in pairs(previous or {}) do state[k]=v end
@@ -693,7 +655,6 @@ function M.advance(previous,s,capability,geometryOK)
   if capability.fresh and geometryOK then
    if exhausted then
     -- Do not switch control regimes while still moving, and never admit a
-    -- replacement leg on retained or zero reserve.
     if s.speed<=.3 and math.abs(s.yawRate or 0)<=.5 and capability.lift.headroom>=P.reserveRequired(s,false) then
      state.mode='FALLBACK';return state
     end
@@ -704,74 +665,6 @@ function M.advance(previous,s,capability,geometryOK)
   if state.pauseSince then state.mode='BRAKE';return state end
  end
  state.mode=capability.mode;state.reason=capability.reason;return state
-end
-
--- V2 shadow evidence. A target revision is not a hardware-identity
--- revision. Bound the observed setpoint and EVERY pending/accepted target
--- that may have succeeded since the read started. The ring is complete or
--- the result is UNKNOWN. Never treat a lower request as released authority.
--- This is a COMMAND envelope, not measured thrust or kinetic capacity.
--- It is deliberately telemetry-only until the independent stress/rotor
--- envelope and chronological replay have been validated.
-P.commandJournalSize=64
-function P.commandEnvelope(health,journal,revisions,now)
- local result={quality='UNKNOWN',usableForMotion=false,source='COMMAND_INTERVAL',observedAt=now,rows={}}
- local function reject(reason,name)
-  result.reason=reason;result.motor=name;return result
- end
- if not health or health.gyroFault or health.blockDrive or health.degraded then return reject('HEALTH_RESTRICTED') end
- if not A.finite(now) then return reject('CLOCK') end
- local oldest=now;local rpmRoom,forceRoom=0,0
- local pending=0
- for _,n in ipairs({'S1','S2','S3','S4'}) do
-  local m=health.motors and health.motors[n]
-  local topology=health.topology and health.topology[n]
-  local sign=C.liftSign[n]
-  if not m or m.error or not m.connected or not m.commandable or m.overstress~=false
-   or m.hasSource~=true or not A.finite(m.speed) or math.abs(m.speed)<.1 then return reject('SOURCE_OR_HEALTH',n) end
-  if not topology or m.network==nil or m.anchor==nil or topology.network~=m.network or topology.anchor~=m.anchor then
-   return reject('IDENTITY_UNVERIFIED',n)
-  end
-  local started,finished=m.started,m.readFinished or m.finished
-  if not A.finite(started) or not A.finite(finished) or started>finished or finished>now or now-started>C.sensorTimeout then
-   return reject('SOURCE_STALE',n)
-  end
-  oldest=math.min(oldest,started)
-  local function validTarget(value)
-   return A.finite(value) and value*sign>=0 and math.abs(value)<=C.liftMax
-  end
-  if not validTarget(m.target) or m.expected~=nil and not validTarget(m.expected) then return reject('TARGET_INVALID',n) end
-  local upper=math.max(math.abs(m.target),math.abs(m.expected or m.target))
-  local startRev=m.observedRevision or 0
-  local lastRev=revisions[n] or 0
-  if not A.finite(startRev) or not A.finite(lastRev) or startRev~=math.floor(startRev) or lastRev~=math.floor(lastRev)
-   or startRev<0 or lastRev<startRev or m.inFlight and startRev==0 then return reject('REVISION_INVALID',n) end
-  local first=startRev+(m.inFlight and 0 or 1)
-  if lastRev-first+1>P.commandJournalSize then return reject('JOURNAL_TRUNCATED',n) end
-  local rows=journal[n] or {}
-  local rowPending=0
-  for rev=first,lastRev do
-   local entry=rows[rev%P.commandJournalSize]
-   if not entry or entry.revision~=rev then return reject('JOURNAL_GAP',n) end
-   if not A.finite(entry.started) or entry.started>now or not validTarget(entry.target)
-    or entry.prior~=nil and not validTarget(entry.prior) then return reject('JOURNAL_INVALID',n) end
-   if entry.pending then rowPending=rowPending+1
-   elseif entry.ok~=true and entry.attempted~=false then return reject('WRITE_UNCERTAIN',n) end
-   -- Even a pending decrease can leave the prior command applied.
-   if entry.pending or entry.attempted~=false then upper=math.max(upper,math.abs(entry.target),math.abs(entry.prior or entry.target)) end
-  end
-  if health.availability and health.availability[n]==false then return reject('MOTOR_UNAVAILABLE',n) end
-  local cap=health.stressCaps and health.stressCaps.lift
-  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
-  rpmRoom=rpmRoom+math.max(0,cap-upper)/4
-  forceRoom=forceRoom+math.max(0,Mix.force(cap)-Mix.force(upper))/4
-  pending=pending+rowPending
-  result.rows[n]={upperRPM=upper,observedRPM=m.target,expectedRPM=m.expected,sourceAt=started,firstRevision=startRev,lastRevision=lastRev,pending=rowPending}
- end
- result.quality='BOUNDED';result.sourceAt=oldest;result.validUntil=oldest+C.sensorTimeout
- result.rpmHeadroom=rpmRoom;result.commandForceHeadroom=forceRoom;result.pending=pending
- result.kineticQualified=false;result.reason='SHADOW_ONLY'
- return result
 end
 
 return P

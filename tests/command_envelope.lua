@@ -2,41 +2,21 @@
 -- source/target rows at 44.35..44.55, writes complete at 44.60.
 -- Network/anchor aliases preserve equality without raw identifiers.
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
-local C=require('domination_config');local P=require('domination_performance')
-local health={motors={},topology={},availability={}}
-local journal,revisions={},{}
-local values={S1={87,46,45,'A'},S2={90,45,44,'A'},S3={81,47,46,'B'},S4={88,46,45,'B'}}
+local C=require('domination_config');local P=require('domination_performance');local K=require('domination_kinetic')
+local values={S1={87,46,45},S2={90,45,44},S3={81,47,46},S4={88,46,45}}
 for name,row in pairs(values) do
- local rev,target,nextTarget,anchor=table.unpack(row)
- health.motors[name]={connected=true,commandable=true,hasSource=true,overstress=false,network='N',anchor=anchor,
-  speed=64,identityCoherent=false,observedRevision=rev,started=44.35,readFinished=44.55,
-  target=-target,expected=-target,publishInFlight=true}
- health.topology[name]={network='N',anchor=anchor};health.availability[name]=true
- revisions[name]=rev+1
- journal[name]={[ (rev+1)%P.commandJournalSize ]={revision=rev+1,target=-nextTarget,prior=-target,started=44.55,pending=true}}
+ local rev,target,nextTarget=table.unpack(row)
+ local motor={connected=true,commandable=true,overstress=false,observedRevision=rev,started=44.35,readFinished=44.55,target=-target,expected=-target}
+ local history={[ (rev+1)%C.capabilityJournalSize ]={revision=rev+1,target=-nextTarget,prior=-target,started=44.55,pending=true}}
+ -- The old trace lacks the earlier settling-window journal. The complete
+ -- interval model must fail closed rather than invent that history.
+ local missing,why=K.commandInterval(motor,history,rev+1,43.75,44.55,name)
+ assert(not missing and why=='JOURNAL_GAP')
+ -- Synthetic settled predecessor isolates the actual recorded write pair.
+ history[rev%C.capabilityJournalSize]={revision=rev,started=43,finished=43.1,ok=true,prior=-target,target=-target}
+ local bound=assert(K.commandInterval(motor,history,rev+1,43.75,44.55,name))
+ assert(bound.maxAbs==target and bound.minAbs==nextTarget)
 end
-local bound=P.commandEnvelope(health,journal,revisions,44.55)
-assert(bound.quality=='BOUNDED' and not bound.usableForMotion and not bound.kineticQualified and bound.pending==4)
-for name,row in pairs(values) do assert(bound.rows[name].upperRPM==row[2],'pending reduction cannot release reserve') end
-assert(math.abs(bound.rpmHeadroom-10)<1e-8,'recorded command interval still has 10 RPM mean command room')
--- Subsequent write completes, but release no lower setpoint until newer
--- measurement. New increase consumes interval room immediately.
-local r=revisions.S1;local entry=journal.S1[r%P.commandJournalSize]
-entry.pending=false;entry.ok=true;entry.attempted=true
-assert(P.commandEnvelope(health,journal,revisions,44.60).rows.S1.upperRPM==46)
-revisions.S1=r+1;journal.S1[(r+1)%P.commandJournalSize]={revision=r+1,target=-49,prior=-45,started=44.65,pending=true}
-assert(P.commandEnvelope(health,journal,revisions,44.65).rows.S1.upperRPM==49)
-journal.S1[(r+1)%P.commandJournalSize].pending=false;journal.S1[(r+1)%P.commandJournalSize].ok=false
-journal.S1[(r+1)%P.commandJournalSize].attempted=true
-assert(P.commandEnvelope(health,journal,revisions,44.70).reason=='WRITE_UNCERTAIN')
-journal.S1[(r+1)%P.commandJournalSize]=nil
-assert(P.commandEnvelope(health,journal,revisions,44.70).reason=='JOURNAL_GAP')
-revisions.S1=r
-health.motors.S1.hasSource=false;assert(P.commandEnvelope(health,journal,revisions,44.6).reason=='SOURCE_OR_HEALTH')
-health.motors.S1.hasSource=true;health.motors.S1.network='changed'
-assert(P.commandEnvelope(health,journal,revisions,44.6).reason=='IDENTITY_UNVERIFIED')
-health.motors.S1.network='N'
-assert(P.commandEnvelope(health,journal,revisions,45.1).reason=='SOURCE_STALE')
 -- Actual reserve sequence, replayed through the pure resource execution
 -- state machine. Kinematics/corridor are synthetic and held qualified.
 local trace=dofile('tests/fixtures/curve_resource_be64014.lua')
@@ -50,4 +30,4 @@ for _,row in ipairs(trace) do
  if row[1]>=2.25 and execution.mode=='TRACK' then resumed=resumed or row[1] end
 end
 assert(resumed==2.25 and execution.interruptions==1)
-print('Recorded curve resource slice: first zero reserve at .35 s, one pause, direct evidence resumes at 2.25 s; separate command interval remains shadow-only')
+print('Recorded curve resource slice: first zero reserve at .35 s, one pause, direct evidence resumes at 2.25 s; complete history is mandatory for the new capability interval')

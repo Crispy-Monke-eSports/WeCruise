@@ -49,7 +49,7 @@ assert(retry.curvedApproach and m.approachCurve and m.approachCurve==original,'r
 for i=1,3 do
  s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time;s.radar.groups.port.ready=false
  local p=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
- assert(p.brakeOnly and m.approachCurvePause and not m.approachCurveFailed and (m.approachCurveAttempts or 0)==0,'temporary qualification pause '..i)
+ assert(p.brakeOnly and m.approachExecution and m.approachExecution.mode=='BRAKE' and m.approachCurve==original and not m.approachCurveFailed and (m.approachCurveAttempts or 0)==0,'temporary qualification pause '..i)
  s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
  M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
  s.time=s.time+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
