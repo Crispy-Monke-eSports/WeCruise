@@ -416,7 +416,10 @@ function G.navigate(M,m,s,gas)
   elseif not m.departTurnHeading and math.abs(A.angle(m.depart.heading,s.heading))>C.alignExit then blocker='HEADING'
   elseif s.speed>0.3 then blocker='HORIZONTAL_SPEED'
   elseif not gas or not gas.ready then blocker='GAS'
-  elseif not m.reserveReady then blocker='LIFT_RESERVE' end
+  end
+  -- Physical settling and reserve qualification are independent evidence.
+  local physicalSettled=not blocker
+  if not blocker and not m.reserveReady then blocker='LIFT_RESERVE' end
   local settled=not blocker
   local course=dist>.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
   local concurrent=not m.localManeuver and not m.testFlight and not m.liftHold
@@ -432,8 +435,8 @@ function G.navigate(M,m,s,gas)
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
   end
   m.departBlocker=blocker or 'DWELL'
-  m.departSettled=settled and (m.departSettled or s.time) or nil
-  if m.departSettled and s.time-m.departSettled>=2 then
+  m.departSettled=physicalSettled and (m.departSettled or s.time) or nil
+  if settled and m.departSettled and s.time-m.departSettled>=2 then
    m.phase=dist<=1 and 'ALIGN' or m.localManeuver and 'ALT_HOLD' or 'REALIGN';m.message='Climb complete - aligning';m.departBlocker=nil
   else
    g.x,g.z,g.heading=m.depart.x,m.depart.z,m.depart.heading

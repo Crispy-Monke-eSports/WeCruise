@@ -110,3 +110,29 @@ realign.verticalCoordinated=nil
 local _,hold=Z.plan(gas,test,realign,freshDiag,stale,1)
 assert(not hold.coordinated and not hold.offloadEffort,'operator hold does not inherit cruise offload')
 print('PASS: cruise re-entry, concurrent climb, rolling altitude, descent window and signed axis limits')
+
+-- Bounded revision races freeze progress, never grant fresh movement.
+local h=H.pose({x=0,z=0,y=185,time=100,heading=0,poseRevision=20,poseValid=true,vyWorld=0,speed=0})
+H.scan(h,70);local depart=M.new();assert(M.start(depart,d,h));depart.departY=185
+local function step(dt,quality,headroom)
+ h.time=h.time+dt;H.refresh(h)
+ h.liftReserve={quality=quality,headroom=headroom,estimatedAt=h.time,validUntil=h.time+1}
+ return M.step(depart,h,{ready=true,time=h.time},{collective=48,saturated=false},h.time)
+end
+step(0,'OBSERVED',4.907)
+step(3,'OBSERVED',4.907)
+step(.1,'RETAINED',2.4535)
+assert(not depart.reserveReady and not depart.reserveAvailable and depart.reserveReason=='LIFT_RESERVE_RACE_PAUSED')
+local saved=depart.reserveSeconds
+step(.8,'RETAINED',2.4535);assert(depart.reserveSeconds==saved)
+step(.1,'OBSERVED',4.907)
+step(2.1,'OBSERVED',4.907)
+assert(depart.reserveReady and depart.phase~='DEPART','parallel settling plus fresh accumulated evidence admits departure')
+M.hold(depart,h);assert(not depart.reserveSince and not depart.reservePauseAt)
+local motion={x=h.x,z=h.z+100,y=185,heading=0,travel=true,climbTransit=true,speedLimit=2}
+h.y=159.58;h.vyWorld=1.75;h.liftReserve={quality='UNKNOWN',estimatedAt=h.time};H.refresh(h)
+local limited=V.protect(h,motion)
+assert(limited.radarHold and limited.brakeOnly and not limited.emergencyBrake and limited.y==185 and limited.descentLimit==0 and limited.safetyResult.action=='VERTICAL_ONLY')
+h.radar.groups.up.ready=false
+local danger=V.protect(h,motion);assert(danger.emergencyBrake and danger.radarHold)
+print('PASS: departure reserve pause and independent vertical clearance')

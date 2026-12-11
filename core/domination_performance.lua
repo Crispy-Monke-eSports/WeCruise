@@ -331,6 +331,7 @@ function P.remaining(m,s,g,target)
  local phase=m.phase
  if phase~='DEPART' and phase~='REALIGN' and phase~='CRUISE' and phase~='ALT_HOLD' and phase~='ALIGN' and phase~='DESCEND' then return nil end
  local d=m.dest
+ if phase=='DEPART' and m.departBlocker=='LIFT_RESERVE' and not m.reserveReady then return nil end
  if not A.finite(target) then return nil end
  local climb=phase=='DEPART' and math.max(0,(m.departY or s.y)-s.y) or 0
  local travelY=(phase=='ALIGN' or phase=='DESCEND') and s.y or math.max(s.y,g.y or s.y)
@@ -376,7 +377,7 @@ function P.update(m,s,gas,diag,floor,now)
  local observed=now or s.observedAt or s.time
  local p=P.physics(s,observed);local target=m.arrivalRepositionY or m.approachTransitY or P.cruise(m)
  local flight=m.phase=='DEPART' or m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN'
- if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
+ if not flight then m.performance='NORMAL';m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil;m.reserveAvailable=nil;m.reserveReason=nil;m.reserveSeconds=nil;return end
  local gasFresh=gas and (gas.time==nil or (A.finite(gas.time) and observed>=gas.time and observed-gas.time<=4))
  local reason
  if not gasFresh then reason='GAS_STALE'
@@ -393,10 +394,27 @@ function P.update(m,s,gas,diag,floor,now)
  local lift=P.lift(s)
  m.reserveAvailable=not reason and lift~=nil and lift.headroom>=P.reserveRequired(s,m.approachCurve~=nil)
  if not reason and math.abs(s.vyWorld)>.25 then reason='VERTICAL_SPEED' end
- if not reason then m.reserveSince=m.reserveSince or s.time else m.reserveSince=nil end
- m.reserveSeconds=m.reserveSince and math.max(0,s.time-m.reserveSince) or 0
- m.reserveReady=m.reserveSeconds>=C.liftReserveDwell
- m.reserveReason=reason or (m.reserveReady and 'READY' or 'DWELL')
+ -- Bounded, verified write race: pause, never mint fresh reserve evidence.
+ -- No time accrues during a pause and no new motion may start on it.
+ -- All other failures destroy the accumulated qualification.
+ local retained=reason=='LIFT_RESERVE_UNKNOWN' and P.lift(s,true)
+ local pause=retained and retained.quality=='RETAINED' and retained.headroom>=P.reserveRequired(s,false)
+  and math.abs(s.vyWorld)<=.25 and s.tilt<2 and m.reserveSince~=nil
+ if m.reserveSince and s.time<m.reserveSince then m.reserveSince=nil;m.reservePauseAt=nil;pause=false end
+ if not reason then
+  if m.reservePauseAt then
+   m.reserveSince=m.reserveSince and m.reserveSince+math.max(0,s.time-m.reservePauseAt)
+   m.reservePauseAt=nil
+  end
+  m.reserveSince=m.reserveSince or s.time
+ elseif pause then
+  m.reservePauseAt=m.reservePauseAt or m.reserveLastAt or s.time
+  if s.time-m.reservePauseAt>1.25 then m.reserveSince=nil;m.reservePauseAt=nil;pause=false end
+ else m.reserveSince=nil;m.reservePauseAt=nil end
+ m.reserveLastAt=s.time
+ m.reserveSeconds=m.reserveSince and math.max(0,(m.reservePauseAt or s.time)-m.reserveSince) or 0
+ m.reserveReady=not reason and m.reserveSeconds>=C.liftReserveDwell or false
+ m.reserveReason=pause and 'LIFT_RESERVE_RACE_PAUSED' or reason or (m.reserveReady and 'READY' or 'DWELL')
  local plateau=gasFresh and gas.full and diag and A.finite(diag.collective) and (diag.saturated or diag.collective>=C.liftReserveCollective) and math.abs(s.vyWorld)<=.08 and s.tilt<2 and s.speed<=.3
  if plateau then m.plateauSince=m.plateauSince or s.time else m.plateauSince=nil end
  if m.plateauSince and s.time-m.plateauSince>=C.liftPlateauDwell then
@@ -405,7 +423,7 @@ function P.update(m,s,gas,diag,floor,now)
   local candidate=math.min(target,s.y-C.liftAltitudeReserve)
   if not m.arrivalReposition and r and r.ready and candidate>=minimum and candidate<target-1 then
    m.effectiveCruiseY=candidate;m.departY=candidate;m.departSettled=nil;m.phase='DEPART'
-   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.liftHold=true;m.reserveReady=false;m.reserveSince=nil;m.reserveSeconds=0;m.reserveReason='ADAPTIVE_SETTLE';m.plateauSince=nil
+   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.liftHold=true;m.reserveReady=false;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveSeconds=0;m.reserveReason='ADAPTIVE_SETTLE';m.plateauSince=nil
    m.performance='ADAPTIVE_CRUISE';return
   end
   m.liftHold=true;m.performance='INSUFFICIENT_LIFT';return

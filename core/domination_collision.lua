@@ -323,7 +323,11 @@ function K.protect(s,g)
   -- missing-evidence and physically unsafe cases retain emergency authority.
   local replan=not evidenceLoss and not physicalRisk and speed<=.3 and yaw<=.25 and upSpeed<=.25 and downSpeed<=.25
    and (rotating or curveBlocked) and not (overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or g.reverseCorrection)
-  safe.emergencyBrake=not replan
+  -- Loss of concurrent horizontal permission is not a vertical collision.
+  local verticalOnly=concurrentBlocked and (g.climbTransit or g.departureTurn) and not g.transitDescent
+   and not evidenceLoss and not physicalRisk and not rotating and not overlapBlocked and not localBlocked and not searchBlocked
+   and s.tilt<C.maneuverSoftTilt and A.finite(g.y) and g.y>=s.y and vy>=-.10
+  safe.emergencyBrake=not (replan or verticalOnly)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -337,14 +341,14 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report(replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report(verticalOnly and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
   if g.climbTransit then safe.climbTransit=nil end
   if g.travel or g.alignTurn then
    -- Keep a certified vertical-only reapproach independent of horizontal holds.
-   if not g.arrivalRecovery and not g.departureTurn then safe.y=s.y end;safe.descentLimit=0
+   if not g.arrivalRecovery and not g.departureTurn and not verticalOnly then safe.y=s.y end;safe.descentLimit=0
   end
  end
  -- Independent signed translation envelopes only for observed straight motion.
