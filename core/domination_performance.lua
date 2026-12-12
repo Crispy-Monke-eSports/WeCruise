@@ -312,7 +312,7 @@ function P.approachWindow(s,fall)
  local descent=descentSeconds(math.max(0,fall),math.sqrt(P.factor(s)))
  local speed=math.max(C.approachDescentSpeed,s.speed or 0)
  local slow=C.approachDescentSpeed
- local approachBrake=math.max(0,speed^2-slow^2)/(2*P.brake(s))+speed*C.brakeDelay
+ local approachBrake=math.max(0,speed^2-slow^2)/(2*P.navigationBrake(s))+speed*C.brakeDelay
  return math.max(C.approachDescentDistance,descent*slow+approachBrake)
 end
 function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
@@ -454,7 +454,9 @@ function P.update(m,s,gas,diag,floor,now)
   m.liftHold=true;m.performance='INSUFFICIENT_LIFT';return
  end
  if not p or not A.finite(s.pressure) then m.liftHold=true;m.performance='PHYSICS_UNAVAILABLE';return end
- if (not m.approachTransitY and (s.vyWorld<-.35 or (m.phase~='DEPART' and s.y<target-3))) or plateau then m.liftHold=true end
+ local rollingRise=m.cruiseRiseTarget==target and (m.phase=='CRUISE' or m.phase=='ALT_HOLD') and gasFresh and gas.ready and not gas.fault
+ if rollingRise and s.y>=target-1 then m.cruiseRiseTarget=nil;rollingRise=false end
+ if (not m.approachTransitY and (s.vyWorld<-.35 or (not rollingRise and m.phase~='DEPART' and s.y<target-3))) or plateau then m.liftHold=true end
  if m.liftHold and m.reserveReady and math.abs(s.y-(m.phase=='DEPART' and m.departY or target))<=P.departTolerance() then m.liftHold=nil end
  m.performance=m.liftHold and 'LIFT_LIMITED' or (target<C.cruiseY and 'ADAPTIVE_CRUISE' or 'NORMAL')
 end

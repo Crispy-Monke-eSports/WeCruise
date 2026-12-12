@@ -157,3 +157,23 @@ local controller=F.new();local out,diag
 for i=1,40 do out,diag=F.step(controller,q,correction,{}) end
 assert(math.abs(out.T1)>24 and math.abs(out.T1)<=128,'lateral correction has independent sufficient authority')
 q.radar.groups.port.ready=false;assert(not V.protect(q,qualified).arrivalSideRPM,'lost evidence revokes side boost')
+
+-- Return flight: ten terrain-driven altitude increases must not replay DEPART.
+local rollingPose=H.pose({x=0,z=0,y=136,time=200,heading=0,poseValid=true,hasPoseInterval=true,
+ pitchRate=0,rollRate=0,vyWorld=0,vxWorld=0,vzWorld=7.7,speed=7.7,dt=.1})
+H.scan(rollingPose,70)
+local route=M.new();assert(M.start(route,{x=0,z=5000,heading=0,clearance=1},rollingPose))
+route.phase='ALT_HOLD';route.dynamicCruise=true;route.effectiveCruiseY=136
+rollingPose.liftReserve={quality='OBSERVED',estimatedAt=200,headroom=6}
+H.scan(rollingPose,100)
+local rgoal=M.step(route,rollingPose,{ready=true,time=200},{collective=48,saturated=false},200)
+assert(route.phase~='DEPART' and not route.departBraking and route.effectiveCruiseY>136 and rgoal.travel and not rgoal.emergencyBrake,'raised cruise target must not restart departure')
+for i=1,5 do
+ rollingPose.time=rollingPose.time+.1;rollingPose.vyWorld=.2;H.refresh(rollingPose);rollingPose.liftReserve.estimatedAt=rollingPose.time
+ rgoal=M.step(route,rollingPose,{ready=true,time=rollingPose.time},{collective=48,saturated=false},rollingPose.time)
+ assert(rgoal.travel and not rgoal.brakeOnly and not route.liftHold,'altitude gap while climbing is not a lift failure')
+end
+local known=P.approachWindow(rollingPose,40)
+rollingPose.brakeUnavailable=true;rollingPose.braking={main=0,side=0,quality='UNAVAILABLE'}
+assert(math.abs(P.approachWindow(rollingPose,40)-known)<.0001,'unavailable brake prediction cannot grow approach window to billions of blocks')
+print('PASS: rolling altitude raises without departure replay')

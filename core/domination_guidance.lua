@@ -647,9 +647,9 @@ function G.navigate(M,m,s,gas)
    local lowY=G.approachHeight(s,floor,ground)
    local glideLift=P.lift(s)
    local glideCap=glideLift and glideLift.headroom>=P.reserveRequired(s,false)+2 and P.departureSpeed(s) or C.approachDescentSpeed
-   local glideWindow=lowY and math.max(0,s.y-lowY)/C.transitSinkMax*math.min(glideCap,math.max(s.speed,C.approachDescentSpeed))+C.approachDescentDistance+P.stopDistance(s.speed,P.brake(s),C.brakeDelay) or 0
+   local glideWindow=lowY and math.max(0,s.y-lowY)/C.transitSinkMax*math.min(glideCap,math.max(s.speed,C.approachDescentSpeed))+C.approachDescentDistance+P.stopDistance(s.speed,P.navigationBrake(s),C.brakeDelay) or 0
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
-     and lowY and (m.approachPrebrake or m.approachTransitY or dist<=math.max(P.approachWindow(s,s.y-lowY),glideWindow)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
+     and not m.cruiseRiseTarget and lowY and (m.approachPrebrake or m.approachTransitY or dist<=math.max(P.approachWindow(s,s.y-lowY),glideWindow)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
    if not m.approachTransitY then
     m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
    end
@@ -671,7 +671,7 @@ function G.navigate(M,m,s,gas)
    if approachReady and not m.approachTransitSettled and (lowY<approachY-1 or m.approachTransitY) then
     m.approachPrebrake=true
     local remaining=math.max(0,dist-C.approachDescentDistance)
-    local a=math.min(P.brake(s),C.approachComfortDecel)
+    local a=math.min(P.navigationBrake(s),C.approachComfortDecel)
     g.speedLimit=math.max(C.approachDescentSpeed,math.sqrt(C.approachDescentSpeed^2+2*a*remaining)-a*C.brakeDelay)
     local glide=glideCap>C.approachDescentSpeed and (s.y-(m.approachTransitY or lowY)>3 or m.approachTransitY and s.speed>C.approachDescentSpeed+.1 and s.y>m.approachTransitY+.5)
     if glide or s.speed<=C.approachDescentSpeed+.1 then
