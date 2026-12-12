@@ -640,7 +640,12 @@ function M.reserve(s,active)
  if retained and retained.quality=='RETAINED' and retained.headroom>0 then
   return {mode='LIMITED',lift=retained,reason='LIFT_RESERVE_RETAINED'}
  end
- return {mode='BRAKE',reason=(direct or retained) and 'LIFT_RESERVE_LOW' or 'LIFT_RESERVE_UNKNOWN'}
+ -- Only explicitly identified timing gaps avoid counting as a physical
+ -- failure. Unknown, contradictory, low or absent source evidence is
+ -- still restrictive and cannot admit new movement.
+ local reason=s.liftReserve and s.liftReserve.reason
+ local timing=not direct and not retained and (reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='PAIR_TIME_SKEW')
+ return {mode='BRAKE',reason=timing and reason or (direct or retained) and 'LIFT_RESERVE_LOW' or 'LIFT_RESERVE_UNKNOWN',evidenceGap=timing or nil}
 end
 -- Execution state owns temporary resource loss, not the route. An evidence
 function M.advance(previous,s,capability,geometryOK)
@@ -651,17 +656,22 @@ function M.advance(previous,s,capability,geometryOK)
   return {mode='BRAKE',reason='TIME_DISCONTINUITY',interruptions=0,totalPaused=0}
  end
  state.last=now;state.interruptions=state.interruptions or 0;state.totalPaused=state.totalPaused or 0
+ state.budgetPaused=state.budgetPaused or state.totalPaused
  if capability.mode=='BRAKE' then
+  state.goodSince=nil
   if not state.pauseSince then
    state.pauseSince=now;state.holdY=s.y
    state.evidenceGap=capability.evidenceGap or nil
    if not capability.evidenceGap then state.interruptions=state.interruptions+1 end
+  elseif state.evidenceGap and not capability.evidenceGap then
+   -- A contradiction during a timing pause is a new physical incident.
+   state.evidenceGap=nil;state.interruptions=state.interruptions+1
   end
   state.reason=capability.reason
  end
  if state.pauseSince then
   local elapsed=math.max(0,now-state.pauseSince)
-  local exhausted=state.interruptions>=3 or state.totalPaused+elapsed>=8
+  local exhausted=state.interruptions>=3 or state.budgetPaused+elapsed>=8
   if capability.fresh and geometryOK then
    if exhausted then
     -- Do not switch control regimes while still moving, and never admit a
@@ -669,11 +679,19 @@ function M.advance(previous,s,capability,geometryOK)
      state.mode='FALLBACK';return state
     end
    else
-    state.totalPaused=state.totalPaused+elapsed;state.pauseSince=nil;state.holdY=nil;state.reason=nil;state.evidenceGap=nil
+    state.totalPaused=state.totalPaused+elapsed;state.budgetPaused=state.budgetPaused+elapsed
+    state.pauseSince=nil;state.holdY=nil;state.reason=nil;state.evidenceGap=nil
    end
   end
   if state.pauseSince then state.mode='BRAKE';return state end
  end
+ -- After ten seconds of uninterrupted fresh tracking, subsequent
+ -- incidents receive a new bounded recovery window. Lifetime pause
+ -- statistics remain intact for analysis. Retention never counts.
+ if capability.fresh and geometryOK and capability.mode=='TRACK' then
+  state.goodSince=state.goodSince or now
+  if now-state.goodSince>=10 then state.interruptions=0;state.budgetPaused=0 end
+ else state.goodSince=nil end
  state.mode=capability.mode;state.reason=capability.reason;return state
 end
 

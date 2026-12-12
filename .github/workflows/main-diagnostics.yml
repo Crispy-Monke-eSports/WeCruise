@@ -12,7 +12,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: sudo apt-get update && sudo apt-get install -y lua5.3 && command -v lua5.3 && command -v luac5.3
+      - name: Install Lua from Ubuntu repositories
+        run: |
+          opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${opts[@]}" update
+          sudo apt-get "${opts[@]}" install -y lua5.3
+          command -v lua5.3 && command -v luac5.3
       - name: Syntax
         run: find core bridge passenger audio boot tests src -name '*.lua' -print0 | xargs -0 -n1 luac5.3 -p
       - name: Compare original calibration to effective config
@@ -45,6 +50,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y lua5.3 && command -v lua5.3 && command -v luac5.3
+      - name: Install Lua from Ubuntu repositories
+        run: |
+          opts=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${opts[@]}" update
+          sudo apt-get "${opts[@]}" install -y lua5.3
+          command -v lua5.3 && command -v luac5.3
       - run: python3 tools/packaging/check_roles.py --syntax
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
