@@ -54,7 +54,28 @@ assert(Mix.rotorObservation(b,journal,revisions,1.2).reason=='PAIR_TIME_SKEW')
 row.thrustFinished=1
 local candidate,diag=Mix.allocate(request,{pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.1,predictive=true})
 assert(diag.version==2 and diag.model.mode=='MEASURED_ROTOR_PREDICTION' and diag.model.cost<=diag.model.baselineCost)
-assert(diag.model.applied,'fresh measured rotor lag changes the actual allocated command')
+assert(diag.model.applied and diag.model.worstCaseImprovement>0,'fresh measured rotor lag changes the actual allocated command')
+-- The recorded projected rotor evidence is sufficient to replay the
+-- exact optimization without raw bearings or command journal access.
+local reproduced,rd=Mix.allocate(request,{pose=pose,rotorState=diag.model.evidence,mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.1,predictive=true})
+for n,v in pairs(candidate) do assert(reproduced[n]==v) end
+near(rd.model.cost,diag.model.cost,1e-12)
+-- Exercise an uncertain command interval and verify the worst-case
+-- guarantee against every corner of the enclosing six-axis error box.
+local uncertain,ud=Mix.allocate(request,{pose=pose,rotorState=changed,mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.15,predictive=true})
+assert(ud.model.mode=='MEASURED_ROTOR_PREDICTION')
+local m=ud.model;local weights={2,12,3,24,4,24}
+for mask=0,63 do
+ local before,after=0,0
+ for i=1,6 do
+  local offset=(math.floor(mask/2^(i-1))%2==0 and -1 or 1)*m.wrenchUncertainty[i]
+  before=before+weights[i]*((m.baselineWrench[i]+offset-m.requestedWrench[i])/m.normalizer[i])^2
+  after=after+weights[i]*((m.predictedWrench[i]+offset-m.requestedWrench[i])/m.normalizer[i])^2
+ end
+ assert(before-after>=m.worstCaseImprovement-1e-10,'prediction must improve for every uncertainty corner')
+end
+local _,staleState=Mix.allocate(request,{pose=pose,rotorState=changed,kinetic=budget,now=1.2,predictive=true})
+assert(staleState.model.reason=='PREDICTION_STATE_STALE')
 assert(require('domination_kinetic').feasible(candidate,budget))
 for n,v in pairs(candidate) do if C.liftSign[n] then assert(v*C.liftSign[n]>=1 and math.abs(v)<=56) else assert(v==0,'prediction cannot create a new propulsion axis') end end
 local old,stale=Mix.allocate(request,{pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,liftCap=56,kinetic=budget,now=3,predictive=true})

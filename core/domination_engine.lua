@@ -403,6 +403,10 @@ function E.update(s,g,lease,decision,generation)
  h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
+ -- Persist the compact qualified model input once, not the live journal
+ -- or another copy of the complete raw bearing acquisition.
+ local model=diag.allocation and diag.allocation.model
+ if model then h.rotorState=model.evidence;model.evidence=nil end
  h.bearing=nil;h.rotorJournal=nil;h.rotorRevisions=nil -- independently recorded; never duplicate live journal in control rows
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.

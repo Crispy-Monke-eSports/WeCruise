@@ -116,7 +116,7 @@ end
 -- acquired, so neither the outer worker timestamp nor a matching target
 -- revision alone establishes a simultaneous observation.
 function M.rotorPair(row,kind,now)
- if not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
+ if not A.finite(now) or not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
  local a,b,c,d=row.rotationStarted,row.rotationFinished,row.thrustStarted,row.thrustFinished
  if not A.finite(a) or not A.finite(b) or not A.finite(c) or not A.finite(d)
   or a>b or c>d or math.max(b,d)>now then return nil,'PAIR_TIME_UNKNOWN' end
@@ -404,17 +404,29 @@ end
 -- the steady attitude/translation request beyond quantization margins.
 local function predictive(d,op,out)
  local result={mode='STEADY_MODEL',version=2,applied=false}
- if not op.predictive or not op.bearing or op.bearing.limited or not op.kinetic or not next(op.kinetic) or next(op.override) then return out,result end
- local b=op.bearing;local now=op.now or (op.pose and op.pose.time)
- if not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge then return out,result end
- local forecast=M.rotorObservation(b,op.rotorJournal,op.rotorRevisions,now)
+ if not op.predictive or not (op.bearing or op.rotorState) or op.bearing and op.bearing.limited or not op.kinetic or not next(op.kinetic) or next(op.override) then return out,result end
+ local now=op.now or (op.pose and op.pose.time)
+ local forecast=op.rotorState or M.rotorObservation(op.bearing,op.rotorJournal,op.rotorRevisions,now)
+ result.evidence=forecast
  local com=localCOM(op.pose)
  if not com or forecast.quality~='MODEL' then result.reason=not com and 'COM_UNQUALIFIED' or forecast.reason;return out,result end
+ if not A.finite(now) or not A.finite(forecast.sourceAt) or not A.finite(forecast.estimatedAt)
+  or math.abs(forecast.estimatedAt-now)>1e-8 or now<forecast.sourceAt or now-forecast.sourceAt>C.rotorPredictionMaxAge then
+  result.reason='PREDICTION_STATE_STALE';return out,result
+ end
+ for _,n in ipairs(names) do for _,suffix in ipairs(C.bearingGroups[n]) do
+  local row=forecast.rows and forecast.rows[suffix]
+  if not row or row.group~=n or not A.finite(row.actual) or not A.finite(row.lower) or not A.finite(row.upper)
+   or row.actual<row.lower or row.actual>row.upper or not A.finite(row.uncertaintyRPM)
+   or row.uncertaintyRPM<0 or row.uncertaintyRPM>C.rotorPredictionMaxUncertaintyRPM then
+   result.reason='PREDICTION_STATE_INVALID';return out,result
+  end
+ end end
  local target=M.physicalWrench(out,op.pose);local baseline=M.wrench(out,false,op.yawSide)
  if not target then return out,result end
  local function vec(f,t)return {f[1],f[2],f[3],t[1],t[2],t[3]} end
  local goal=vec(target.force,target.moment)
- local offset,columns,normalizer={0,0,0,0,0,0},{},{1,1,1,1,1,1}
+ local offset,columns,normalizer,uncertainty={0,0,0,0,0,0},{},{1,1,1,1,1,1},{0,0,0,0,0,0}
  local function contribution(axis,r,f)
   local v={0,0,0};v[axis]=f
   return {v[1],v[2],v[3],r[2]*v[3]-r[3]*v[2],r[3]*v[1]-r[1]*v[3],r[1]*v[2]-r[2]*v[1]}
@@ -427,8 +439,13 @@ local function predictive(d,op,out)
   for _,suffix in ipairs(C.bearingGroups[n]) do
    local spec=rotorProfile[suffix];local m=spec.mount;local arm={m[1]+.5-com[1],m[2]+.5-com[2],m[3]+.5-com[3]}
    local per=contribution(spec.axis,arm,sg*C.bearingRotationPerRPM*C.rotorForcePerDegree[kind])
-   local raw=contribution(spec.axis,arm,forecast.rows[suffix].actual)
-   for i=1,6 do col[i]=col[i]+per[i]*(1-retain);offset[i]=offset[i]+raw[i]*retain;normalizer[i]=normalizer[i]+math.abs(per[i])*limit(n,op) end
+   local observed=forecast.rows[suffix];local raw=contribution(spec.axis,arm,observed.actual)
+   local radius=math.max(observed.upper-observed.actual,observed.actual-observed.lower)
+   local spread=contribution(spec.axis,arm,radius)
+   for i=1,6 do
+    col[i]=col[i]+per[i]*(1-retain);offset[i]=offset[i]+raw[i]*retain
+    normalizer[i]=normalizer[i]+math.abs(per[i])*limit(n,op);uncertainty[i]=uncertainty[i]+math.abs(spread[i])*retain
+   end
   end
  end
  local function predict(cmd)
@@ -440,7 +457,15 @@ local function predictive(d,op,out)
  local function cost(v)
   local error=0;for i=1,6 do error=error+weights[i]*((v[i]-goal[i])/normalizer[i])^2 end;return error
  end
- local candidate=copy(out);local v=predict(out);local initial=cost(v);local best=initial
+ -- For a shared uncertain offset, the difference of two squared
+ -- costs is affine in that offset. Maximize the difference over a box
+ -- enclosing all rotor intervals. Do not accept merely nominal gains.
+ local function worstDelta(before,after)
+  local delta=cost(after)-cost(before)
+  for i=1,6 do delta=delta+2*weights[i]*math.abs(after[i]-before[i])*uncertainty[i]/normalizer[i]^2 end
+  return delta
+ end
+ local candidate=copy(out);local v=predict(out);local baselineVector=v;local initial=cost(v);local robustImprovement=0
  local function steadyOK(cmd)
   local w=M.wrench(cmd,false,op.yawSide)
   local tolerances={forward=.025,side=.015,yaw=.02,pitch=.5,roll=.5,collective=1}
@@ -456,21 +481,22 @@ local function predictive(d,op,out)
    local lo,hi=bounds(n,op,candidate)
    lo=math.max(lo,original-delta,original>0 and 0 or -math.huge)
    hi=math.min(hi,original+delta,original<0 and 0 or math.huge)
-   local prev=candidate[n];local chosen=prev;local bestV=v
+   local prev=candidate[n];local chosen=prev;local bestV=v;local bestDelta=0
    if lo<=hi then
     for rpm=lo,hi do
      candidate[n]=rpm
      if feasible(candidate,op) and steadyOK(candidate) then
-      local nextV=predict(candidate);local score=cost(nextV)
-      if score<best-1e-12 then best=score;chosen=rpm;bestV=nextV end
+      local nextV=predict(candidate);local delta=worstDelta(v,nextV)
+      if delta<bestDelta-1e-12 then bestDelta=delta;chosen=rpm;bestV=nextV end
      end
     end
    end
-   candidate[n]=chosen;v=bestV
+   candidate[n]=chosen;v=bestV;robustImprovement=robustImprovement-bestDelta
   end
  end
- result.mode='MEASURED_ROTOR_PREDICTION';result.horizonTicks=C.rotorTickHz;result.sourceAt=b.time
- result.requestedWrench=goal;result.predictedWrench=v;result.baselineCost=initial;result.cost=best;result.applied=best<initial-1e-12
+ result.mode='MEASURED_ROTOR_PREDICTION';result.horizonTicks=C.rotorTickHz;result.sourceAt=forecast.sourceAt
+ result.requestedWrench=goal;result.predictedWrench=v;result.baselineWrench=baselineVector;result.baselineCost=initial;result.cost=cost(v);result.applied=robustImprovement>1e-12
+ result.worstCaseImprovement=robustImprovement;result.wrenchUncertainty=uncertainty;result.normalizer=normalizer
  result.estimatedAt=forecast.estimatedAt;result.maxUncertaintyRPM=0
  for _,row in pairs(forecast.rows) do result.maxUncertaintyRPM=math.max(result.maxUncertaintyRPM,row.uncertaintyRPM) end
  return candidate,result
