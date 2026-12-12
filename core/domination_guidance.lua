@@ -380,7 +380,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  end
  if q.finalStraight and math.abs(A.angle(course,s.heading))<=C.alignExit then
   Path.releaseLeg(m,'DEPARTURE','JOINED');m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveComplete=true;m.departCurveStatus='JOINED'
-  if math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and P.lift(s) then
+  if math.abs(s.y-m.departY)<=math.max(P.departTolerance(),2.5) and s.vyWorld>=-.10 and s.vyWorld<=.5 and m.reserveAvailable and P.lift(s) and G.resumeCorridor(s,d,course) then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
   end
@@ -498,11 +498,11 @@ function G.navigate(M,m,s,gas)
    and dist>math.max(C.localManeuverDistance,2*P.stopDistance(s.speed,P.brake(s),C.brakeDelay))
    and (m.reserveAvailable or retained or m.departCruising and P.lift(s) and P.lift(s).headroom>.5 and gas and gas.ready
     and (m.reserveReason=='NO_PROPULSION_RESERVE' or m.reserveReason=='COLLECTIVE_HIGH' or m.reserveReason=='VERTICAL_SPEED')) and radarOK and canDepart and s.vyWorld>=-.10
-   and G.resumeCorridor(s,d,course) and s.speed<=C.approachDescentSpeed+.1
+   and G.resumeCorridor(s,d,course) and (m.departCruising or s.speed<=C.approachDescentSpeed+.1)
   if concurrent then m.departConcurrentSince=m.departConcurrentSince or s.time else m.departConcurrentSince=nil end
   local concurrentReady=concurrent and (m.departCruising or s.time-m.departConcurrentSince>=C.approachEntryDwell)
-  if m.departCruising and concurrent and not retained and math.abs(s.y-m.departY)<=P.departTolerance()
-   and math.abs(s.vyWorld)<=.25 then
+  if concurrentReady and not retained and m.reserveAvailable and (m.departCruising or m.reserveReady)
+   and math.abs(s.y-m.departY)<=math.max(P.departTolerance(),2.5) and s.vyWorld<=.5 then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
   end
@@ -530,9 +530,10 @@ function G.navigate(M,m,s,gas)
    end
    if concurrentReady and (m.departCruising or s.y<m.departY-P.departTolerance()) then
     m.departCruising=true;m.departTurnHeading=course
-    g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=false
+    g.x,g.z,g.heading=d.x,d.z,course;g.travel=true;g.fullCruise=not retained and m.reserveAvailable==true
     g.alignTurn=false;g.brakeOnly=false;g.rotationBlocked=nil;g.departureTurn=nil
-    g.climbTransit=true;g.speedLimit=retained and math.min(C.approachDescentSpeed,s.speed) or C.approachDescentSpeed
+    g.climbTransit=true;g.verticalCoordinated=true
+    g.speedLimit=retained and math.min(C.referenceSpeed,s.speed) or m.reserveAvailable and P.departureSpeed(s) or C.approachDescentSpeed
     m.message='Climbing and advancing in verified corridor'
    elseif m.departCruising then
     m.departCruising=nil;m.depart.x,m.depart.z=s.x,s.z

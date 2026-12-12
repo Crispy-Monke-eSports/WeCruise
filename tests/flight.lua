@@ -137,3 +137,15 @@ S.resetPose();clock=clock+0.05;pos.z=5000;s=S.sample();check(not s.discontinuity
 clock=clock+0.01;s=S.sample();check(s.discontinuity and not s.hasPoseInterval,'too-short pose interval detected')
 S.resetPose();clock=clock+0.05;S.sample();clock=clock+0.05;pos.z=5000.1;s=S.sample();check(s.hasPoseInterval and not s.discontinuity and near(s.poseLinearZ,2,.001),'new derivative reference established')
 print('PASS: '..n..' control, mission and sensor assertions; 1000-tick synthetic dynamics.')
+
+-- After a previous disturbance, fresh measured reserve and stable flight
+-- allow a faster but still slew-limited reprobe of main power.
+local Throttle=require('domination_throttle')
+local f3=F.new();f3.limit=100;f3.learnedCap=150;f3.stable=8
+local probe=sample();probe.liftReserve={quality='OBSERVED',estimatedAt=probe.time,headroom=7}
+local pg={travel=true,fullCruise=true}
+for i=1,20 do Throttle.step(f3,probe,pg,{},.1,0,1) end
+assert(f3.learnedCap>160 and f3.limit>140 and f3.limit<=C.mainMax,'qualified stable cruise restores power earlier')
+local reduced=f3.learnedCap;probe.liftReserve=nil
+Throttle.step(f3,probe,pg,{},.1,0,1);assert(f3.learnedCap==reduced,'unknown reserve cannot accelerate reprobe')
+print('PASS: reserve-qualified throttle recovery')

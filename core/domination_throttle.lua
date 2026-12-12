@@ -1,6 +1,7 @@
 -- Stability and available thrust envelope; independent of horizontal target tracking.
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
+local P=require('domination_performance')
 local M={}
 local function stability(f,g)
  if not g or g.recovery or g.seaRecovery or g.recoveryHold then return 'recovery' end
@@ -66,10 +67,16 @@ function M.step(f,s,g,health,dt,use,scale)
   if not cruise then f.limit=math.max(0,f.limit-C.limitFall*dt);f.stable=0 end
  else
   f.stable=f.stable+dt
+  local lift=cruise and P.lift(s)
+  local qualified=lift and lift.headroom>=P.reserveRequired(s,false)+2 and not health.degraded
+   and not g.climbTransit and not g.radarHold and not g.testStage and s.tilt<1 and tiltRate<1
+   and math.abs(s.vyWorld)<.25 and use<C.pitchReserveUse and scale>=1
   if f.stable>=C.stableDwell then
-   f.episode=nil;f.limit=math.min(max,f.learnedCap,f.limit+C.recoveryRamp*dt)
+   f.episode=nil;f.limit=math.min(max,f.learnedCap,f.limit+C.recoveryRamp*(qualified and 2 or 1)*dt)
   elseif f.episode then stage='RECOVER' end
-  if cruise and f.stable>=C.reprobeDwell then f.learnedCap=math.min(C.mainMax,f.learnedCap+C.reprobeRamp*dt) end
+  if cruise and f.stable>=(qualified and 8 or C.reprobeDwell) then
+   f.learnedCap=math.min(C.mainMax,f.learnedCap+C.reprobeRamp*(qualified and 3 or 1)*dt)
+  end
  end
  f.limit=math.min(max,f.limit)
  local accelScale=clamp(1-0.65*math.max(math.abs(s.pitch)/pitchSoft,math.abs(s.roll)/rollSoft,tiltRate/rateSoft),C.throttleMinSlewFraction,1)

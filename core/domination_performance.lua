@@ -152,6 +152,14 @@ end
 function P.reserveRequired(s,turning)
  return C.liftReserveMinimum+(turning and math.min(1,.25*math.abs(s.yawRate or 0)) or 0)
 end
+-- Straight concurrent climb only: more observed lift headroom permits
+-- more speed, but never overrides the live radar or kinetic allocator.
+function P.departureSpeed(s)
+ local lift=P.lift(s)
+ if not lift then return C.approachDescentSpeed end
+ local fraction=A.clamp((lift.headroom-P.reserveRequired(s,false))/4,0,1)
+ return C.approachDescentSpeed+(C.referenceSpeed-C.approachDescentSpeed)*fraction
+end
 function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
 end

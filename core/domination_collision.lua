@@ -195,8 +195,13 @@ function K.protect(s,g)
   if g.transitDescent then
    concurrentBlocked=concurrentBlocked or (not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   elseif g.climbTransit then
-   concurrentBlocked=concurrentBlocked or speed>C.approachDescentSpeed+.15 or turnAngle>(g.departureCurve and 25 or C.alignExit)
+   concurrentBlocked=concurrentBlocked or (g.departureCurve and speed>C.approachDescentSpeed+.15) or turnAngle>(g.departureCurve and 25 or C.alignExit)
     or vy<-.10 or not (departLift and departLift.headroom>0 or departRetained)
+   -- Straight climb's reserve-dependent speed is a soft reduction, not a
+   -- reason to emergency-stop. All signed physical margins still apply.
+   if not g.departureCurve and not departRetained then
+    safe.speedLimit=math.min(safe.speedLimit or math.huge,P.departureSpeed(s))
+   end
    if departRetained then
     safe.speedLimit=math.min(safe.speedLimit or speed,s.speed)
     safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or speed,s.speed)

@@ -18,7 +18,16 @@ local entry=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=fal
 assert(not entry.climbTransit,'do not switch on a single qualified sample')
 s.time=s.time+C.approachEntryDwell+.05;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local goal=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
-assert(goal.climbTransit and goal.travel and goal.speedLimit<=C.approachDescentSpeed and climb.reserveAvailable)
+assert(goal.climbTransit and goal.travel and goal.fullCruise and goal.speedLimit>C.approachDescentSpeed and climb.reserveAvailable,'verified lift permits faster concurrent climb')
+s.speed=4;s.vzWorld=4;s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+local moving=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(moving.climbTransit and moving.travel and not moving.radarHold,'crossing old two-block limit cannot stop straight climb')
+s.liftReserve.headroom=2.1
+local limited=V.protect(s,moving)
+assert(not limited.radarHold and limited.speedLimit<moving.speedLimit,'falling reserve reduces speed without emergency counterthrust')
+s.liftReserve.headroom=5;s.y=C.cruiseY-2;s.vyWorld=.4;s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+local joined=M.step(climb,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(climb.phase~='DEPART' and joined.travel and joined.fullCruise and not joined.climbTransit,'moving aligned climb joins cruise before exact altitude settling')
 s.radar.groups.up.ready=false
 assert(V.protect(s,goal).radarHold,'concurrent climb still obeys live ceiling data')
 s.vyWorld=0;s.y=185;s.speed=5;s.vzWorld=5;s.time=3;H.refresh(s)
