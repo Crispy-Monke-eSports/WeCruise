@@ -1,4 +1,5 @@
 local A=require('domination_math');local C=require('domination_config')
+-- Extended implementation notes: docs/core-implementation-notes.md.
 local S={}
 local function vectorCall(fn)
  if type(fn)~='function' then return end
@@ -27,7 +28,6 @@ local function choose(key,mode,raw,reference,angular,valid)
  if not state.scale then return reference,'pose (native unverified)' end
  local k=state.scale
  local v={raw[1]*k,raw[2]*k,raw[3]*k}
- -- Ignore implausible native disagreement; pose remains independent fallback.
  if mode=='auto' and valid and A.norm(v[1]-reference[1],v[2]-reference[2],v[3]-reference[3])>math.max(angular and 0.35 or 0.12,A.norm(reference[1],reference[2],reference[3])*0.8) then
   return reference,'pose (native mismatch)',v
  end
@@ -37,11 +37,9 @@ local function choose(key,mode,raw,reference,angular,valid)
  end
  return v,'native x'..k,v
 end
--- Pressure is sampled by its own slow worker, not by the attitude loop.
 function S.pollPressure(s)
  if not s then return nil end
  if not aero or type(aero.getAirPressure)~='function' then return false,'Air pressure API unavailable' end
- -- Retain the native position from getLogicalPose, as in the working preflight.
  local ok,p=pcall(aero.getAirPressure,s.nativePosition)
  local measuredAt=s.time
  if not ok or not A.finite(p) or p<0 then
@@ -54,7 +52,6 @@ function S.pollPressure(s)
  if ok and A.finite(p) and p>=0 then S.pressure=p;S.pressureTime=measuredAt;return true end
  return false,ok and 'Invalid air pressure value' or tostring(p)
 end
--- Read mass and tensor in the slow worker; never call physics peripherals in the 20 Hz allocator.
 function S.pollPhysics()
  local started=os.clock()
  local ok,m,com,inertia=pcall(function() return sublevel.getMass(),sublevel.getCenterOfMass(),sublevel.getInertiaTensor() end)
@@ -68,7 +65,6 @@ function S.pollPhysics()
  end
  S.physics={time=started,mass=m,center={x,y,z},inertia=tensor};return true
 end
--- Only bridge one short, aligned, lower derivative disagreement after a
 local function continuity(key,mode,chosen,source,native,reference,window,stamp,poseTime,valid)
  local state=S[key] or {}
  local old=state.lastNative
@@ -116,12 +112,10 @@ local function pairedLinearSpike(native,reference,window,paired,stamp,poseTime,d
  elseif raw>=1.45*mag then state.lastHighSpike=true end
  return not not isolated
 end
--- Never derive a rate across a failed pose read. Native unit calibration is retained.
 function S.resetPose()
  S.previous=nil;S.poseWindow=nil;S.bodyAgreement=nil
  for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil;S[key].qualifiedNative=nil;S[key].qualifiedAt=nil;S[key].lastHighSpike=nil end end
 end
--- Independent physics observation, without assuming that COM and pose
 function S.bodyEvidence(row,s,started,finished)
  local result={quality='UNKNOWN',source='CFC_BODY_STATE',started=started,finished=finished,usableForMotion=false}
  if type(row)~='table' or not A.finite(started) or not A.finite(finished) or finished<started or not A.finite(s.time) then return result end
@@ -139,7 +133,6 @@ function S.bodyEvidence(row,s,started,finished)
  result.quality='OBSERVED';result.reason='REFERENCE_POINT_UNVALIDATED'
  return result
 end
--- Select CFC only when current physical reference point, units and frame
 function S.qualifyBody(state,b,s,linear,angular,valid,selectedLinear,selectedAngular)
  state=state or {};local result={state=state}
  local function reset(reason)
@@ -170,7 +163,6 @@ function S.qualifyBody(state,b,s,linear,angular,valid,selectedLinear,selectedAng
   local errors={pose={},selected={}}
   local count=state[key] or 0
   local agreement=true
-  -- Compare each component independently. A vector-magnitude tolerance
   local function compare(ref,label)
    if not ref then return end
    for i=1,3 do

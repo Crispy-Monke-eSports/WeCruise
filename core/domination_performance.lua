@@ -1,4 +1,5 @@
 -- Conservative load-dependent envelope; no changes to the calibrated attitude PID.
+-- Extended implementation notes: docs/core-implementation-notes.md.
 local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local Kinetic=require('domination_kinetic');local rotors=require('domination_rotor_profile').rotors;local P={}
 function P.physics(s,now)
  local p=s.physics;local observed=now or s.observedAt or s.time
@@ -11,7 +12,6 @@ function P.upProjection(s)
  local _,up=A.rot(q,0,1,0)
  return A.clamp(up,-1,1)
 end
--- Estimate only spare propeller command authority, not total buoyancy or
 function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,intervalReason)
  if state.generation~=generation then state.anchor=nil;state.last=nil;state.acceleration=nil;state.generation=generation end
  local last=state.last
@@ -27,7 +27,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
  state.last=s.hasPoseInterval and A.finite(s.vyWorld) and {time=s.time,vy=s.vyWorld,source=s.linearSource} or nil
  local result={quality='UNKNOWN',estimatedAt=now,observedAcceleration=acceleration,generation=generation}
  local function reject(reason,motor,bearing)result.reason=reason;result.motor=motor;result.bearing=bearing;return result end
- -- Fail closed unless the complete snapshot below explicitly establishes
  local anchor=state.anchor;state.anchor=nil
  if diag and diag.testActuation then state.last=nil;state.acceleration=nil;result.observedAcceleration=nil;return reject('TEST_ACTUATION') end
  local p=P.physics(s,now)
@@ -36,7 +35,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
  result.gasVolume=gas.volume
  if not p or not A.finite(s.pressure) or s.pressure<C.pressureMin or not up or not health or health.gyroFault
   or health.blockDrive or health.degraded or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return reject('PHYSICS_OR_HEALTH_UNQUALIFIED') end
- -- A fresh signed observation of all eight lift bearings is mandatory.
  if not bearings or not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge or not bearings.rows then return reject('BEARING_BATCH_UNQUALIFIED') end
  local identities,observedRPM={},{};local rotorSourceAt=bearings.time
  for n in pairs(C.liftSign) do
@@ -151,7 +149,6 @@ function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings
  env.side=math.min(env.directions.port,env.directions.starboard)
  return env
 end
--- Headroom is pressure/mass-normalized command authority, not measured
 function P.reserveRequired(s,turning)
  return C.liftReserveMinimum+(turning and math.min(1,.25*math.abs(s.yawRate or 0)) or 0)
 end
@@ -194,7 +191,6 @@ function P.turn(s)
  local ratio=A.finite(inertia) and inertia>0 and C.referenceYawInertia/inertia or .5
  return math.sqrt(math.min(P.factor(s),ratio,1))
 end
--- Reduce the physical yaw envelope if the shared main-drive authority is
 function P.approachMainRPM(s)
  local main=s.braking and s.braking.main
  return C.mainMax*(A.finite(main) and A.clamp(main,0,1)^(1/C.thrustExponent) or 1)
@@ -206,7 +202,6 @@ function P.approachYawRate(s)
  local available=s.braking and s.braking.main
  return math.rad(C.approachYawShare*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
 end
--- Shared route accounting. Estimates rank local choices, not permissions.
 function P.stopDistance(speed,accel,delay)
  return speed*delay+speed*speed/(2*accel)
 end
@@ -264,7 +259,6 @@ function P.routeSeconds(s,d,arrivalHeading,mode,forwardCap)
  local arrivalTurn=turnSeconds(s,finalHeading,arrivalHeading or finalHeading)
  return (departTurn or 0)+transit+arrivalTurn
 end
--- Accept only paired, reviewed altitude bands for this installation. A single
 local function cruiseEvidence(s)
  local evidence=C.cruiseAltitudeEvidence
  if type(evidence)~='table' or type(evidence.commit)~='string' or #evidence.commit~=40 or not evidence.commit:match('^%x+$')
@@ -310,7 +304,6 @@ function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
  local factor=math.sqrt(P.factor(s))
  local rows=cruiseEvidence(s)
  local baseSpeed=bandSpeed(rows,minimum,C.referenceSpeed*factor)
- -- Preserve the existing conservative choice for unpaired conditions.
  if not baseSpeed then
   local transit=P.routeSeconds(s,d,arrivalHeading,'forward')
   local function fallback(y)
@@ -328,7 +321,6 @@ function P.cruiseChoice(s,d,arrivalHeading,minimum,maximum,landingY)
  for _,row in ipairs(rows) do
   if row.y>minimum and row.y<=maximum then
    local candidate=cost(row.y,bandSpeed(rows,row.y,C.referenceSpeed*factor))
-   -- Ignore tiny predicted wins within the existing settle tolerance.
    if candidate+C.alignSettle<bestTime then best,bestTime=row.y,candidate end
   end
  end
@@ -354,7 +346,6 @@ function P.remaining(m,s,g,target)
  else
   local mode=g.reverseAuthorized and g.reverseCorrection and 'reverse' or m.localManeuver and 'local' or 'forward'
   local forwardCap=mode=='forward' and bandSpeed(cruiseEvidence(s),travelY,C.referenceSpeed*math.sqrt(P.factor(s))) or nil
-  -- A live explicit speed envelope is part of the current route cost.
   if mode=='forward' and g.travel and not g.curvedApproach and A.finite(g.speedLimit) then
    if g.speedLimit<=0 then return nil end
    forwardCap=math.min(forwardCap or C.referenceSpeed*math.sqrt(P.factor(s)),g.speedLimit)
@@ -370,7 +361,6 @@ function P.remaining(m,s,g,target)
     local coupling=(path.couplingSeconds or 0)*math.max(0,path.turnEnd-path.progress)/math.max(1,path.turnEnd)
     cache={time=s.time,speed=s.speed,brake=brake,maximum=maximum,yaw=yaw,main=main,progress=path.progress,seconds=seconds+coupling};path.eta=cache
    end
-   -- Do not count down against the clock when the vessel is stationary.
    local completed=math.max(0,path.progress-(cache.progress or path.progress))
    route=math.max(0,cache.seconds-completed/math.max(.1,cache.speed))
    if g.departureCurve then route=route+P.routeSeconds({x=path.endX,z=path.endZ,y=s.y,heading=path.endHeading,speed=0,pressure=s.pressure,physics=s.physics,time=s.time},d,m.arrivalHeading,'forward') end
@@ -390,7 +380,6 @@ function P.remaining(m,s,g,target)
 end
 function P.cruise(m)return m.effectiveCruiseY or C.cruiseY end
 function P.departTolerance() return C.departAltitudeTolerance end
--- One evidence dwell for normal flight and experiment setup. A verified
 function P.admission(previous,now,reason,pauseEligible,required)
  local old=previous or {};local since,paused,last=old.since,old.paused,old.last
  if not A.finite(now) or last and now<last then return {seconds=0,ready=false,reason='TIME_DISCONTINUITY'} end
@@ -409,7 +398,6 @@ function P.admission(previous,now,reason,pauseEligible,required)
 end
 function P.update(m,s,gas,diag,floor,now)
  if not m.dest then return end
- -- Compare independently sampled telemetry against the evaluation clock, not the earlier pose timestamp.
  local observed=now or s.observedAt or s.time
  local p=P.physics(s,observed);local target=m.arrivalRepositionY or m.approachTransitY or P.cruise(m)
  local flight=m.phase=='DEPART' or m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN'
@@ -455,7 +443,6 @@ function P.update(m,s,gas,diag,floor,now)
  m.performance=m.liftHold and 'LIFT_LIMITED' or (target<C.cruiseY and 'ADAPTIVE_CRUISE' or 'NORMAL')
 end
 
--- Bounded observations of one Domination, not an extra control authority.
 local adaptable={'accel','brake','yaw','vertical','mainForward','mainReverse','sidePositive','sideNegative','sideBrakePositive','sideBrakeNegative'}
 local motors={'M1','M2','S1','S2','S3','S4','T1'}
 local coefficients={accel=4,brake=5,yaw=45,vertical=4,mainForward=256,mainReverse=256,sidePositive=1000,sideNegative=1000,sideBrakePositive=4,sideBrakeNegative=4}
@@ -513,7 +500,6 @@ local function measure(state,key,value,now)
   entry.at=now
  end
  if (key=='brake' or key=='sideBrakePositive' or key=='sideBrakeNegative') and entry.n>=6 and entry.error<math.max(.02,.35*entry.mean) then
-  -- Poor or absent response stays relevant until explicit service/reboot.
   local ceiling=key..'Ceiling'
   state[ceiling]=math.min(state[ceiling] or math.huge,math.max(0,.75*(entry.mean-entry.error)))
  end
@@ -544,7 +530,6 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
     if q.main>=48 and q.cruise and q.forward>.5 and df>.02 and q.main<C.mainMax-8 then
      measure(state,'accel',df/(factor*q.main/C.mainMax),now)
     elseif q.braking and q.main<=-32 and q.forward>1 and prev.forward>1 and math.abs(df)<=4 then
-     -- Partial service braking cannot calibrate full available braking.
      if df>=-.01 or q.main<=-.9*C.mainMax then measure(state,'brake',math.max(0,-df/factor),now) end
     elseif q.cruise and q.main*q.forward>0 and math.abs(q.forward)>=1 and math.abs(df)<.10
       and math.abs(q.main)>=24 and math.abs(q.main)<C.mainMax-8 then
@@ -552,7 +537,6 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
       math.abs(q.main/q.forward)*math.sqrt(factor/C.localSideReferenceFactor),now)
     end
    end
-   -- Signed lateral braking requires actual counter-thrust from a fresh
    if straight and math.abs(q.main)<16 and math.abs(q.forward)<.25 and q.side*prev.side>0
     and math.abs(q.side)>.08 and q.side*q.sideRPM<0 and A.finite(q.sideThrust) and q.side*q.sideThrust<0
     and q.sideThrustTime~=state.lastSideBrakeSample and math.abs(q.sideRPM)>=32 and math.abs(ds)<=4 then
@@ -602,9 +586,7 @@ function P.observeFlightModel(state,s,g,diag,health,gas,cmd,now,generation)
  return state.output
 end
 
--- Separate actuator capability from route geometry. No hardware writes or
 local M={};P.motionPolicy=M
--- V2 independent signed-axis observation. This describes stand-off and
 function M.axisEvidence(rows,qualified)
  local out={quality=qualified and 'OBSERVED_MARGINS' or 'UNKNOWN',usableForMotion=false,axes={},threats={},restrictions={},unknown={}}
  for _,name in ipairs({'fore','aft','port','starboard','up','down'}) do
@@ -633,12 +615,10 @@ function M.reserve(s,active)
  if retained and retained.quality=='RETAINED' and retained.headroom>0 then
   return {mode='LIMITED',lift=retained,reason='LIFT_RESERVE_RETAINED'}
  end
- -- Only explicitly identified timing gaps avoid counting as a physical
  local reason=s.liftReserve and s.liftReserve.reason
  local timing=not direct and not retained and (reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='PAIR_TIME_SKEW')
  return {mode='BRAKE',reason=timing and reason or (direct or retained) and 'LIFT_RESERVE_LOW' or 'LIFT_RESERVE_UNKNOWN',evidenceGap=timing or nil}
 end
--- Execution state owns temporary resource loss, not the route. An evidence
 function M.advance(previous,s,capability,geometryOK)
  local state={}
  for k,v in pairs(previous or {}) do state[k]=v end
@@ -655,7 +635,6 @@ function M.advance(previous,s,capability,geometryOK)
    state.evidenceGap=capability.evidenceGap or nil
    if not capability.evidenceGap then state.interruptions=state.interruptions+1 end
   elseif state.evidenceGap and not capability.evidenceGap then
-   -- A contradiction during a timing pause is a new physical incident.
    state.evidenceGap=nil;state.interruptions=state.interruptions+1
   end
   state.reason=capability.reason
@@ -665,7 +644,6 @@ function M.advance(previous,s,capability,geometryOK)
   local exhausted=state.interruptions>=3 or state.budgetPaused+elapsed>=8
   if capability.fresh and geometryOK then
    if exhausted then
-    -- Do not switch control regimes while still moving, and never admit a
     if s.speed<=.3 and math.abs(s.yawRate or 0)<=.5 and capability.lift.headroom>=P.reserveRequired(s,false) then
      state.mode='FALLBACK';return state
     end

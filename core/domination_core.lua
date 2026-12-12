@@ -1,4 +1,5 @@
 -- Only Core writes propulsion and burner targets.
+-- Extended implementation notes: docs/core-implementation-notes.md.
 local B=require('domination_bus')
 local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
@@ -31,7 +32,6 @@ local saved,restored,loadError=X.load()
 local flight=Flight.new(restored,loadError,saved and saved.faultReason)
 pcall(testJournal.prime,testJournal,flight:view())
 if loadError then runtime:setMode('FAILED') end
--- Audio preference is independent of flight authorization and sensor health.
 local announcementsEnabled=not saved or saved.announcementsEnabled
 local audioRevision=0
 local sessionStartedUtc=os.epoch('utc')
@@ -88,12 +88,10 @@ local function poseFresh(s) return Estimator.fresh(s,os.clock()) end
 local issues={}
 local netCount,rejected=0,0
 
--- Checkpoint remains independent from the asynchronous Flight Recorder.
 local checkpointKey=saved and X.key(saved) or nil
 local checkpointError=loadError
 local directPending,checkpointWriting=false,false
 local function checkpoint(draft)
- -- Do not let another coroutine reuse the transaction files while a write yields.
  while checkpointWriting do sleep(.05) end
  -- Never overwrite a staged approval with an unrelated checkpoint.
  if directPending and not draft then return true end
@@ -120,7 +118,6 @@ local function report(component,why)
  end
 end
 
--- All propulsion commands are written from a single loop. Slow I/O is isolated.
 local function fault(reason)
  if not flight.faultLatched then
   journalTest(sample,reason)
@@ -135,14 +132,12 @@ local function persist()
  end
  return true
 end
--- Initialize a new checkpoint before accepting orders; do not overwrite unreadable files.
 if not loadError then persist() end
 local function hardwareReason(prefix)
  local h=E.health.issues or {};local g=E.gas.issues or {}
  local a=h[1];local b=g[1]
  return prefix..(a and (': '..a) or '')..(b and ((a and '; ' or ': ')..b) or '')
 end
--- Recovery is an overlay: preserve route, flight ID and announcement history until a real fault.
 local function sensorBad(reason,now)
  if not recovery then
   Rec.event('safety.recovery_started',{reason=reason,time=now})
@@ -169,7 +164,6 @@ local function faultHealthReady(reason)
  if recovery or flight.bootResume or not poseFresh(sample) then return false,'Sensoråterhämtning pågår' end
  if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
  if not hardwareReady(os.clock()) or E.health.degraded then return false,'Motorer eller brännare inte klara' end
- -- An idle propulsion motor no longer trips the loaded-drive watchdog.
  local motor=type(reason)=='string' and reason:match('([MST]%d): [^\n]*no kinetic drive')
  if motor then
   local h=E.health.motors and E.health.motors[motor]
@@ -233,7 +227,6 @@ local function evaluateRecorded(s,intent)
 end
 local liftState={}
 local lastMotionEventAt,lastSafetyEventKey
--- Compact, non-evicted evidence even when full-rate replay segments rotate.
 local function recordMotionEvidence(s,g,decision,health)
  local capture=Rec.captureId()
  if not capture then lastMotionEventAt=nil;lastSafetyEventKey=nil;return end
@@ -267,7 +260,6 @@ local function stabilize()
    local pose={};for k,v in pairs(s) do if k~='radar' and k~='physics' and k~='nativePosition' then pose[k]=v end end
    Rec.record('pose',pose)
    if restoreHold then
-    -- Unclear/held routes do not seek a stale parked pose across a restart.
     flight:restoreHold(s);restoreHold=false;persist()
    end
    if recovery then recoveryGood(s) end
@@ -280,7 +272,6 @@ local function stabilize()
    local g,decision,safetyInput=evaluateRecorded(s,intent)
    if decision.arrivalLost then
     Rec.event('safety.arrival_revoked',decision);flight:arrivalLost();persist()
-    -- Re-evaluate the braking/holding proposal in the new generation.
     local fallback={goal=g,generation=flight.generation,revision=decision.intentRevision,validUntil=os.clock()+C.goalTimeout}
     g,decision,safetyInput=evaluateRecorded(s,fallback)
    end
@@ -305,7 +296,6 @@ local function stabilize()
    if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and ((E.health.blockDrive and not E.health.transientOverstress) or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
   if recovery and flight:view().dest and ((E.health.time and not E.health.transientOverstress and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
-  -- Main-thread peripheral writes may already have yielded for a tick.
   E.loopWork=os.clock()-start;runtime:heartbeat('Level',start)
   local remaining=0.05-E.loopWork
   if remaining>0.005 then sleep(remaining) end
@@ -356,7 +346,6 @@ local function navigate()
       if flight.faultLatched and g then g.noTranslate=true;proposal=nil end
       if persist() then flight:publishIntent(g,gen,os.clock(),current.sensorRevision,proposal) else flight:dropIntent() end;report('Drive',nil)
       local arrivedStable=flight:view().phase=='ARRIVED' and not flight:view().returning
-      -- The normal row already contains the post-step draft. Retain a
       if navigationInput and navigationInput.after==flight:view() then navigationInput.after=nil end
       Rec.record('navigation',{replay=navigationInput,mission=flight:view(),intent=flight:intent(os.clock()),generation=flight.generation})
       if flight:view().phase~=lastRecordedPhase then Rec.event('flight.phase_changed',{from=lastRecordedPhase,to=flight:view().phase,generation=flight.generation,flightId=flight:view().flightId});lastRecordedPhase=flight:view().phase end
@@ -416,7 +405,6 @@ local function gasCycle(reconcile)
   local ctx=safetyContext(sample,g);ctx.liftDiagnostic=E.diag
   return gen==flight.generation and Safety.gasValid(sample,intent,latest,g,ctx,now,increasing,correcting)
  end,function()
-  -- The 42 burner reads may yield across several pose/intent revisions.
   if gen~=flight.generation then return nil,sample end
   local now=os.clock();s=sample;intent=flight:intentView(now)
   g=Safety.gasGoal(s,intent,safetyContext(s,intent and intent.goal),now)
@@ -450,7 +438,6 @@ local function receive()
    if B.validPeer(id) and body and p.to==os.getComputerID() then
     local accepted,urgent=gateway:admit(body,commandUtc(),id)
     if accepted and urgent then
-     -- Do not wait for command execution or a modem ACK to fence actuators.
      flight:requestHold()
      Rec.event('operator.hold_received',{id=p.body.id,source=id,orderRevision=orderRevision,generation=flight.generation})
     end
@@ -489,7 +476,6 @@ end
 local function executeCommand(cmd)
  local ok,msg,ackReason
  local hold=cmd.command=='hold'
- -- Recorder orders never change flight authority, checkpoint or motor goals.
  if cmd.command=='recording.start' or cmd.command=='recording.stop' then
   if cmd.orderRevision~=orderRevision then return false,'Order state changed; refresh status' end
   local called,accepted,message=pcall(function()
@@ -504,7 +490,6 @@ local function executeCommand(cmd)
    Rec.event('operator.command',{id=cmd.id,source=cmd.source,command=cmd.command,ok=false,message='Order state changed',orderRevision=orderRevision})
    return false,'Order state changed; refresh flight plan'
   end
-  -- Keep the previous revision until the entire order, including persistence,
  end
  if cmd.command=='ping' then ok,msg=true,'Core online | '..flight:view().phase
  elseif cmd.command=='set_announcements' then
@@ -513,14 +498,12 @@ local function executeCommand(cmd)
    local enabled=cmd.data.enabled
    if enabled~=announcementsEnabled then
     announcementsEnabled=enabled;audioRevision=audioRevision+1
-    -- Snapshot history at the toggle so missed muted packets cannot cause replay.
     audioSkipFlightId=flight:view().flightId
     audioSkipThrough=#Events.audioLedger(flight:view())
    end
    ok,msg=true,announcementsEnabled and 'Passagerarutrop PÅ' or 'Passagerarutrop AV'
   end
  elseif cmd.command=='hold' then
-  -- HOLD always revokes current authority, even when persistence is broken.
   journalTest(sample,'HOLD')
   E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'HOLD - braking and holding',false)
   ok,msg=true,'Flight cancelled; stabilization remains active'
@@ -580,7 +563,6 @@ local function commandLoop()
    local advances=changing and cmd.orderRevision==orderRevision
    orderBusy=true
    local called,ok,msg=pcall(executeCommand,cmd)
-   -- Receipt fences hardware through the generation immediately. Publish the
    if advances or cmd.command=='hold' or not called then orderRevision=orderRevision+1 end
    orderBusy=false
    if not called then
@@ -709,7 +691,6 @@ local function display()
  end
 end
 
--- Unexpected critical worker faults revoke route authority before retry.
 local function workerFailure(name,why,critical)
  report(name,why);Rec.event('runtime.worker_failed',{worker=name,error=why,critical=critical,generation=flight.generation})
  if critical then

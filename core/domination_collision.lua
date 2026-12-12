@@ -1,4 +1,5 @@
 -- Collision policy over the latest observed environment and braking envelope.
+-- Extended implementation notes: docs/core-implementation-notes.md.
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
 local L=require('domination_arrival');local Motion=P.motionPolicy;local K={}
@@ -15,7 +16,6 @@ function K.arrivalPrecision(s,g,gaps)
   and math.max(math.abs(s.vyWorld),s.motionBounds and math.max(s.motionBounds.up,s.motionBounds.down) or 0)<=C.arrivalAlignVertical
   and s.tilt<=C.arrivalTilt and math.max(math.abs(s.yawRate),s.motionBounds and s.motionBounds.yaw or 0)<=C.arrivalYawRate
 end
--- A reverse request is not actuator permission. Recheck the latest scan and
 function K.reverseAllowed(s,g,gaps)
  if not g.reverseCorrection or g.travel or g.alignTurn or g.brakeOnly
   or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.arrivalAligned
@@ -37,7 +37,6 @@ function K.reverseAllowed(s,g,gaps)
  local stop=P.stopDistance(rear,P.brake(s,false,'aft'),C.brakeDelay)
  return gaps.aft>=gaps.radius+10+distance+stop
 end
--- Same swept envelope for navigation, collision and write-lease recheck.
 function K.turnRequirements(s,heading,gaps,buffer)
  local radius=gaps.radius or 80;local r=s.radar;local dynamic={}
  local signed=A.angle(heading,s.heading)
@@ -57,7 +56,6 @@ function K.turnRequirements(s,heading,gaps,buffer)
  end
  return margins,sweep,math.min(90,math.abs(signed)+yawStop),dynamic
 end
--- Latest snapshot, no automatic climb around a detected obstacle; preserve route.
 function K.protect(s,g)
  if not g then return g end
  local r=s.radar;local gaps=E.clearances(s)
@@ -90,7 +88,6 @@ function K.protect(s,g)
   local margin=C.avoidEnabled and g.travel and not allForeClear and radius+25 or 10
   safe.forwardStoppingMargin=margin
   local radarLimit=P.stopSpeed(f-margin,a,C.brakeDelay)
-  -- Full cruise seeks the available motor RPM, not a nominal reference
   local fullCruise=g.travel and (g.fullCruise or g.curvedApproach) and not g.avoidance and not g.brakeOnly and not g.recovery and not g.seaRecovery
   safe.speedLimit=math.min(safe.speedLimit or math.huge,radarLimit,fullCruise and math.huge or C.referenceSpeed*math.sqrt(P.factor(s)))
   safe.radarSpeedLimit=radarLimit
@@ -126,7 +123,6 @@ function K.protect(s,g)
    and not turn and f and p and t and b and math.min(f,p,t,b)>=10+correctionDistance then
    safe.precisionDriveLimit=math.min(C.precisionMax,C.arrivalPrecisionRPM+math.ceil((correctionDistance-.5)*24))
   end
-  -- Permit a sub-block reverse correction only toward the actual arrival
   local along=P.body(s,g.arrivalX-s.x,g.arrivalZ-s.z)
   local dist=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
@@ -138,7 +134,6 @@ function K.protect(s,g)
   localBlocked=not g.localManeuver or g.travel or g.alignTurn or g.noTranslate or g.brakeOnly or not gaps.ready or not P.physics(s) or s.brakeUnavailable
    or dist>C.localManeuverDistance or speed>C.localManeuverSpeed+.10 or math.abs(A.angle(g.heading,s.heading))>C.localManeuverHeading
    or math.abs(vy)>.25 or s.tilt>=2 or yaw>.5 or not low or low<C.minTravelClearance or not u or u<upLimit
-  -- A fixed-heading translation is a swept displacement in every horizontal direction.
   local forward,side=P.body(s,g.x-s.x,g.z-s.z)
   local along,across=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
   local needs={fore=math.max(0,forward)+brake(math.max(0,along),P.brake(s,false,'fore'),C.brakeDelay),
@@ -225,7 +220,6 @@ function K.protect(s,g)
    overlapBlocked=true
   end
  end
- -- A curved path is a proposal, never a swept-volume certificate. Require
  local curveBlocked,curveResourceBlocked=false,false
  local sweepBlocked,otherCurveBlocked=false,false
  if g.curvedApproach then
@@ -241,7 +235,6 @@ function K.protect(s,g)
    or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
    or not A.finite(g.approachSampleX) or not A.finite(g.approachSampleZ)
   otherCurveBlocked=curveBlocked
-  -- Bound the commanded and residual yaw, including reaction and braking.
   local cross=math.sin(math.rad(sweepAngle or 90))
   local mainStop=brake(math.max(forward,rearward),P.brake(s),C.brakeDelay)
   local sideStop=brake(math.max(portSpeed,starboardSpeed),P.brake(s,false,'side'),C.brakeDelay)
@@ -287,7 +280,6 @@ function K.protect(s,g)
   end
   local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),P.approachSpeed(s),P.approachMainRPM(s)) or P.approachSpeed(s)
   safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or safe.speedLimit or math.huge,arc)
-  -- A heading disagreement with an otherwise clear swept corridor calls
   if turnAngle>25 then safe.approachSpeedTarget=safe.approachSpeedTarget*A.clamp((45-turnAngle)/20,0,1) end
   if curveLift and curveLift.headroom<P.reserveRequired(s,true) then
    safe.approachSpeedTarget=math.min(safe.approachSpeedTarget,math.max(C.approachDescentSpeed,speed))
@@ -316,7 +308,6 @@ function K.protect(s,g)
    velocity=row and row.velocity,poseRevision=s.poseRevision,radarRevision=s.radarRevision or r and r.radarRevision,
    radarAge=r and A.finite(r.time) and s.time-r.time or nil,source='LIVE_RADAR'}
   if level~='NORMAL' then
-   -- Shadow only. Use signed motion and service stopping distance, not
    local a=P.brake(s);local lateral=P.brake(s,false,'side')
    local vertical=P.factor(s)
    local rows={fore={available=f,standOff=safe.forwardStoppingMargin or 10,velocity=forward,serviceStop=brake(forward,a,C.brakeDelay)},
@@ -343,17 +334,14 @@ function K.protect(s,g)
    or (serviceMarginLost or not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
    or (not p or p<4+brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
    or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
-  -- A failed precision gate must not cap emergency braking authority.
   safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
   -- A blocked planned sweep is not proof of an imminent collision.
   local replan=not evidenceLoss and not physicalRisk and speed<=.3 and yaw<=.25 and upSpeed<=.25 and downSpeed<=.25
    and (rotating or curveBlocked) and not (overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or g.reverseCorrection)
-  -- Loss of concurrent horizontal permission is not a vertical collision.
   local verticalOnly=concurrentBlocked and (g.climbTransit or g.departureTurn) and not g.transitDescent
    and not evidenceLoss and not physicalRisk and not rotating and not overlapBlocked and not localBlocked and not searchBlocked and not safe.approachAbortReason
    and s.tilt<C.maneuverSoftTilt and A.finite(g.y) and g.y>=s.y and vy>=-.10
-  -- Resource loss forbids new curve motion but is not collision evidence.
   local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
    and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
@@ -367,9 +355,6 @@ function K.protect(s,g)
   if sweepServiceStop then
    for _,n in ipairs({'fore','aft','port','starboard'}) do if dynamic[n] or not sweep then sweepServiceStop=false;break end end
   end
-  -- A positive, stationary stand-off restriction is not an exhausted
-  -- stopping envelope. Keep all existing motion prohibitions, but avoid
-  -- counterthrust when every actual velocity is within the service margin.
   local standOffOnly=physicalRisk and not evidenceLoss and not rotating and not g.emergencyBrake
    and not (curveBlocked or curveResourceBlocked or concurrentBlocked or overlapBlocked or localBlocked or searchBlocked
     or g.travel or g.alignTurn or g.reverseCorrection or g.localTranslation or g.searchMovement or g.avoidance)
@@ -392,18 +377,12 @@ function K.protect(s,g)
    end
    standOffOnly=standOffOnly and contact
   end
-  -- Missing braking capacity is a real motion prohibition, not evidence
-  -- of collision when the entire observed envelope is stationary/clear.
   local resourceHold=s.brakeUnavailable and s.braking and s.braking.quality=='UNAVAILABLE'
    and gaps.ready and P.physics(s) and not physicalRisk and not rotating and not g.emergencyBrake
    and speed<=.05 and yaw<=.1 and upSpeed<=.05 and downSpeed<=.05
   if resourceHold then
    for n,row in pairs(r and r.readings or {}) do if row.kind~='terrain' and row.kind~='NO RETURN' then resourceHold=false;break end end
   end
-  -- Takeoff from a parked low-clearance position is a separate motion
-  -- contract: no translation/yaw/descent, verified positive separation,
-  -- and independently stoppable ascent. Transport stand-off is not a
-  -- collision when the vessel is moving away from the surface.
   local departureAscent=g.departureVertical and g.brakeOnly and g.rotationBlocked
    and not (g.travel or g.alignTurn or g.avoidance or g.searchMovement or g.reverseCorrection or g.localTranslation
     or g.arrivalAligned or g.testActuation or g.emergencyBrake)
@@ -444,11 +423,9 @@ function K.protect(s,g)
   end
   if g.climbTransit then safe.climbTransit=nil;safe.departureCurve=nil end
   if g.travel or g.alignTurn then
-   -- Keep a certified vertical-only reapproach independent of horizontal holds.
    if not g.arrivalRecovery and not g.departureTurn and not verticalOnly then safe.y=s.y end;safe.descentLimit=0
   end
  end
- -- Independent signed translation envelopes only for observed straight motion.
  if not moving and not turn and not g.brakeOnly and not g.noTranslate and not g.testStage
   and (g.travel or g.localTranslation or reverse or precision) then
   local a=P.brake(s);local lateralBrake=P.brake(s,false,'side')
@@ -458,7 +435,6 @@ function K.protect(s,g)
    port=P.stopSpeed(p-4,P.brake(s,false,'port'),C.brakeDelay),
    starboard=P.stopSpeed(t-4,P.brake(s,false,'starboard'),C.brakeDelay)
   }
-  -- Local translation already proved the full intended displacement and
   if g.localTranslation then
    safe.axisLimits.port=P.stopSpeed(p-10,lateralBrake,C.brakeDelay)
    safe.axisLimits.starboard=P.stopSpeed(t-10,lateralBrake,C.brakeDelay)
@@ -475,7 +451,6 @@ function K.protect(s,g)
   if a.assessmentStatus~='SAFE' then
    safe.y=math.max(s.y,safe.y or s.y);safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.descentLimit=0
   else
-   -- A newer safe measurement may raise the conservative target, but never
    safe.y=math.max(safe.y,a.approvedArrivalY)
    safe.arrivalApprovedY=a.approvedArrivalY
   end

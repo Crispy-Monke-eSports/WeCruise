@@ -1,4 +1,5 @@
 -- WeCruise 2.0 migration, stage 1: non-authoritative recorder.
+-- Extended implementation notes: docs/core-implementation-notes.md.
 local R={};local C=require('domination_config')
 local root='/data/flight_recorder'
 local latest=root..'/latest'
@@ -33,7 +34,6 @@ local function commitHash(value)
 end
 local bootCommit=commitHash(wecruise_program_commit)
 local bootUtc=utc()
--- Make a detached JSON-compatible snapshot without following cycles or userdata.
 local function copy(v,seen,depth)
  local t=type(v)
  if t=='number' then if v==v and math.abs(v)<math.huge then return v end
@@ -51,7 +51,6 @@ local function copy(v,seen,depth)
     if x~=nil then o[array and k or tostring(k)]=x end
    end
   end
-  -- Sparse arrays caused by unknown readings are represented as keyed objects.
   if array then
    for i=1,max do if o[i]==nil then local map={};for k,w in pairs(o) do map[tostring(k)]=w end;o=map;break end end
   end
@@ -59,7 +58,6 @@ local function copy(v,seen,depth)
  end
 end
 local function snapshot(v) return copy(v,{},0) end
--- Only remove exact aliases, on the detached record. Each row remains
 local function equal(a,b)
  if a==b then return true end
  if type(a)~='table' or type(b)~='table' then return false end
@@ -93,7 +91,6 @@ local function compactRadar(scan)
   end
  end
 end
--- Same-stream revision references are created ONLY by the writer, after
 local revisionPaths={
  control={'goal','health','braking','diagnostics.allocation.observedPhysical'},
  navigation={'mission.dest','mission.originalTarget','mission.depart','mission.testFlight','mission.arrivalAssessment','replay.pose.physics','replay.before.testFlight'},
@@ -156,13 +153,11 @@ function R.record(name,data,critical)
  a.sequence=a.sequence+1
  local event=name=='events' and type(data)=='table' and type(data.event)=='string' and data.event or nil
  if a.status=='FAILED' then drop(a,name,nil,event);return end
- -- Repetitive actuator diagnostics must not consume the bounded reserve
  local key=event and not event:match('^actuator%.') and 'lifecycle' or critical and 'critical' or 'normal'
  local q=a[key]
  if count(q)>=(key=='normal' and maxNormal or maxCritical) then drop(a,name,nil,event);return end
  local ok,row=pcall(snapshot,data)
  if not ok or row==nil then drop(a,name,nil,event);return end
- -- Static mount/direction and duplicated hit geometry are reconstructible
  if name=='radar' and a.hardware and a.hardware.radars and type(row.snapshot)=='table' then
   local scan=row.snapshot
   for n,reading in pairs(scan.readings or {}) do
@@ -179,7 +174,6 @@ function R.record(name,data,critical)
  if name=='radar' and type(row.snapshot)=='table' then compactRadar(row.snapshot) end
  if name=='navigation' and type(row.mission)=='table' and type(row.replay)=='table' and type(row.replay.before)=='table' then
   local before=row.replay.before;local aliases={}
-  -- The large arrival assessment and accumulated test results often match
   for k,v in pairs(before) do
    if type(k)=='string' and row.mission[k]~=nil and equal(v,row.mission[k]) then aliases[#aliases+1]=k end
   end
@@ -227,7 +221,6 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace,manual,m
   active.restartRow=active.lifecycle.items[active.lifecycle.last]
  end
  R.event(manual and (resume and 'recording.manual_resumed' or 'recording.manual_started') or resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,missionId=missionId,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
- -- A restart while docked records provenance only, not a new telemetry tail.
  if parked then
   active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED'
   local test=plan and plan.testFlight
@@ -252,7 +245,6 @@ function R.stopManual()
  local a=active
  if not a or not a.manual or a.closed then return false,'Ingen aktiv manuell inspelning' end
  if a.finishing then return true,'Inspelningen sparas redan' end
- -- Commit the captain's stop independently of the asynchronous manifest writer.
  local ok,err=pcall(persistManualStop,a.flightId)
  if not ok then return false,'Stopp ej sparat: '..tostring(err) end
  R.event('recording.manual_stopped',{missionId=a.missionId})
@@ -332,7 +324,6 @@ local function saveManifest(a,dir,writer)
  local data=json(manifest(a))
  if writer then writer(tmp,data)
  else
-  -- The temporary file must fit without using checkpoint space. Once the
   local free=fs.getFreeSpace(dir)
   if free~='unlimited' then
    local bytes=math.max(#data,minAllocation)
@@ -356,13 +347,11 @@ local function promote()
  end
  local ok,err=pcall(fs.move,staging,latest)
  if not ok then
-  -- Keep the old recording at its usual path if promotion fails. If the
   if not fs.exists(latest) and fs.exists(previous) then pcall(fs.move,previous,latest) end
   error(err)
  end
  if fs.exists(previous) then pcall(fs.delete,previous) end
 end
--- Record the exact values behind a capacity decision. The API reports the
 local function freeSpace(a,path,stage,required)
  local raw=assert(fs.getFreeSpace,'Filesystem capacity API unavailable')(path)
  local st=a.storage or {reserveBytes=reserve};a.storage=st
@@ -463,7 +452,6 @@ local function setup(a)
    end end
    a.detailSegments={base}
   end
-  -- A committed manifest is authoritative. Remove only unreferenced detail
   if fs.list then
    local keep={};for _,seg in ipairs(a.detailSegments) do keep[seg.index]=true end
    for _,name in ipairs(fs.list(latest)) do
@@ -477,7 +465,6 @@ local function setup(a)
   for k,v in pairs(m.droppedEvents or {}) do a.droppedEvents[k]=(a.droppedEvents[k] or 0)+v end
   appendSegment(a,m)
   if next(a.dropped) then a.status='DEGRADED' else a.status='ACTIVE' end
-  -- A new segment begins on a fresh line even after a truncated last write.
   for _,name in ipairs(streams) do
    local p=latest..'/'..detailName(name,a.detailSegments[#a.detailSegments].index)
    if fs.exists(p) then local h=assert(fs.open(p,'a'));h.writeLine('');h.close() end
@@ -485,7 +472,6 @@ local function setup(a)
   writeSegmentMetadata(a,latest,false)
   assert(saveManifest(a,latest),'Not enough space to save resumed Recorder metadata')
  else
-  -- Never destroy an unrelated latest recording simply because a checkpoint
   assert(not a.resume or not fs.exists(latest) or a.allowReplace,'Restored flight does not match readable latest recording')
   if fs.exists(staging) then fs.delete(staging) end
   requireSpace(a,root,'stage_directory',reserve+minAllocation)
@@ -499,12 +485,10 @@ local function setup(a)
   if a.status=='STARTING' then a.status='ACTIVE' end
   stageWrite(staging..'/flight_plan.json',json(a.plan or {}))
   writeSegmentMetadata(a,staging,true,stageWrite)
-  -- A complete candidate must exist before we touch the sole good recording.
   saveManifest(a,staging,stageWrite);promote()
  end
  a.ready=true
 end
--- Reserve-check failures are retryable, unlike ambiguous partial writes.
 local function hasSpace(a,stage,required)
  local _,enough=freeSpace(a,latest,stage,required)
  if enough then return true end
@@ -519,7 +503,6 @@ local function hasSpace(a,stage,required)
  end
  return false
 end
--- Rotate only between complete encoded batches. The next batch starts with
 local function rotate(a)
  local old=a.detailSegments;local current=old[#old]
  if current.bytes<segmentBytes then return true end
@@ -577,7 +560,6 @@ local function flush(a)
     local d=row.data;local summary=a.summary or {poseSamples=0,distance=0,horizontalDistance=0,verticalDistance=0,distanceComponentsComplete=true}
     if summary.horizontalDistance==nil then summary.horizontalDistance=0;summary.verticalDistance=0;summary.distanceComponentsComplete=false end
     summary.poseSamples=summary.poseSamples+1
-    -- Preserve bounded provenance at a flight extremum even if its raw
     local peakContext={sequence=row.sequence,time=row.time,session=row.sessionId,poseTime=d.time,poseRevision=d.poseRevision,
      speed=d.speed,position={x=d.x,y=d.y,z=d.z},native={x=d.nativeLinearX,y=d.nativeLinearY,z=d.nativeLinearZ},
      derivative={x=d.poseLinearX,y=d.poseLinearY,z=d.poseLinearZ},linearSource=d.linearSource,linearQuality=d.linearQuality,
@@ -611,7 +593,6 @@ local function flush(a)
    else drop(a,row.stream,nil,row.stream=='events' and row.data.event or nil) end
   end
  end
- -- Events are written first; storage failure in a later stream cannot lose them.
  for _,name in ipairs({'events','safety','pose','control','motors','radar','navigation','arrival','motor_health','balloons','burners','physics','timing','bearings'}) do
   local g=groups[name]
   if g then
@@ -641,7 +622,6 @@ local function tick()
  local a=active
  if not a then
   if not lastStatus or manualRecovery and not manualRecoveryReady then
-   -- If the previous process stopped during promotion, a complete staged
    local staged=manifestAt(staging)
    if staged and staged.flightId and staged.formatVersion==1 then promote() end
    if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
@@ -664,7 +644,6 @@ local function tick()
   if a.finishAt and os.clock()>=a.finishAt and not a.finishing then
    R.event('flight.recording_ended',{reason=a.finishReason});a.finishing=true
   end
-  -- Stop accepting samples once post-flight capture ends, but drain the queue.
   if not flush(a) then return end
   if a.finishing and count(a.normal)+count(a.critical)+count(a.lifecycle)==0 then
    local prior=a.status
