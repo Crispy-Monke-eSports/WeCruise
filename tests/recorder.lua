@@ -22,7 +22,13 @@ fs={exists=function(p)return files[p]~=nil or dirs[p]~=nil end,
  end}
 -- A token codec preserves the Lua tables for assertions without requiring CC's JSON library.
 local encoded={};local manifestPadding=0
+local function rejectRepeated(v,seen)
+ if type(v)~='table' then return end
+ assert(not seen[v],'Cannot serialize table with repeated entries');seen[v]=true
+ for _,child in pairs(v) do rejectRepeated(child,seen) end
+end
 textutils={serializeJSON=function(v)
+ rejectRepeated(v,{})
  local key='token'..(#encoded+1);encoded[#encoded+1]=v
  return key..(v.streams and string.rep(' ',manifestPadding) or '')
 end,unserializeJSON=function(s)return encoded[tonumber(s:match('^token(%d+)%s*$'))]end}
@@ -261,3 +267,24 @@ ring=manifest();local peak=ring.summary.maxSpeedEvidence
 assert(peak.peak.poseRevision==99 and peak.peak.derivative.x==40.946746 and peak.peak.native.x==0 and peak.before.speed==3 and peak.after.speed==0)
 assert(peak.peak.session==peak.after.session,'bounded provenance includes adjacent samples')
 print('Rolling recorder: bounded detail retention, keyframes, fault event, resume, distance and speed provenance')
+
+-- Manual capture is independent of every flight lifecycle event.
+package.loaded.domination_recorder=nil;R=require('domination_recorder')
+now=100;R.tick();assert(R.status().canStart)
+assert(R.startManual({}, {}, {}, nil));assert(not R.startManual({}, {}, {}, nil))
+R.record('pose',{x=0,y=185,z=0,speed=0});R.tick()
+assert(manifest().manual and R.status().canStop)
+local capture=manifest().flightId
+now=101;R.record('pose',{x=1,y=185,z=0,speed=4});R.tick()
+now=102;R.record('pose',{x=1,y=185,z=0,speed=0});R.tick()
+assert(R.status().status=='ACTIVE','peak evidence must serialize without repeated tables')
+R.finish('ARRIVED');R.finish('HOLD');R.finish('FAULT');assert(not R.cancelFinish(capture,{}))
+now=120;R.tick();assert(R.status().canStop and not manifest().completed)
+assert(R.stopManual());assert(R.status().status=='SAVING');assert(not R.startManual({}, {}, {}, nil))
+R.record('pose',{x=999,y=185,z=0,speed=999});R.tick()
+assert(manifest().completed and manifest().finishReason=='MANUAL_STOP' and manifest().summary.maxSpeed==4)
+assert(R.status().canStart and not R.status().canStop)
+assert(R.startManual({}, {}, {}, 'route'));R.tick();assert(manifest().flightId~=capture and manifest().missionId=='route')
+package.loaded.domination_recorder=nil;R=require('domination_recorder');R.tick()
+assert(R.status().status=='INTERRUPTED' and R.status().canStart and not R.status().canStop)
+print('Manual recorder lifecycle and strict repeated-reference serialization passed')

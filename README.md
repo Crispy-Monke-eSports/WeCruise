@@ -22,7 +22,7 @@ Förlorad Bridge-länk avbryter inte en godkänd färd. Efter omstart eller sens
 
 - **Passenger:** fasstyrt bildspel och pekskärmsvyer. Tryck på WE-logotypen för att navigera. Kontrollera skärmen i den monitorstorlek som används ombord.
 - **Passenger och Audio:** anslut högtalare och lägg samma musik i `/audio/music.dfpwm` och utrop i `/audio/announcements/` på varje uppspelande dator. Lokala högtalare hittas automatiskt. Flera Audio-datorer kan användas. Ljudfel påverkar inte flygningen eller passagerardisplayen. Se [installationsguiden](boot/README.md) för trådbundna högtalare.
-- **Core:** beständig checkpoint i `/data/blackbox.txt`, preflightrapport i `/data/domination_preflight.txt` och [Flight Recorder](docs/recorder/README.md) för senaste flygningen i `/data/flight_recorder/latest/`. Kopiera hela inspelningskatalogen vid felsökning; återställ inte gamla checkpoints över en aktiv installation.
+- **Core:** beständig checkpoint i `/data/blackbox.txt`, preflightrapport i `/data/domination_preflight.txt` och [Flight Recorder](docs/recorder/README.md) för senaste flygningen i `/data/flight_recorder/latest/`. Starta och stoppa inspelningen manuellt från Bridge under **Mer → Färdregistrering**. Invänta Sparad innan hela inspelningskatalogen kopieras. Starta nästa inspelning först efter export om loggen ska behållas. Återställ inte gamla checkpoints över en aktiv installation.
 
 ## Teknisk referens
 

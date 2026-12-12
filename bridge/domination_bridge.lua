@@ -195,6 +195,10 @@ local function ui()
     elseif action=='plan' then newFlight()
     elseif action=='depart' then page='plan';offset=0;clearDeparture()
     elseif action=='info' then page='more';detail='diagnostic';offset=0
+    elseif action=='recording_start' then
+     if fresh() and status.recorder and status.recorder.canStart==true then perform('recording.start') end
+    elseif action=='recording_stop' then
+     if fresh() and status.recorder and status.recorder.canStop==true then perform('recording.stop') end
     elseif action=='audio' then
      if fresh() and type(status.announcementsEnabled)=='boolean' then perform('set_announcements',{enabled=not status.announcementsEnabled}) end
     elseif action=='ping' then perform('ping') end

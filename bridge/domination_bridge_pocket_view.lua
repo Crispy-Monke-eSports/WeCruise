@@ -201,7 +201,12 @@ function V.draw(t,m)
     row('');title('Radar');line('Status',s.radarKind);line('Ålder',num(s.radarAge,2));line('Säkerhet',s.safetyStatus)
     if type(s.radarGroups)=='table' then for _,k in ipairs({'fore','aft','port','starboard','up','down'}) do local v=s.radarGroups[k];if type(v)=='table' then line(k,val(v.online)..'/'..val(v.total or v.required)) else line(k,v) end end end
    elseif m.detail=='recorder' then
-    local r=s.recorder or {};line('Status',({IDLE='Väntar',ACTIVE='Spelar in',COMPLETED='Sparad',FAILED='Fel',DEGRADED='Ofullständig',STARTING='Startar'})[r.status] or r.status);line('Storlek (MB)',r.bytes and num(r.bytes/1000000,2));line('Ledigt (MB)',r.freeSpace and num(r.freeSpace/1000000,1));if r.storagePaused then row('Lagring pausad',C.amber) end;if r.error then wrap(r.error,C.amber) end
+    local r=s.recorder or {};line('Status',({IDLE='Väntar',ACTIVE='Spelar in',COMPLETED='Sparad',FAILED='Fel',DEGRADED='Ofullständig',STARTING='Startar',SAVING='Sparar',INTERRUPTED='Avbruten'})[r.status] or r.status);line('Storlek (MB)',r.bytes and num(r.bytes/1000000,2));line('Ledigt (MB)',r.freeSpace and num(r.freeSpace/1000000,1));if r.storagePaused then row('Lagring pausad',C.amber) end;if r.error then wrap(r.error,C.amber) end
+    if r.manualControl then
+     if r.canStop then action('Stoppa inspelning','recording_stop',allow,true)
+     elseif r.canStart then action('Starta ny inspelning','recording_start',allow,true);wrap('Ny inspelning ersätter senaste sparade loggen.',C.muted)
+     else row('Inväntar sparning',C.muted) end
+    end
     line('Köade poster',r.queued)
     if type(r.dropped)=='table' then title('Tappade poster');local keys={};for k in pairs(r.dropped) do keys[#keys+1]=k end;table.sort(keys);for _,k in ipairs(keys) do line(k,r.dropped[k]) end end
    elseif m.detail=='diagnostic' then

@@ -18,6 +18,7 @@ local function detailName(name,index)
 end
 local session
 local active,lastStatus
+local manualSerial=0
 local streams={'pose','control','motors','motor_health','balloons','burners','radar','physics','navigation','arrival','safety','timing','events','bearings'}
 local known={}
 for _,name in ipairs(streams) do known[name]=true end
@@ -211,18 +212,18 @@ function R.record(name,data,critical)
  a.queuePeak[key]=math.max(a.queuePeak[key] or 0,count(q))
 end
 function R.event(name,data) R.record('events',{event=name,details=data},true) end
-local function begin(id,plan,config,hardware,resume,parked,allowReplace)
+local function begin(id,plan,config,hardware,resume,parked,allowReplace,manual,missionId)
  if type(id)~='string' or id=='' or (active and active.flightId==id) then return end
  session=session or tostring(os.getComputerID and os.getComputerID() or 0)..'-'..tostring(os.epoch and os.epoch('utc') or os.clock())
  active={flightId=id,plan=snapshot(plan),config=snapshot(config),hardware=snapshot(hardware),
   resume=resume,allowReplace=allowReplace==true and not parked,normal=queue(),critical=queue(),lifecycle=queue(),sequence=0,dropped={},droppedEvents={},queuePeak={},written={},status='STARTING',
   startedUtc=utc(),started=os.clock(),bytes=0,detailSegments={{index=0,bytes=0,written={}}},evicted={},evictedBytes=0,evictedSegments=0}
- active.gitCommit=bootCommit
+ active.gitCommit=bootCommit;active.manual=manual==true;active.missionId=missionId
  if resume then
   R.event('core.restart',{previousGitCommit='unknown',newGitCommit=bootCommit,newSessionId=session,bootUtc=bootUtc})
   active.restartRow=active.lifecycle.items[active.lifecycle.last]
  end
- R.event(resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
+ R.event(manual and 'recording.manual_started' or resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,missionId=missionId,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
  -- A restart while docked records provenance only, not a new telemetry tail.
  if parked then
   active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED'
@@ -231,14 +232,30 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace)
  end
 end
 function R.begin(...) local ok,err=pcall(begin,...);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
+function R.startManual(plan,config,hardware,missionId)
+ if active and not active.closed and active.status~='FAILED' then return false,'Inspelning pågår eller sparas' end
+ manualSerial=manualSerial+1
+ local id='manual-'..tostring(os.getComputerID())..'-'..tostring(bootUtc or os.clock())..'-'..manualSerial
+ local ok,err=pcall(begin,id,plan,config,hardware,false,false,false,true,missionId)
+ if not ok then return false,tostring(err) end
+ return true,'Inspelning begärd; invänta status Spelar in'
+end
+function R.stopManual()
+ local a=active
+ if not a or not a.manual or a.closed or a.status=='FAILED' then return false,'Ingen aktiv manuell inspelning' end
+ if a.finishing then return true,'Inspelningen sparas redan' end
+ R.event('recording.manual_stopped',{missionId=a.missionId})
+ a.finishReason='MANUAL_STOP';a.finishAt=os.clock();a.finishing=true
+ return true,'Inspelning stoppad; invänta Sparad'
+end
 function R.finish(reason,id,testOutcome)
- local a=active;if not a or (id and a.flightId~=id) or a.closed or a.finishAt then return end
+ local a=active;if not a or a.manual or (id and a.flightId~=id) or a.closed or a.finishAt then return end
  a.finishAt=os.clock()+C.recorderPostFlightSeconds;a.finishReason=reason;a.testOutcome=testOutcome and snapshot(testOutcome) or nil
  R.event('flight.finish_requested',{reason=reason,testOutcome=a.testOutcome})
 end
 function R.cancelFinish(id,details)
  local a=active
- if a and (not id or a.flightId==id) and a.status~='FAILED' and a.finishReason=='ARRIVED' then
+ if a and not a.manual and (not id or a.flightId==id) and a.status~='FAILED' and a.finishReason=='ARRIVED' then
   local wasClosed=a.closed or false
   a.closed=false;a.finishing=false;a.parkedBoot=false;a.finishAt=nil;a.finishReason=nil;a.testOutcome=nil;a.endedUtc=nil
   if wasClosed then a.status=next(a.dropped) and 'DEGRADED' or 'ACTIVE' end
@@ -246,12 +263,13 @@ function R.cancelFinish(id,details)
  end
 end
 function R.sessionFor(id)
- if active and active.flightId==id then return session end
+ if active and not active.closed and not active.finishing and active.status~='FAILED' and (active.flightId==id or active.manual) then return session end
 end
 function R.status()
  local a=active
- if not a then return lastStatus or {status='IDLE'} end
- return {status=a.status,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
+ if not a then local s=snapshot(lastStatus or {status='IDLE'});s.manualControl=true;s.canStart=true;s.canStop=false;return s end
+ local available=a.closed or a.status=='FAILED'
+ return {status=a.finishing and not available and 'SAVING' or a.status,manualControl=true,manual=a.manual,canStart=available,canStop=a.manual and not available and not a.finishing,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
   evicted=snapshot(a.evicted),evictedBytes=a.evictedBytes,evictedSegments=a.evictedSegments,
   dropped=snapshot(a.dropped),droppedEvents=snapshot(a.droppedEvents),queuePeak=snapshot(a.queuePeak),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
@@ -273,7 +291,7 @@ local function manifestAt(dir)
 end
 local function manifest(a)
  local m={formatVersion=1,format='jsonl',buildId=C.buildId,gitCommit=a.gitCommit,
-  flightId=a.flightId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
+  flightId=a.flightId,manual=a.manual or nil,missionId=a.missionId,startedUtc=a.startedUtc,status=a.status,segments=a.segments,
   streams=streams,written=a.written,dropped=a.dropped,droppedEvents=a.droppedEvents,queuePeak=a.queuePeak,queuePeakSessionId=session,bytes=a.bytes,finishReason=a.finishReason,testOutcome=a.testOutcome,
   detailSegments=a.detailSegments,evicted=a.evicted,evictedBytes=a.evictedBytes,evictedSegments=a.evictedSegments,summary=a.summary,
   endedUtc=a.closed and (a.endedUtc or utc()) or nil,completed=a.closed or false,updatedUtc=utc(),error=a.error,storage=a.storage,storagePaused=a.storagePaused or false}
@@ -536,11 +554,11 @@ local function flush(a)
      dt=d.rawDt or d.dt,discontinuity=d.discontinuity,hasPoseInterval=d.hasPoseInterval}
     if summary.maxSpeedEvidence and not summary.maxSpeedEvidence.after and summary.maxSpeedEvidence.peak.session==row.sessionId
      and row.sequence>summary.maxSpeedEvidence.peak.sequence then
-     summary.maxSpeedEvidence.after=peakContext
+     summary.maxSpeedEvidence.after=snapshot(peakContext)
     end
     if type(d.speed)=='number' and (not summary.maxSpeed or d.speed>summary.maxSpeed) then
      summary.maxSpeed=d.speed
-     summary.maxSpeedEvidence={before=summary.lastSpeedContext,peak=peakContext,detailSegment=a.detailSegments[#a.detailSegments].index}
+     summary.maxSpeedEvidence={before=snapshot(summary.lastSpeedContext),peak=snapshot(peakContext),detailSegment=a.detailSegments[#a.detailSegments].index}
     end
     summary.lastSpeedContext=peakContext
     if type(d.x)=='number' and type(d.y)=='number' and type(d.z)=='number' then
@@ -599,7 +617,7 @@ local function tick()
    if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
    local m=manifestAt(latest)
    if m and fs.exists(previous) then fs.delete(previous) end
-   lastStatus=m and {status=m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped} or {status='IDLE'}
+   lastStatus=m and {status=not m.completed and m.status~='FAILED' and 'INTERRUPTED' or m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped,error=m.error,manual=m.manual} or {status='IDLE'}
   end
   return
  end
