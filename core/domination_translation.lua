@@ -4,7 +4,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
  local detail={};local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
- local appliedSideCap=0;local strongSide=false;local hardSpeed
+ local appliedSideCap=0;local strongSide=false;local hardSpeed;local coastTravel,coastOnly,physicalBrakeGoal
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local model=health.flightModel
@@ -24,6 +24,24 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   speedGoal=math.min(nominal,0.32*pathDistance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
   hardSpeed=speedGoal
+  -- A normal forward voyage uses drag/zero thrust for speed reductions.
+  -- Never replace the independently qualified stopping envelope with an
+  -- assumed passive deceleration. Explicit tests and precision modes keep
+  -- their original response. A conservative comfort target gives coasting
+  -- room before the hard destination/radar envelope is reached.
+  coastTravel=g.travel and not g.brakeOnly and not g.radarHold and not g.avoidance
+   and not g.testStage and not g.testActuation and not g.testBrakeMethod and not g.testAccelMethod
+   and not g.reverseAuthorized and not g.reverseCorrection and not g.localTranslation
+   and not g.overlapTurn and not g.overlapBrake and not g.arrivalAligned and not g.arrivalPrecision
+   and not g.searchMovement and not g.precisionDriveLimit and not g.recovery and not g.seaRecovery
+   and not emergencyBrake and not hardFault and not health.degraded and not s.brakeUnavailable
+  if coastTravel then
+   physicalBrakeGoal=math.min(destinationSpeedLimit,g.radarSpeedLimit or math.huge,g.axisLimits and g.axisLimits.fore or math.huge)
+   if not g.curvedApproach then
+    speedGoal=math.min(speedGoal,P.stopSpeed(pathDistance,math.min(aBrake,C.approachComfortDecel),C.brakeDelay))
+   end
+   detail.physicalBrakeSpeedLimit=physicalBrakeGoal
+  end
   if g.curvedApproach then
    local desired=math.min(hardSpeed,g.approachSpeedTarget or hardSpeed)
    local old=f.approachSpeedRef or s.speed
@@ -122,10 +140,19 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   m=clamp(C.forwardSign*demand,-cap,cap)
   -- A live speed limit is not merely a tuning target. Remove forward
   if g.travel and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) then m=C.forwardSign*math.min(0,m*C.forwardSign) end
-  -- Controlled service counter-thrust for a shrinking destination envelope;
-  local brakeGoal=g.curvedApproach and hardSpeed or speedGoal
-  if g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0 then
+  -- Normal speed changes use reduced forward power, then zero thrust.
+  -- Only use active service counter-thrust if the live physical stopping
+  -- envelope is being approached/exceeded, rather than a comfort target.
+  local brakeGoal=coastTravel and physicalBrakeGoal or (g.curvedApproach and hardSpeed or speedGoal)
+  local needsBrake=g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0
+  coastOnly=coastTravel and not needsBrake and along>=0
+  if coastOnly then
+   m=C.forwardSign*math.max(0,m*C.forwardSign)
+   if s.speed>=speedGoal then m=0 end
+   detail.longitudinalMode=m==0 and 'COAST' or 'FORWARD_THRUST'
+  elseif needsBrake then
    m=-C.forwardSign*math.min(cap,math.max(math.abs(m),cap*clamp((s.speed-brakeGoal)/1.2,0,1)))
+   detail.longitudinalMode='SERVICE_BRAKE'
   end
   local sideFF=0
   if strongSide and math.abs(sideTarget)>.001 then
@@ -164,12 +191,16 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
   if emergencyBrake and not hardFault then
    -- Active counter-thrust, not merely cutting the motors. Oppose the
+   detail.longitudinalMode='EMERGENCY_BRAKE'
    emergencyBrakeFraction=clamp((math.abs(along)-C.emergencyBrakeReleaseSpeed)/(C.emergencyBrakeFullSpeed-C.emergencyBrakeReleaseSpeed),0,1)
    m=-C.forwardSign*(along<0 and -1 or 1)*driveCap*emergencyBrakeFraction
   end
  end
  if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil;f.previousForwardDemand=nil end
- if g and g.travel and speedGoal and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) and f.main*C.forwardSign>0 then f.main=0 end
+ if coastOnly and f.main*C.forwardSign<0 then f.main=0 end
+ -- Soft speed targets reduce RPM at the existing fall rate. Actual hard
+ -- limits still cut forward thrust immediately; no slew through safety.
+ if g and g.travel and speedGoal and s.speed>=(coastTravel and hardSpeed or g.curvedApproach and hardSpeed or speedGoal) and f.main*C.forwardSign>0 then f.main=0 end
  if not g or not g.curvedApproach then f.approachSpeedRef=nil end
  if g and g.overlapTurn and (warning or health.degraded or hardFault) and f.main*C.forwardSign>0 then f.main=0 end
  if g and g.axisLimits and not emergencyBrake then
