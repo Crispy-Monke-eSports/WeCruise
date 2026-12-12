@@ -52,4 +52,4 @@ assert(moving.transitGlide and moving.transitDescent and moving.speedLimit>2,'st
 local protected=V.protect(s,moving);assert(not protected.radarHold and protected.transitDescent)
 s.liftReserve.headroom=1
 protected=V.protect(s,moving);assert(not protected.radarHold and not protected.transitDescent and protected.descentLimit==0,'loss of reserve pauses descent, not forward movement')
-s.radar.groups.up.ready=false;assert(V.protect(s,moving).radarHold,'missing radar still revokes glide')
+s.radar.groups.up.ready=false;assert(not V.protect(s,moving).radarHold,'missing radar is advisory during glide')

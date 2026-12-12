@@ -28,23 +28,23 @@ s.liftReserve={quality='RETAINED',headroom=0,estimatedAt=s.time,validUntil=s.tim
 guard=V.protect(s,g)
 assert(guard.radarHold and not guard.emergencyBrake and guard.safetyResult.action=='SERVICE_STOP_RESOURCE')
 s.radar.groups.port.ready=false;guard=V.protect(s,g)
-assert(guard.emergencyBrake and guard.radarHold,'missing radar is still a real safety restriction')
+assert(not guard.emergencyBrake and guard.radarHold,'known zero reserve restricts motion without treating missing radar as danger')
 s.speed=0;s.vzWorld=0
 -- Repeated known acquisition gaps inhibit motion but do not use up the
 -- three physical-failure attempts. Preserve the same curve.
 for i=1,5 do
  local paused=step(.15,'UNKNOWN',nil,'JOURNAL_GAP')
- assert(paused.brakeOnly and not paused.travel and m.approachCurve==original)
+ assert(paused.travel and paused.curvedApproach and m.approachCurve==original,'journal gap preserves motion')
  local resumed=step(.15,'OBSERVED',6)
  assert(resumed.curvedApproach and m.approachCurve==original)
 end
 step(.2,'UNKNOWN',nil);step(.2,'OBSERVED',6)
 step(.2,'UNKNOWN',nil)
 local fallback=step(.2,'OBSERVED',6)
-assert(fallback.approachStatus=='RESOURCE_FALLBACK' and m.approachCurveFailed and not m.approachCurve)
+assert(fallback.curvedApproach and m.approachCurve==original and not m.approachCurveFailed,'unknown evidence cannot consume physical-failure budget')
 for i=1,20 do
  local next=step(.1,'OBSERVED',6)
- assert(not next.curvedApproach,'do not automatically re-enter the same failing terminal curve')
+ assert(next.curvedApproach,'normal evidence preserves the same terminal curve')
 end
 M.hold(m,s);assert(not m.approachExecution and not m.approachCurveFailed)
 local motion=require('domination_performance').motionPolicy

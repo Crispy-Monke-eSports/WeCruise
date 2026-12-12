@@ -20,7 +20,6 @@ local methods={
  {accel='PI',brake='SERVICE',turn='STANDARD'},
  {accel='PI',brake='COAST',turn='FAST'}
 }
--- All entries are fixed onboard policy, never arbitrary motor orders from Bridge.
 local trials={
  {name='FULL_FORWARD',seconds=90},{name='FULL_BRAKE',seconds=60},
  {name='YAW_PORT',seconds=20},{name='YAW_STARBOARD',seconds=20},
@@ -204,7 +203,6 @@ function T.interruptOverstress(m,s)
  stage(q,s,'TRIAL_RECOVER');m.phase='ALT_HOLD';m.message='Test overload measured - recovering'
  return true
 end
--- Rebase monotonic timers after a computer reboot. Keep completed results
 function T.resume(m,s)
  local q=m.testFlight
  if not q or q.stage=='RETURN' then return false end
@@ -286,7 +284,6 @@ local function yawResult(q,s,reason)
   overshoot=probe and probe.overshoot or nil,maxDrift=probe and probe.maxDrift or nil,
   assistAllocated=probe and probe.assistRPM>0 or false,peakAllocatedAssistRPM=probe and probe.assistRPM or nil}
 end
--- Consecutive qualified observations only; smaller windows remain unqualified.
 local function addSteady(q,s,along,gaps,diag,cap)
  local rpm=diag.appliedMain
  local target=cap-C.cruiseSpeedMargin
@@ -407,7 +404,6 @@ function T.step(m,s,gas,diag,now)
  if q.stage=='REVALIDATE' then
   m.phase='ALT_HOLD'
   local g=V.recoveryGoal(s,q.y);g.testIndex=q.index;if measuring then g.measurementStage=q.stage else g.testStage=q.stage end
-  -- No raw actuator override is legal here. Verify fresh observations and
   local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN' or (measuring and q.resumeStage=='BAND')
   local trialResume=q.resumeStage=='TRIAL_PREP' or q.resumeStage=='TRIAL_RECOVER'
   if trialResume then g.testSettle=true end
@@ -429,7 +425,6 @@ function T.step(m,s,gas,diag,now)
   if q.stage=='REVALIDATE' and s.time-q.stageSince>300 then return abort('RESTART_REVALIDATION_TIMEOUT') end
   m.message='TEST REVALIDATE';return g
  end
- -- Active destructive pulses deliberately tolerate attitude, low clearance and
  if T.experimental(q.stage) then
   if q.version~=T.version then return abort('TEST_VERSION_CHANGED') end
   if not trial then return abort('INVALID_TRIAL') end
@@ -440,7 +435,6 @@ function T.step(m,s,gas,diag,now)
   q.trialPeakSpeed=math.max(q.trialPeakSpeed or 0,s.speed)
   q.trialPeakSink=math.max(q.trialPeakSink or 0,-s.vyWorld)
   q.trialMinY=math.min(q.trialMinY or s.y,s.y)
-  -- A near-contact reading after a substantial fall is evidence of contact,
   local contact=q.trialY and q.trialY-s.y>10 and gaps.down and gaps.down<=.3
   local h=math.rad(s.heading)
   local along=s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)
@@ -457,7 +451,6 @@ function T.step(m,s,gas,diag,now)
    q.faultResults=q.faultResults or {}
    q.faultResults[#q.faultResults+1]={name=q.stage,seconds=s.time-q.stageSince,peakTilt=q.trialPeakTilt,peakYaw=q.trialPeakYaw,peakSpeed=q.trialPeakSpeed,peakSink=q.trialPeakSink,drop=q.trialY-q.trialMinY,gasVolume=gas and gas.volume,contact=not not contact,startSpeed=q.trialStartSpeed,startTilt=q.trialStartTilt,startYaw=q.trialStartYaw,startVy=q.trialStartVy,startDown=q.trialStartDown,startUp=q.trialStartUp,startRadar=q.trialStartRadar,startSaturated=q.trialStartSaturated,endSpeed=s.speed,sideRPM=isolatedSide and T.motorOverride(q.stage).T1 or nil,peakLateral=isolatedSide and q.trialPeakLateral or nil,endLateral=isolatedSide and q.trialEndLateral or nil,endAlong=isolatedSide and q.trialEndAlong or nil,headingTravel=isolatedSide and q.trialHeadingTravel or nil,distance=q.trialX and A.norm(s.x-q.trialX,s.z-q.trialZ) or nil}
    if q.stage=='FULL_FORWARD' then
-    -- Brake at the attained speed, without an intervening coast or recovery.
     q.trial=q.trial+1;stage(q,s,'FULL_BRAKE')
     q.trialY=s.y;q.trialMinY=s.y;q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
     q.trialX=s.x;q.trialZ=s.z;q.trialStartSpeed=s.speed;q.trialStartTilt=s.tilt;q.trialStartYaw=s.yawRate;q.trialStartVy=s.vyWorld;q.trialStartDown=gaps.down;q.trialStartUp=gaps.up;q.trialStartRadar=gaps.ready==true;q.trialStartSaturated=diag and diag.saturated==true or false
@@ -512,7 +505,6 @@ function T.step(m,s,gas,diag,now)
   return abort('TELEMETRY_OR_RESERVE')
  end
  local vertical=q.stage=='UP' or q.stage=='DOWN' or (measuring and q.stage=='BAND')
- -- Collective saturation is a useful result of a vertical performance test,
  if not good and not vertical and q.stage~='CLIMB' and q.stage~='TRIAL_PREP' then return abort('LIFT_RESERVE') end
  if q.stage~='CLIMB' and (not room(s,gaps) or range(s)>T.radius) then
   if s.time-q.stageSince<10 then local g=goal(s,q);g.y=s.y;g.heading=s.heading;g.rotationBlocked=true;g.emergencyBrake=true;return g end
@@ -551,7 +543,6 @@ function T.step(m,s,gas,diag,now)
   local target=(startHeading+case.angle)%360
   local probe=q.yawProbe
   if not probe then
-   -- Repeat an interrupted turn only after safely returning to its original
    g.heading=startHeading;g.alignTurn=true
    q.yawAdmission=admission(q.yawAdmission,stopped(s) and math.abs(A.angle(startHeading,s.heading))<=1)
    q.yawPrep=q.yawAdmission.since;q.prepBlocker=q.yawAdmission.reason
@@ -662,7 +653,6 @@ function T.step(m,s,gas,diag,now)
   if (q.stage~='NAV_TURN' and distance<=.4 and stopped(s)) or s.time-n.started>=180 then
    q.navResults[#q.navResults+1]={method=q.stage=='NAV_CRAB' and 'CRAB' or 'TURN_THEN_FORWARD',seconds=s.time-n.started,error=distance,completed=distance<=.4 and stopped(s),restarted=n.restarted}
    if q.stage=='NAV_CRAB' then
-    -- Same 6-block displacement relative to the original heading, reverse direction.
     local h=math.rad(n.heading);q.nav={x=s.x-6*math.cos(h),z=s.z+6*math.sin(h),heading=n.heading,started=s.time};stage(q,s,'NAV_TURN')
    else q.nav=nil;q.heading=s.heading%360;q.verticalX=nil;q.verticalZ=nil;q.y=math.min(C.guardY-15,C.cruiseY+(measuring and 20 or 55));stage(q,s,'UP') end
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
@@ -700,7 +690,6 @@ function T.step(m,s,gas,diag,now)
    if q.stage=='UP' then q.y=C.cruiseY-20;stage(q,s,'DOWN')
    elseif measuring then T.returnHome(m,s,'COMPLETE');return nil
    else q.y=C.cruiseY;q.trial=1;q.faultResults={};stage(q,s,'TRIAL_PREP') end
-   -- Publish the next target, not a stale climb command, in the new generation.
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   elseif expired then return abort('VERTICAL_TIMEOUT_NOT_SETTLED')
   end

@@ -15,7 +15,6 @@ function M.validate(d)
  if d.heading~=nil and not finite(h) then return nil,'Invalid heading (north/south/west/east)' end
  return {x=d.x,z=d.z,clearance=d.clearance,label=tostring(d.label or 'Destination'):sub(1,48),heading=h and h%360 or nil}
 end
--- Planning and authorization are separate. A pending destination never becomes a navigation target.
 local Events=require('domination_flight_events')
 function M.plan(m,d,s,id)
  if type(id)~='string' or id=='' then return false,'Missing flight plan ID' end
@@ -36,7 +35,6 @@ function M.clearance(m,id,s)
  m.pending=nil
  return true,'Departure cleared'
 end
--- Use a local maneuver only when fresh full-direction observations already
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
@@ -202,12 +200,10 @@ function M.step(m,s,gas,diag,now,searchClock)
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   m.message=m.performance or 'Lift reserve unavailable'
   if m.phase~='DEPART' then
-   -- Keep horizontal motion inhibited until altitude and reserve are both
    local recoveringDown=m.reserveReady and s.speed<=.15 and not s.brakeUnavailable
     and not (g.avoidance or g.searchMovement or g.arrivalAligned or g.noTranslate or g.radarHold)
     and finite(g.y) and g.y<s.y and finite(g.descentLimit) and g.descentLimit>0
    if recoveringDown then
-    -- Stay below the reserve check's 0.25 b/s settling boundary. The normal
     g.descentLimit=math.min(g.descentLimit,.20)
     m.message='Lift reserve restored - descending before continuing'
    else
@@ -229,7 +225,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  g=V.protect(s,g)
  Path.describeRoute(m,s,g)
  if m.dest and g and (m.phase=='DESCEND' or m.phase=='ARRIVED') and not g.arrivalAligned then m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil end
- -- Only commit completion after the final actuator safety guard has accepted
  if m.phase=='ARRIVED' and (not g or g.radarDescentBlocked or g.seaRecovery) then
   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
   m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
@@ -265,7 +260,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.avoidBlocked then m.safetyStatus='DETOUR_BLOCKED';m.message=m.avoidReason or 'Detour exhausted - holding safely'
  elseif m.avoid then m.safetyStatus='DETOUR_'..m.avoid.stage;m.message='Obstacle avoidance - '..m.avoid.stage
  elseif g and g.radarHold then m.safetyStatus='RADAR_HOLD' else m.safetyStatus=nil end
- -- This is a Core navigation estimate, not positioning authority or client math.
  local target=m.dest and Landing.requestedHeight(s,m.dest.clearance,s.time)
  if target then target=math.max(target,V.floorY(s)) end
  m.etaSeconds=P.remaining(m,s,g,m.arrivalY or target);m.etaTime=m.etaSeconds and s.time or nil

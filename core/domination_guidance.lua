@@ -144,7 +144,9 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   end
   return g
  end
- if active and not uncertain then
+ if active and uncertain and not (m.approachExecution and m.approachExecution.pauseSince) then
+  m.approachExecution={mode='TRACK',last=s.time,reason='ADVISORY_EVIDENCE_GAP'}
+ elseif active and not uncertain then
   local executionCap=capability
   if capability.mode~='BRAKE' and (not lowY or not corridor) then executionCap={mode='BRAKE',reason=qualificationReason or 'CORRIDOR_UNQUALIFIED',evidenceGap=true} end
   local execution=Motion.advance(m.approachExecution,s,executionCap,lowY~=nil and corridor)

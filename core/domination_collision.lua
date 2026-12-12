@@ -61,6 +61,10 @@ local function advisory(s,g)
  safe.radarSpeedLimit=nil;safe.axisLimits=nil;safe.sweepMargins=nil;safe.sweepSpeedLimit=nil;safe.sweepSpeedLimited=nil;safe.approachAbortReason=nil
  safe.radarHoldReason=nil;safe.radarClimbBlocked=nil;safe.radarDescentBlocked=nil;safe.emergencyBrake=false
  safe.speedLimit=g.speedLimit or 1000000
+ local lift=P.lift(s) or P.lift(s,true)
+ if g.transitGlide and lift and lift.headroom<P.reserveRequired(s,false)+2 then
+  safe.transitDescent=nil;safe.transitGlide=nil;safe.descentLimit=0;safe.y=math.max(s.y,safe.y or s.y)
+ end
  local r=s.radar;local f,l=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
  local velocity={fore=f,aft=-f,port=l,starboard=-l,up=s.vyWorld or 0,down=-(s.vyWorld or 0)}
  local contacts={};local _,_,radius=G.envelope(s)
@@ -99,8 +103,14 @@ local function advisory(s,g)
   end
  end
  if limited then safe.axisLimits=caps end
+ if g.curvedApproach and lift and lift.headroom<=0 and not threat then
+  safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil;safe.radarAdvisory=nil
+  safe.brakeOnly=true;safe.coastHold=true;safe.rotationBlocked=true;safe.radarHold=true;safe.x,safe.z,safe.heading,safe.y=s.x,s.z,s.heading,s.y;safe.descentLimit=0
+  safe.radarHoldReason='LIFT_RESERVE_LOW';safe.safetyResult={level='LIMITED',reason=safe.radarHoldReason,action='SERVICE_STOP_RESOURCE',source='OBSERVED_LIFT'}
+  return safe
+ end
  if threat then
-  safe.advisoryHold=true;safe.radarHold=true;safe.emergencyBrake=true;safe.brakeOnly=true;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.rotationBlocked=true;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil
+  safe.noTranslate=nil;safe.coastHold=nil;safe.advisoryHold=true;safe.radarHold=true;safe.emergencyBrake=true;safe.brakeOnly=true;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.rotationBlocked=true;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil
   safe.x,safe.z,safe.heading,safe.y=s.x,s.z,s.heading,s.y;safe.descentLimit=0
   safe.radarHoldReason='CONFIRMED_CONTACT_'..threat:upper()
   safe.safetyResult={level='EMERGENCY',axis=threat,reason=safe.radarHoldReason,action='EMERGENCY_STOP',available=threatGap,required=threatStop,velocity=math.max(0,velocity[threat]),source='OBSERVED_CONTACT'}

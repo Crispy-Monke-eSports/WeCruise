@@ -33,9 +33,9 @@ assert(raised.curvedApproach and raised.curveClimb and raised.y>g.y+2 and raised
 g=raised
 s.radar.groups.port.ready=false
 local safe=V.protect(s,g)
-assert(safe.radarHold and not safe.curvedApproach and not safe.transitDescent and safe.descentLimit==0)
+assert(not safe.radarHold and safe.curvedApproach and safe.travel,'missing side data is advisory on an active route')
 local paused=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
-assert(paused.brakeOnly and paused.approachAbortReason and m.approachExecution and m.approachExecution.mode=='BRAKE' and m.approachCurve==original and not m.approachCurveFailed)
+assert(paused.travel and paused.curvedApproach and m.approachCurve==original and not m.approachCurveFailed)
 assert(m.approachCurveCommitted and (m.approachCurveAttempts or 0)==0,'missing radar is not a failed geometric plan')
 s.y=165;s.speed=0;s.vzWorld=0;s.yawRate=0;s.time=2;H.refresh(s);s.liftReserve.estimatedAt=s.time
 M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
@@ -49,7 +49,7 @@ assert(retry.curvedApproach and m.approachCurve and m.approachCurve==original,'r
 for i=1,3 do
  s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time;s.radar.groups.port.ready=false
  local p=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
- assert(p.brakeOnly and m.approachExecution and m.approachExecution.mode=='BRAKE' and m.approachCurve==original and not m.approachCurveFailed and (m.approachCurveAttempts or 0)==0,'temporary qualification pause '..i)
+ assert(p.travel and p.curvedApproach and m.approachCurve==original and not m.approachCurveFailed and (m.approachCurveAttempts or 0)==0,'temporary qualification gap does not stop '..i)
  s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
  M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
  s.time=s.time+C.approachCurveRetryDelay+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time

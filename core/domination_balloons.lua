@@ -11,7 +11,6 @@ Z.capacity=C.burnerCapacity
 local centers=C.balloonCentroids
 local endLever=centers.FORE[3]-centers.AFT[3]
 Z.geometricLever=(centers.MID_A[3]-centers.MID_B[3])/endLever
--- Fresh per-chamber raw lift/volume establishes the relative effectiveness
 function Z.effectiveLever(state,previous,dt)
  local fallback=C.gasMidLever or Z.geometricLever
  local coefficients={};local valid=not state.degraded and not state.fault
@@ -23,7 +22,6 @@ function Z.effectiveLever(state,previous,dt)
  local target=fallback
  if valid then
   local ratio=(coefficients.MID_A+coefficients.MID_B)/(coefficients.FORE+coefficients.AFT)
-  -- Pair agreement is essential; individual/partial burner reads must not
   valid=math.abs(coefficients.FORE-coefficients.AFT)<=.1*math.max(coefficients.FORE,coefficients.AFT)
    and math.abs(coefficients.MID_A-coefficients.MID_B)<=.1*math.max(coefficients.MID_A,coefficients.MID_B)
    and ratio>=.75 and ratio<=1.25
@@ -43,12 +41,10 @@ function Z.moments(volumes,s,lever)
  return {volume=volume,pitchVolumeMoment=moment,geometricLever=Z.geometricLever,effectiveLever=lever or C.gasMidLever or Z.geometricLever,units='m3*block (not force moment)'}
 end
 
--- Legacy equal fractional fill baseline; transfer volume from one end to the other.
 function Z.allocate(total,trim,reserve)
  total=A.clamp(total,0,Z.capacity)
  local v=total*5147/Z.capacity;local mid=total*1603/Z.capacity
  local cut=0
- -- Only remove volume when upper headroom is the limiting factor. MID remains unchanged.
  if reserve and reserve>0 then
   cut=math.min(reserve,math.max(0,math.min(math.abs(trim),C.gasPitchMax)-(5147-v)),math.max(0,v-2573.5))
   v=v-cut
@@ -57,7 +53,6 @@ function Z.allocate(total,trim,reserve)
  local bias=A.clamp(trim,-room,room)
  return {FORE=v-bias,MID_A=mid,MID_B=mid,AFT=v+bias},bias,2*cut
 end
--- Four longitudinal chambers, two pitch-transfer pairs. The equivalent trim is
 function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  total=A.clamp(total,0,Z.capacity)
  local endCap,midCap=Z.zones.FORE.capacity,Z.zones.MID_A.capacity
@@ -69,7 +64,6 @@ function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  local mm=mr+math.min(math.max(0,m0-midCap/2),maxMid-mr)
  local t=math.min(math.abs(trim),maxEnd);local sign=trim<0 and -1 or 1
  local budget=A.clamp(reserve or 0,0,C.gasReservePerEnd)
- -- The sum of positive headroom deficits may not exceed budget. Its three
  local function interval(q,b)
   local lo=math.max(0,(q-em)/lever,(q-er-b)/lever)
   local hi=math.min(mm,q/lever,mr+b,(b+er+mr-q)/(1-lever))
@@ -90,14 +84,12 @@ function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  e,m=e*sign,m*sign
  return {FORE=e0-ce-e,MID_A=m0-cm-m,MID_B=m0-cm+m,AFT=e0-ce+e},e+lever*m,2*(ce+cm),e,m,ce,cm
 end
--- Exact integer distribution, with at most 1 m3 difference within a chamber.
 function Z.targets(key,volume)
  local g=Z.zones[key];local n=#g.names;local total=A.clamp(A.round(volume),0,math.min(g.capacity,n*C.gasMax))
  local base=math.floor(total/n);local extra=total-base*n;local out={}
  for i,name in ipairs(g.names) do out[name]=base+(i<=extra and 1 or 0) end
  return out
 end
--- Round the four setpoints together so a pitch-only redistribution cannot
 function Z.roundZones(volumes)
  local out,rank,total,base={},{},0,0
  for i,key in ipairs(Z.order) do
@@ -112,7 +104,6 @@ function Z.roundZones(volumes)
  end
  return out
 end
--- Near departure height, let the fast lift loop correct height and the slow
 function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
  if not g.departureSettling or g.radarClimbBlocked or g.radarDescentBlocked or g.seaRecovery
   or not diag or not A.finite(diag.collective) or diag.saturated or diag.severe or s.tilt>=2
@@ -122,13 +113,11 @@ function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
  local filtered=previous or effort
  filtered=filtered+(effort-filtered)*dt/(5+dt)
  local trim=12*filtered
- -- Do not trim lift in a direction that would worsen predicted altitude error.
  if projected>g.y+C.departAltitudeTolerance then trim=math.min(0,trim)
  elseif projected<g.y-C.departAltitudeTolerance then trim=math.max(0,trim) end
  return trim,filtered
 end
 Z.validDiag=V.controlDiag
--- Slow outer loop: collective lift plus independently allocated pitch trim.
 function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end
  local mode=g and g.testActuation and require('domination_test_flight').gasMode(g.testActuation)
@@ -145,7 +134,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local independent=C.gasIndependentZones==true
  local lever,leverQuality=Z.effectiveLever(state,p,dt)
  local allocate=independent and function(total,trim,reserve)return Z.allocateIndependent(total,trim,reserve,lever)end or Z.allocate
- -- Integrate the nominal lift request, not the intentionally withheld trim volume.
  if g and g.fullCruise and p.total and ((p.reserveCut or 0)>0 or p.recoverReserve) then total=p.total end
  if not total then return nil,p end
  if not g or not g.y then return nil,p end
@@ -158,12 +146,10 @@ function Z.plan(state,s,g,diag,previous,dt)
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
  local waitFastRamp=mode=='ARRIVAL' and g.arrivalRequestedY and not (recentArrival and A.finite(diag.desiredV))
  if diag and (sameGoal or recentArrival) and A.finite(diag.desiredV) and not waitFastRamp then
-  -- Small radar target changes must not bypass the fast loop's acceleration
   desired=desired>=0 and A.clamp(diag.desiredV,0,desired) or A.clamp(diag.desiredV,desired,0)
  end
  if waitFastRamp then desired=math.max(0,desired) end
  local error=desired-s.vyWorld
- -- Anticipate overshoot even when a full balloon has a long fill/empty time.
  local projected=s.y+s.vyWorld*(s.vyWorld<0 and C.gasSinkLookahead or C.ceilingBrake)
  if s.vyWorld>0 and projected>g.y then error=math.min(error,-C.altitudeKp*(projected-g.y)) end
  if s.vyWorld<0 and projected<g.y then error=math.max(error,C.altitudeKp*(g.y-projected)) end
@@ -172,7 +158,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local cruiseFine=mode=='OTHER' and (g.cruiseAltitudeHold or g.verticalCoordinated) and freshDiag and (diag.verticalMode==nil or diag.verticalMode=='OTHER')
   and A.finite(diag.goalY) and math.abs(diag.goalY-g.y)<=C.gasGoalMatchTolerance
  local matchingDiag=sameGoal or recentArrival or cruiseFine
- -- Explicitly timestamped diagnostics that fail qualification may not feed
  if diag and diag.controlTime~=nil and not matchingDiag then diag=nil end
  local protectLift,needsLift,shortfall,liftLimited=V.liftDeficit(s,g,diag,desired)
  if matchingDiag and A.finite(diag.collective) and math.abs(error)<=0.15 then step=step+12*(diag.collective-C.liftNeutral) end
@@ -208,7 +193,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  end
  local departureEffort;step,departureEffort=Z.departureGasStep(s,g,diag,p.departureEffort,dt,step,projected)
  if diag and diag.saturated and step>0 and (error<=.1 or s.tilt>=2) then step=0 end
- -- Do not command a further gas reduction while sinking inside the floor's braking envelope.
  local sink=math.max(0,-s.vyWorld,s.motionBounds and s.motionBounds.down or 0)
  local permitted=math.max(0,-desired)
  local protectedY=g.arrivalApprovedY or g.y
@@ -295,7 +279,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  if g.radarClimbBlocked then step=math.min(step,0) end
  if g.radarDescentBlocked or g.recoveryFillOnly or arrivalGasHold or waitFastRamp then step=math.max(step,0) end
  total=A.clamp(total+A.clamp(step,-C.gasFall,rise)*dt,0,Z.capacity)
- -- Slow transfer integrates sustained actual fast pitch effort, not the instantaneous angle.
  local trim=p.trim or 0
  local main=diag and diag.appliedMain or 0
  local mainFF=diag and C.gasPitchMainFF*A.clamp(main*C.forwardSign/C.mainMax,-1,1) or p.mainFF or 0
@@ -311,7 +294,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  filtered=filtered+(effort-filtered)*dt/(5+dt)
  local reserve=0
  local maxCollective=(p.reserveAllowed or 0)>0 and C.gasReserveMaxCollective or C.gasReserveReentryCollective
- -- A full balloon can only create pitch moment by giving up some lift. Never
  if not protectLift and not liftLimited and g.fullCruise and not g.brakeOnly and s.pressure and s.pressure>=C.gasPressureMin and diag and not diag.severe and not diag.saturated
   and diag.collective and diag.collective<maxCollective and math.abs(g.y-s.y)<=C.gasReserveMaxAltitudeError
   and s.vyWorld>=-C.gasReserveMaxSink and error<=0.12 and s.tilt<2
@@ -322,7 +304,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  trim=available
  local change=filtered*C.gasPitchGain
  local unloading=math.abs(mainFF)<math.abs(p.mainFF or mainFF)-1 or mainFF*(p.mainFF or mainFF)<0
- -- Each transfer pair has its own tracking gate: a slow middle pair must not
  local function tracking(wanted,measured,limit)
   if not A.finite(measured) then return false end
   local delta=(wanted or measured)-measured
@@ -338,9 +319,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  trim=A.slew(trim,wantedTrim,release and C.gasPitchRelease or C.gasPitchSlew,dt)
  local volumes,allocatedBias,cut,endTrim,midTrim,endCut,midCut=allocate(total,trim,reserve)
  endTrim,midTrim,endCut,midCut=endTrim or allocatedBias,midTrim or 0,endCut or cut/2,midCut or 0
- -- Track allocation limits to avoid accumulating an unreachable differential.
  if math.abs(allocatedBias-trim)>0.01 then bias=A.clamp(allocatedBias-mainFF,-C.gasPitchMax,C.gasPitchMax) end
- -- Do not abruptly rebalance a pre-existing nonuniform fill. Rate limit each chamber
  local targets={};local applied={};local alpha=1
  for _,key in ipairs(Z.order) do
   local z=state.zones[key];local fraction=Z.zones[key].capacity/Z.capacity
@@ -351,14 +330,12 @@ function Z.plan(state,s,g,diag,previous,dt)
   if independent and math.abs(delta)>1e-9 then alpha=math.min(alpha,lim/math.abs(delta)) end
  end
  if independent then
-  -- A common interpolation fraction keeps the commanded total on the line
   for _,key in ipairs(Z.order) do local old=state.zones[key].commanded;applied[key]=old+alpha*(volumes[key]-old) end
  else
   local mid=(applied.MID_A+applied.MID_B)/2
   applied.MID_A,applied.MID_B=mid,mid
  end
  if protectLift then
-  -- Freeze decreases without turning trim redistribution into extra net fill.
   local increase=0
   for _,key in ipairs(Z.order) do increase=increase+math.max(0,applied[key]-state.zones[key].commanded) end
   local allowed=g.radarClimbBlocked and 0 or math.max(0,total-state.totalTarget)

@@ -10,7 +10,6 @@ function V.stopping(s,gap,climbing,delay)
  local reserve=P.lift(s)
  local a=(climbing and C.climbBrake or C.descentBrake)*P.factor(s)
  if not climbing and reserve then
-  -- Command headroom can constrain the old model but can never strengthen it.
   a=a*A.clamp(reserve.headroom/2,.5,1)
  end
  local bounds=s.motionBounds or {}
@@ -46,7 +45,6 @@ local function protected(s,g)
  end
  return safe
 end
--- Preserve the mission/clearance; apply the floor to its actuator goal. A submerged
 function V.protect(s,g)
  local floor=V.floorY(s)
  local below=s.y<floor
@@ -139,7 +137,6 @@ function V.liftRecoveryGoal(s,recovery,intentGoal)
  if recovery.arrestOnly then g.climbLimit=0;g.recoveryArrestOnly=true end
  return g
 end
--- A recovery overlay cannot survive route revocation or generation change.
 function V.liftRecovery(previous,s,intent,ctx,now)
  if not ctx.movementAuthorized or ctx.holdPending or ctx.faultLatched or ctx.recovery or ctx.bootResume
   or not intent or intent.generation~=ctx.generation or not A.finite(intent.validUntil) or now>intent.validUntil
@@ -206,7 +203,6 @@ function V.goal(s,g)
  down=math.min(down,V.seaSinkLimit(s))
  return A.clamp(C.altitudeKp*(math.max(g.y,V.floorY(s))-s.y),-down,up)
 end
--- One qualification contract for the live gas worker. Legacy offline fixtures
 function V.controlDiag(diag,s,g,generation,now)
  if not diag or not s or not g or not A.finite(diag.controlTime) or not A.finite(now)
   or now<diag.controlTime or now-diag.controlTime>C.gasControlMaxAge
@@ -234,7 +230,6 @@ function V.liftDeficit(s,g,diag,desired)
  return protect,needs,shortfall,limited
 end
 function V.ramp(old,target,dt)
- -- Never slew through a newly imposed safety cap. Only acceleration away from zero is limited.
  if old*target<=0 then old=0 end
  if math.abs(target)<=math.abs(old) then return target end
  return A.slew(old,target,C.verticalAccel,dt)

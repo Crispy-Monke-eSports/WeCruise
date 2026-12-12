@@ -167,7 +167,7 @@ end
 function P.advisoryCapability(g,h)
  if not P.advisoryTransit(g) or not g.travel or g.radarHold or h.blockDrive or h.gyroFault or h.transientOverstress then return false end
  local reason=h.capabilityReason
- return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW'
+ return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW' or reason=='TARGET_UNKNOWN' or reason=='REVISION_INVALID' or reason=='WRITE_TIME' or reason=='MOTOR_OR_COST_UNKNOWN' or reason=='EMPTY_METER' or reason=='INCOMPLETE_NETWORK'
 end
 function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false

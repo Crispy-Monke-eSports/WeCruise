@@ -52,7 +52,6 @@ function M.demand(main,yaw,side,pitch,roll,collective)
  return d
 end
 
--- Surveyed physical wrench in plot-local coordinates. Predicted and observed
 local function localCOM(s)
  local p=s and s.physics;local c=p and p.center
  if not c or not A.finite(p.time) or s.time<p.time or s.time-p.time>C.physicsMaxAge then return nil end
@@ -126,7 +125,6 @@ function M.rotorPair(row,kind,now,maxAge)
  if math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02) then return nil,'FORCE_RATE_MISMATCH' end
  return {first=first,last=last}
 end
--- Propagate the observed force interval through every acknowledged command
 function M.rotorObservation(b,history,revisions,now)
  local result={quality='UNKNOWN',reason='EVIDENCE_UNAVAILABLE',rows={},sourceAt=b and b.time}
  if not b or not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge
