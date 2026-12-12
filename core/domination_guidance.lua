@@ -369,7 +369,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
    Path.releaseLeg(m,'DEPARTURE','FALLBACK_REALIGN');m.departCurveComplete=true;m.departCruising=nil;m.departCurveStatus='FALLBACK_REALIGN'
   end
   local g=profile(s,{x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
-   departureCurvePaused=true,verticalCoordinated=true},false)
+   departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
   g.descentLimit=0;return g
  end
  if not plan then
@@ -403,14 +403,18 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  if math.abs(s.y-m.departY)>3 or math.abs(s.vyWorld)>.5 then m.departCurveLevel=nil
  elseif math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and lift then m.departCurveLevel=true end
  local cap=math.min(m.departCurveLevel and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
- local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=-.10
-  and G.turnDuringClimb(s,cap+.1,q.heading)
- if not qualified then return pause('WAIT_CLEARANCE_OR_RESERVE') end
+ local corridor,why=G.turnDuringClimb(s,cap+.1,q.heading)
+ local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=-.10 and corridor
+ if not qualified then
+  return pause(not radarOK and 'WAIT_RADAR' or not canDepart and 'WAIT_TAKEOFF_CLEARANCE'
+   or not (gas and gas.ready) and 'WAIT_GAS' or not (m.reserveAvailable and lift or retained) and 'WAIT_LIFT_RESERVE'
+   or s.vyWorld<-.10 and 'WAIT_VERTICAL_SPEED' or why or 'WAIT_CORRIDOR')
+ end
  m.departConcurrentSince=m.departConcurrentSince or s.time
  if not m.departCurveStarted and s.time-m.departConcurrentSince<C.approachEntryDwell then
   m.departCurveStatus='QUALIFYING'
   local g=profile(s,{x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,
-   rotationBlocked=true,departureCurvePaused=true,verticalCoordinated=true},false)
+   rotationBlocked=true,departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
   g.descentLimit=0;return g
  end
  local reference=Path.reference(plan,q,s,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
@@ -424,7 +428,9 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  goal.descentLimit=0
  local checked=V.protect(s,goal)
  if checked.radarHold then
-  pause(checked.radarHoldReason or 'LIVE_GUARD');checked.departureCurvePaused=true;return checked
+  -- A failed concurrent turn/translation is not permission to freeze
+  -- the climb. Revalidate a separate vertical-only goal from this pose.
+  return V.protect(s,pause(checked.radarHoldReason or 'LIVE_GUARD'))
  end
  m.departCurveStarted=true;m.departCurvePausedAt=nil;m.departCruising=true;m.departTurnHeading=s.heading;m.departCurveStatus=retained and 'RETAINED' or 'TRACKING'
  m.message='Planned curved departure - climbing and joining route'
@@ -552,7 +558,12 @@ function G.navigate(M,m,s,gas)
     g.x,g.z,g.heading=s.x,s.z,s.heading;g.brakeOnly=true;g.rotationBlocked=true;g.alignTurn=false;g.departureTurn=nil
    end
    g.departureSettling=radarOK and canDepart and math.abs(s.y-m.departY)<=P.departTolerance()
-   g.preferGas500=false;return profile(s,g,false)
+   g.preferGas500=false
+   if radarOK and not g.travel and not g.alignTurn and g.y>s.y+.05 then
+    g.x,g.z,g.heading=s.x,s.z,s.heading;g.brakeOnly=true;g.rotationBlocked=true;g.departureVertical=true
+    g=profile(s,g,false);g.descentLimit=0;return g
+   end
+   return profile(s,g,false)
   end
  end
  -- REALIGN is departure/reacquisition, distinct from arrival ALIGN.

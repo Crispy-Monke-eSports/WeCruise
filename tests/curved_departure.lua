@@ -42,3 +42,26 @@ s.time=s.time+1;H.refresh(s);s.liftReserve.estimatedAt=s.time
 local joined=M.step(m,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(m.phase=='CRUISE' and not m.departCurve and joined.travel and joined.fullCruise and m.routeV2.id==routeId and m.routeV2.legRevision==legRevision,'exit hands off to cruise without changing route identity')
 print('PASS: early curved departure, both turn signs, opposite heading, roof, unknown reserve, level cap, handoff and HOLD')
+
+-- Derived, synthetic reproduction of the parked V2 takeoff: very low
+-- positive down clearance and a close side reading, with clear roof.
+-- The exact private recording/world is not required by this test.
+local s=H.pose({x=0,z=0,y=89.2,time=20,heading=0,poseValid=true,hasPoseInterval=true,
+ pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.2,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+H.scan(s,s.y+require('domination_geometry').lowest(s)-.15)
+s.radar.groups.starboard.distance=3.27;s.radar.readings.starboard_2.kind='terrain'
+s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7}
+local mission=M.new();assert(M.start(mission,{x=500,z=500,heading=270,clearance=10},s));mission.departY=185
+local g=M.step(mission,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(mission.phase=='DEPART' and mission.departCurve and mission.departCurve.progress<.01)
+assert(g.departureVertical and g.brakeOnly and g.rotationBlocked and not g.travel and not g.emergencyBrake)
+assert(g.y==185 and g.climbLimit>0 and g.descentLimit==0 and g.safetyResult.action=='DEPARTURE_VERTICAL_ONLY')
+-- Repeat at the actuator safety boundary. No permission is invented.
+local safe=V.protect(s,g);assert(not safe.emergencyBrake and safe.y==185 and not safe.travel)
+-- Once clearance genuinely exists, the same planned leg can track.
+local original=mission.departCurve;s.y=130;s.time=s.time+.1;H.scan(s,70);s.physics.time=s.time;s.liftReserve.estimatedAt=s.time
+M.step(mission,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+s.time=s.time+C.approachEntryDwell+.05;H.refresh(s);s.liftReserve.estimatedAt=s.time
+g=M.step(mission,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+assert(g.travel and g.departureCurve and not g.radarHold and mission.departCurve==original,'verified corridor releases original departure')
+print('PASS: parked low-clearance takeoff progresses vertically before executing existing curve')

@@ -367,7 +367,31 @@ function K.protect(s,g)
   if resourceHold then
    for n,row in pairs(r and r.readings or {}) do if row.kind~='terrain' and row.kind~='NO RETURN' then resourceHold=false;break end end
   end
-  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly or resourceHold)
+  -- Takeoff from a parked low-clearance position is a separate motion
+  -- contract: no translation/yaw/descent, verified positive separation,
+  -- and independently stoppable ascent. Transport stand-off is not a
+  -- collision when the vessel is moving away from the surface.
+  local departureAscent=g.departureVertical and g.brakeOnly and g.rotationBlocked
+   and not (g.travel or g.alignTurn or g.avoidance or g.searchMovement or g.reverseCorrection or g.localTranslation
+    or g.arrivalAligned or g.testActuation or g.emergencyBrake)
+   and not evidenceLoss and not rotating and speed<=.05 and yaw<=.1 and s.tilt<2
+   and A.finite(g.y) and g.y>s.y+.05 and A.finite(low) and low>.05 and downSpeed<=.01
+   and A.finite(u) and u>=upLimit
+  if departureAscent then
+   for n,row in pairs(physical) do
+    if not A.finite(row.available) or (n~='down' and row.available<=.25) then departureAscent=false;break end
+    if n~='up' and n~='down' and row.available<row.required and row.velocity>.03 then departureAscent=false;break end
+   end
+   for beam in pairs(G.layout) do
+    local reading=r and r.readings and r.readings[beam]
+    if not reading or not A.finite(reading.raw) or (reading.kind~='terrain' and reading.kind~='NO RETURN') then departureAscent=false;break end
+   end
+  end
+  if departureAscent then
+   safe.climbLimit=math.min(safe.climbLimit or C.climbSpeed,C.climbSpeed)
+   safe.descentLimit=0;safe.radarHoldReason='DEPARTURE_VERTICAL_CLEARANCE'
+  end
+  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly or resourceHold or departureAscent)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -381,7 +405,7 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report((verticalOnly or serviceStop or standOffOnly or resourceHold) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or resourceHold and 'STATIONARY_RESOURCE_HOLD' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report((verticalOnly or serviceStop or standOffOnly or resourceHold or departureAscent) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or resourceHold and 'STATIONARY_RESOURCE_HOLD' or departureAscent and 'DEPARTURE_VERTICAL_ONLY' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
