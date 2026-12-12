@@ -17,6 +17,13 @@ s.vxWorld=0;s.speed=0;s.radar.readings.starboard_2.kind='ship'
 assert(V.protect(s,goal).emergencyBrake,'moving object is not static evidence')
 s.radar.readings.starboard_2.kind='terrain';s.radar.groups.up.ready=false
 assert(V.protect(s,goal).emergencyBrake,'unknown roof remains restrictive')
+H.scan(s,70)
+s.braking={main=0,side=0,quality='UNAVAILABLE'};s.brakeUnavailable=true
+safe=V.protect(s,goal)
+assert(safe.radarHold and not safe.emergencyBrake and safe.safetyResult.action=='STATIONARY_RESOURCE_HOLD')
+s.speed=.2;s.vzWorld=.2
+assert(V.protect(s,goal).emergencyBrake,'moving vessel with unknown braking authority remains emergency restricted')
+s.braking=nil;s.brakeUnavailable=nil
 H.scan(s,70);s.speed=4;s.vzWorld=4
 local readings={}
 for n,row in pairs(s.radar.readings) do readings[n]={kind=row.kind,raw=row.raw,range=row.range,contactStarted=10.10,contactFinished=10.15} end

@@ -102,32 +102,47 @@ function P.factor(s)
 end
 -- Project existing reactive/predictive actuator limits, with no new
 function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings)
- local env={version=1,coefficient=coefficient,sideCoefficient=sideCoefficient,main=0,side=0}
- if stale or h.blockDrive or h.gyroFault then
-  env.reason=stale and 'HEALTH_STALE' or 'DRIVE_BLOCKED';return env
+ local env={version=2,coefficient=coefficient,sideCoefficient=sideCoefficient,main=0,side=0,
+  directions={fore=0,aft=0,port=0,starboard=0},quality=h.capabilityQuality or 'LIMIT_MODEL',sourceAt=h.capabilitySourceAt,validUntil=h.capabilityValidUntil}
+ if stale or h.blockDrive or h.gyroFault or h.capabilityQuality=='UNAVAILABLE' then
+  env.reason=stale and 'HEALTH_STALE' or (h.blockDrive or h.gyroFault) and 'DRIVE_BLOCKED' or 'CAPABILITY_UNAVAILABLE';return env
  end
  local cap=h.stressCaps or {};local available=h.availability or {}
- local mainLimit=math.min(C.mainMax,cap.main or C.mainMax,degraded and C.degradedMax or C.mainMax)
- local sideLimit=math.min(C.sideMax,cap.side or C.sideMax,degraded and C.degradedMax or C.sideMax)
- local function wrench(axis,sign)
+ local mainLimit=math.floor(math.max(0,math.min(C.mainMax,cap.main or C.mainMax,degraded and C.degradedMax or C.mainMax)))
+ local sideLimit=math.floor(math.max(0,math.min(C.sideMax,cap.side or C.sideMax,degraded and C.degradedMax or C.sideMax)))
+ -- Forecast only this braking axis. Other axes retain their charged
+ -- magnitude; a pending reduction elsewhere cannot pay for counterthrust.
+ -- Search the equal main RPM cap rather than independently clipping motors
+ -- and accidentally crediting an asymmetrical yaw command as braking.
+ local function wrench(axis,sg)
   local out={}
-  for n,m in pairs(h.motors or {}) do
-   if A.finite(m.target) then out[n]=m.target end
+  for n,m in pairs(h.motors or {}) do if A.finite(m.target) then out[n]=m.target end end
+  local function at(rpm)
+   if axis=='main' then out.M1,out.M2=sg*rpm,sg*rpm else out.T1=sg*rpm end
+   return Kinetic.feasible(out,h.kinetic)
   end
-  if axis=='main' then out.M1,out.M2=sign*mainLimit,sign*mainLimit
-  else out.T1=sign*sideLimit end
-  Kinetic.limit(out,h.kinetic,nil,false)
-  out.M1,out.M2,out.T1=out.M1 or 0,out.M2 or 0,out.T1 or 0
+  local lo,hi=0,axis=='main' and mainLimit or sideLimit
+  if not at(0) then return 0 end
+  if not at(hi) then
+   while hi-lo>1 do local mid=math.floor((lo+hi)/2);if at(mid) then lo=mid else hi=mid end end
+   at(lo)
+  end
   local w=Mix.wrench(out)
-  return math.abs(axis=='main' and w.forward or w.side)
+  return math.min(1,math.abs(axis=='main' and w.forward or w.side))
  end
- if available.M1~=false and available.M2~=false then env.main=math.min(1,wrench('main',1),wrench('main',-1)) end
- if available.T1~=false then env.side=math.min(1,wrench('side',1),wrench('side',-1)) end
  local groups=bearings and bearings.groups or {}
- if groups.M1 then env.main=env.main*.5 end
- if groups.M2 then env.main=env.main*.5 end
- if groups.M1 and groups.M2 then env.main=0 end
- if groups.T1 then env.side=0 end
+ local fraction=(groups.M1 or groups.M2) and .5 or 1
+ if groups.M1 and groups.M2 then fraction=0 end
+ if available.M1~=false and available.M2~=false then
+  env.directions.fore=wrench('main',-C.forwardSign)*fraction
+  env.directions.aft=wrench('main',C.forwardSign)*fraction
+ end
+ if available.T1~=false and not groups.T1 then
+  env.directions.port=wrench('side',-C.sideSign)
+  env.directions.starboard=wrench('side',C.sideSign)
+ end
+ env.main=math.min(env.directions.fore,env.directions.aft)
+ env.side=math.min(env.directions.port,env.directions.starboard)
  return env
 end
 -- Headroom is pressure/mass-normalized command authority, not measured
@@ -144,11 +159,12 @@ function P.brake(s,emergency,axis)
  local learned=env and env.coefficient
  if (not env or env.legacy) and A.finite(s.brakeFactor) then calibration=calibration*A.clamp(s.brakeFactor,0,1) end
  if A.finite(learned) then calibration=math.min(calibration,math.max(0,learned)) end
- if axis=='side' then
+ local lateral=axis=='side' or axis=='port' or axis=='starboard'
+ if lateral then
   calibration=calibration*(C.sideBrakeRatio or .05)
   if env and A.finite(env.sideCoefficient) then calibration=math.min(calibration,math.max(0,env.sideCoefficient)) end
  end
- local power=env and (axis=='side' and env.side or env.main)
+ local power=env and ((env.directions and axis and env.directions[axis]) or (lateral and env.side or env.main))
  local fraction=A.finite(power) and A.clamp(power,0,1) or (env and 0 or 1)
  local nominal=calibration*P.factor(s)*fraction
  return nominal>0 and nominal or 1e-9 -- positive sentinel for stopping equations
@@ -158,6 +174,12 @@ function P.brakeWeaker(previous,next)
  if not previous then return true end
  local before=previous.coefficient or math.huge
  local after=next.coefficient or math.huge
+ for _,axis in ipairs({'fore','aft','port','starboard'}) do
+  local lateral=axis=='port' or axis=='starboard'
+  local old=previous.directions and previous.directions[axis] or (lateral and previous.side or previous.main)
+  local new=next.directions and next.directions[axis] or (lateral and next.side or next.main)
+  if A.finite(old) and A.finite(new) and new<old-1e-8 then return true end
+ end
  return next.main<previous.main or next.side<previous.side or after<before
   or (next.sideCoefficient or math.huge)<(previous.sideCoefficient or math.huge)
 end

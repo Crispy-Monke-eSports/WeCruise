@@ -34,7 +34,7 @@ function K.reverseAllowed(s,g,gaps)
  end
  local forward=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
  local rear=math.max(0,-forward)
- local stop=P.stopDistance(rear,P.brake(s),C.brakeDelay)
+ local stop=P.stopDistance(rear,P.brake(s,false,'aft'),C.brakeDelay)
  return gaps.aft>=gaps.radius+10+distance+stop
 end
 -- Same swept envelope for navigation, collision and write-lease recheck.
@@ -130,7 +130,7 @@ function K.protect(s,g)
   local along=P.body(s,g.arrivalX-s.x,g.arrivalZ-s.z)
   local dist=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
-  if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s),C.brakeDelay) then safe.reverseAuthorized=true end
+  if matches and along<-.02 and b and b>=10+dist+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay) then safe.reverseAuthorized=true end
  end
  local localBlocked=false
  if g.localTranslation then
@@ -141,10 +141,10 @@ function K.protect(s,g)
   -- A fixed-heading translation is a swept displacement in every horizontal direction.
   local forward,side=P.body(s,g.x-s.x,g.z-s.z)
   local along,across=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
-  local needs={fore=math.max(0,forward)+brake(math.max(0,along),P.brake(s),C.brakeDelay),
-   aft=math.max(0,-forward)+brake(math.max(0,-along),P.brake(s),C.brakeDelay),
-   port=math.max(0,side)+brake(math.max(0,across),P.brake(s,false,'side'),C.brakeDelay),
-   starboard=math.max(0,-side)+brake(math.max(0,-across),P.brake(s,false,'side'),C.brakeDelay)}
+  local needs={fore=math.max(0,forward)+brake(math.max(0,along),P.brake(s,false,'fore'),C.brakeDelay),
+   aft=math.max(0,-forward)+brake(math.max(0,-along),P.brake(s,false,'aft'),C.brakeDelay),
+   port=math.max(0,side)+brake(math.max(0,across),P.brake(s,false,'port'),C.brakeDelay),
+   starboard=math.max(0,-side)+brake(math.max(0,-across),P.brake(s,false,'starboard'),C.brakeDelay)}
   for n,need in pairs(needs) do
    if not A.finite(gaps[n]) or gaps[n]<10+need then localBlocked=true end
   end
@@ -243,10 +243,10 @@ function K.protect(s,g)
   local cross=math.sin(math.rad(sweepAngle or 90))
   local mainStop=brake(math.max(forward,rearward),P.brake(s),C.brakeDelay)
   local sideStop=brake(math.max(portSpeed,starboardSpeed),P.brake(s,false,'side'),C.brakeDelay)
-  local stops={fore=brake(forward,P.brake(s),C.brakeDelay)+cross*sideStop,
-   aft=brake(rearward,P.brake(s),C.brakeDelay)+cross*sideStop,
-   port=brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop,
-   starboard=brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)+cross*mainStop}
+  local stops={fore=brake(forward,P.brake(s,false,'fore'),C.brakeDelay)+cross*sideStop,
+   aft=brake(rearward,P.brake(s,false,'aft'),C.brakeDelay)+cross*sideStop,
+   port=brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)+cross*mainStop,
+   starboard=brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)+cross*mainStop}
   safe.sweepMargins={}
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    local margin=turnMargins[n]+5+stops[n]
@@ -277,9 +277,9 @@ function K.protect(s,g)
   end
  end
  local verticalMargin=precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)
- local physical={fore={available=f,required=limit,velocity=forward},aft={available=b,required=4+brake(rearward,P.brake(s),C.brakeDelay),velocity=rearward},
-  port={available=p,required=4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay),velocity=portSpeed},
-  starboard={available=t,required=4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay),velocity=starboardSpeed},
+ local physical={fore={available=f,required=limit,velocity=forward},aft={available=b,required=4+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay),velocity=rearward},
+  port={available=p,required=4+brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay),velocity=portSpeed},
+  starboard={available=t,required=4+brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay),velocity=starboardSpeed},
   up={available=u,required=upLimit,velocity=upSpeed},
   down={available=precision and (gaps.localDown or low) or low,required=verticalMargin+brake(downSpeed,C.descentBrake*P.factor(s),1),velocity=downSpeed}}
  local axis,physicalRisk
@@ -305,10 +305,10 @@ function K.protect(s,g)
    safe.safetyResult.axisEvidence=Motion.axisEvidence(rows,not evidenceLoss)
   end
  end
- local serviceMarginLost=g.brakeOnly and g.motionConstraint and f and f<10+brake(forward,P.brake(s),C.brakeDelay)
+ local serviceMarginLost=g.brakeOnly and g.motionConstraint and f and f<10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
  local moving=serviceMarginLost or curveBlocked or curveResourceBlocked or overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or (g.reverseCorrection and not reverse) or s.brakeUnavailable or not P.physics(s) or not f or not p or not t or not low or not u or not b or not gaps.ready or u<upLimit
-  or b<4+brake(rearward,P.brake(s),C.brakeDelay)
-  or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay) or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)
+  or b<4+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay)
+  or p<4+brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay) or t<4+brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
@@ -317,9 +317,9 @@ function K.protect(s,g)
    or (curveBlocked and 'CURVE_AUTHORITY') or (curveResourceBlocked and 'CURVE_RESOURCE') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
    or (localBlocked and 'LOCAL_TRANSLATION_AUTHORITY') or (searchBlocked and 'SEARCH_AUTHORITY') or (g.reverseCorrection and not reverse and 'REVERSE_AUTHORITY')
    or (not u or u<upLimit) and 'ROOF_CLEARANCE' or (not low and 'DOWN_CLEARANCE') or (rotating and 'SWEPT_TURN_CLEARANCE')
-   or (serviceMarginLost or not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
-   or (not p or p<4+brake(portSpeed,P.brake(s,false,'side'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
-   or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'side'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
+   or (serviceMarginLost or not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
+   or (not p or p<4+brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
+   or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
   -- A failed precision gate must not cap emergency braking authority.
   safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
@@ -333,7 +333,7 @@ function K.protect(s,g)
   -- Resource loss forbids new curve motion but is not collision evidence.
   local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
-   and f>=10+brake(forward,P.brake(s),C.brakeDelay)
+   and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
   -- A positive, stationary stand-off restriction is not an exhausted
   -- stopping envelope. Keep all existing motion prohibitions, but avoid
   -- counterthrust when every actual velocity is within the service margin.
@@ -359,7 +359,15 @@ function K.protect(s,g)
    end
    standOffOnly=standOffOnly and contact
   end
-  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly)
+  -- Missing braking capacity is a real motion prohibition, not evidence
+  -- of collision when the entire observed envelope is stationary/clear.
+  local resourceHold=s.brakeUnavailable and s.braking and s.braking.quality=='UNAVAILABLE'
+   and gaps.ready and P.physics(s) and not physicalRisk and not rotating and not g.emergencyBrake
+   and speed<=.05 and yaw<=.1 and upSpeed<=.05 and downSpeed<=.05
+  if resourceHold then
+   for n,row in pairs(r and r.readings or {}) do if row.kind~='terrain' and row.kind~='NO RETURN' then resourceHold=false;break end end
+  end
+  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly or resourceHold)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -373,7 +381,7 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report((verticalOnly or serviceStop or standOffOnly) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report((verticalOnly or serviceStop or standOffOnly or resourceHold) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or resourceHold and 'STATIONARY_RESOURCE_HOLD' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
@@ -388,10 +396,10 @@ function K.protect(s,g)
   and (g.travel or g.localTranslation or reverse or precision) then
   local a=P.brake(s);local lateralBrake=P.brake(s,false,'side')
   safe.axisLimits={
-   fore=P.stopSpeed(f-(safe.forwardStoppingMargin or 10),a,C.brakeDelay),
-   aft=P.stopSpeed(b-10,a,C.brakeDelay),
-   port=P.stopSpeed(p-4,lateralBrake,C.brakeDelay),
-   starboard=P.stopSpeed(t-4,lateralBrake,C.brakeDelay)
+   fore=P.stopSpeed(f-(safe.forwardStoppingMargin or 10),P.brake(s,false,'fore'),C.brakeDelay),
+   aft=P.stopSpeed(b-10,P.brake(s,false,'aft'),C.brakeDelay),
+   port=P.stopSpeed(p-4,P.brake(s,false,'port'),C.brakeDelay),
+   starboard=P.stopSpeed(t-4,P.brake(s,false,'starboard'),C.brakeDelay)
   }
   -- Local translation already proved the full intended displacement and
   if g.localTranslation then

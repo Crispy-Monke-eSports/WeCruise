@@ -348,18 +348,39 @@ local publishedBrake
 function E.brakingEnvelope(now)
  local h=E.health
  local stale=not A.finite(h.time) or now<h.time or now-h.time>C.healthTimeout
- local kineticExpired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.capabilityMaxAge)
  local bearing=E.bearingState
  local degraded=not not (h.degraded or not bearing or now<bearing.time or now-bearing.time>=C.bearingMaxAge or bearing.limited)
  local coefficient=flightModel.brakeCeiling
  local sideCoefficient=math.min(flightModel.sideBrakePositiveCeiling or math.huge,flightModel.sideBrakeNegativeCeiling or math.huge)
  if sideCoefficient==math.huge then sideCoefficient=nil end
+ local interval,why=E.capabilityObservation(now)
+ -- Real health publications always have a meter collection (possibly
+ -- empty). Missing current authority must never restore nominal braking.
+ -- The pure limit model is also used by isolated simulation fixtures.
+ local live=h.meters~=nil
+ local expired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.capabilityMaxAge)
  local p=publishedBrake
- if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient or p.sideCoefficient~=sideCoefficient or p.bearing~=bearing or p.kineticExpired~=kineticExpired then
-  local input=h
-  if kineticExpired then input=State.copy(h);input.kinetic=nil;input.kineticReserve=nil end
-  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,sideCoefficient=sideCoefficient,bearing=bearing,kineticExpired=kineticExpired,env=P.brakingEnvelope(input,coefficient,stale,degraded,sideCoefficient,bearing)}
-  publishedBrake=p
+ if not p or p.health~=h or p.stale~=stale or p.degraded~=degraded or p.coefficient~=coefficient or p.sideCoefficient~=sideCoefficient
+  or p.bearing~=bearing or p.expired~=expired or p.epoch~=commandEpoch or p.intervalAvailable~=(interval~=nil) then
+  local input=State.copy(h)
+  if live then
+   input.kinetic=interval and K.forCommands(interval.budgets,E.cmd) or nil
+   input.capabilityQuality=interval and 'INTERVAL_ESTIMATED' or 'UNAVAILABLE'
+   input.capabilitySourceAt=interval and interval.sourceAt;input.capabilityValidUntil=interval and interval.validUntil
+  elseif expired then input.kinetic=nil;input.capabilityQuality='UNAVAILABLE' end
+  local env=P.brakingEnvelope(input,coefficient,stale,degraded,sideCoefficient,bearing)
+  if live and not interval then env.capabilityReason=why end
+  -- A new epoch can preserve exactly the same projected capability.
+  -- Reuse the published value only for identical evidence and bounds.
+  if p and p.health==h then
+   local prior=p.env;local equal=true
+   for k,v in pairs(env) do if k~='directions' and prior[k]~=v then equal=false end end
+   for k,v in pairs(prior) do if k~='directions' and env[k]~=v then equal=false end end
+   for k,v in pairs(env.directions) do if prior.directions[k]~=v then equal=false end end
+   if equal then env=prior end
+  end
+  p={health=h,stale=stale,degraded=degraded,coefficient=coefficient,sideCoefficient=sideCoefficient,bearing=bearing,expired=expired,
+   epoch=commandEpoch,intervalAvailable=interval~=nil,env=env};publishedBrake=p
  end
  return p.env
 end

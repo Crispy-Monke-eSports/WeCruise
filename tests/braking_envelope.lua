@@ -48,4 +48,21 @@ Engine.health={time=1,availability={M1=false}};assert(P.brakeUnavailable(Engine.
 Engine.health=normal;assert(P.brakeUnavailable(Engine.brakingEnvelope(now+C.healthTimeout+1)))
 local env=P.brakingEnvelope({stressCaps={side=48}},nil,false,false)
 s.braking=env;assert(P.brake(s,false,'side')<.2*P.brake(s))
-print('Canonical braking: cap, kinetic headroom, stale health, safety lease, collision, controller and ETA agree')
+-- Signed counterthrust and a loss in a non-minimum direction are visible.
+local previous=C.motorEffect.M1.positive
+C.motorEffect.M1.positive=.8
+local signed=P.brakingEnvelope({},nil,false,false)
+assert(signed.directions.fore<signed.directions.aft)
+s.braking=signed
+assert(P.brake(s,false,'fore')<P.brake(s,false,'aft'))
+local unchangedMin=signed.main
+C.motorEffect.M1.negative=.9
+local weaker=P.brakingEnvelope({},nil,false,false)
+assert(weaker.main==unchangedMin and P.brakeWeaker(signed,weaker))
+C.motorEffect.M1.positive=previous;C.motorEffect.M1.negative=1
+-- A published live health snapshot without a current meter cannot
+-- advertise the unconstrained nominal model.
+Engine.health={time=1,motors=normal.motors,meters={}}
+local unknown=Engine.brakingEnvelope(1)
+assert(unknown.quality=='UNAVAILABLE' and unknown.main==0 and unknown.side==0 and P.brakeUnavailable(unknown))
+print('Canonical braking: signed cap, kinetic headroom, stale health, safety lease, collision, controller and ETA agree')
