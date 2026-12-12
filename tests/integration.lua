@@ -192,10 +192,15 @@ if direct then
  check(command('direct','plan_and_depart',d),'exact duplicate returns cached success')
  check(not command('replace-direct','plan_and_depart',{x=5,z=6,clearance=1}),'active route cannot be replaced')
  missingRadar=nil;run(5)
- check(status.recorder.flightId=='direct','first permitted maneuver owns recorder')
+ check(not status.recorder.flightId and status.recorder.canStart,'direct departure never starts recorder')
+ check(command('record-direct','recording.start'),'captain starts capture during direct flight');run(2)
+ local capture=status.recorder.flightId;check(capture and status.recorder.canStop,'manual recording active')
  check(table.concat(status.announcements,','):find('departure',1,true)~=nil and not table.concat(status.announcements,','):find('before_departure',1,true),'normal departure sound only')
  check(command('cancel-direct','hold'),'HOLD revokes direct flight');run(3)
  check(not status.destination and noDrive(),'direct flight cancelled')
+ check(status.recorder.flightId==capture and status.recorder.canStop,'HOLD does not stop capture')
+ check(command('stop-direct','recording.stop'),'captain stops capture');run(5)
+ check(status.recorder.flightId==capture and status.recorder.canStart and not status.recorder.canStop,'capture saved independently of flight')
  disk.failMove=true;check(not command('direct-disk-failure','plan_and_depart',d),'direct approval refuses failed checkpoint');run(1)
  check(status.phase=='FAULT' and not status.destination and noDrive(),'direct checkpoint failure fails closed')
  console('PASS: '..checks..' direct-departure Core integration assertions.');return
@@ -207,7 +212,9 @@ if fixedSuite then
  check(flight('fixed',{x=0,z=50000,clearance=1}),'fixed layout authorized')
  run(3);check(status.phase=='DEPART' and disk.history[#disk.history].recordingPending and not disk.history[#disk.history].recordingStarted,'blocked departure preserves recorder boundary')
  missingRadar=nil;run(3)
- check(disk.history[#disk.history].recordingStarted and status.recorder.flightId=='fixed','first permitted maneuver starts recording')
+ check(not status.recorder.flightId and status.recorder.canStart,'first permitted maneuver cannot start recorder')
+ check(command('start-fixed','recording.start'),'captain starts recording');run(2)
+ local capture=status.recorder.flightId;check(capture and status.recorder.canStop,'manual recording active')
  pose.position.y=C.cruiseY;run(50)
  check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1<0,'fixed Core can cruise after reserve dwell')
  obstacle=20;run(3);check(status.safetyStatus=='RADAR_HOLD' and noDrive(),'ship ahead prevents forward commands')
@@ -220,27 +227,15 @@ if fixedSuite then
  run(4);check(status.avoidanceStage=='TURN_OUT' and targets.M1~=targets.M2,'settled ship commands yaw before detour')
  missingRadar='ship_radar_port_1';run(3);check(noDrive() and status.destination.z==50000,'missing side radar stops detour turn')
  missingRadar=nil;check(command('cancel-detour','hold'),'a Bridge can cancel detour');run(3);check(not status.avoidanceStage and not status.destination and noDrive(),'hold cancels detour and authorization')
- -- A newer HOLD during the persisted first-maneuver boundary must not erase the previous recording.
+ -- A new flight and HOLD must not replace or close a manual recording.
  missingRadar='ship_radar_down_3';run(2)
- check(flight('recorder-fence',{x=0,z=50000,clearance=1}),'new flight is authorized but radar still blocks recording')
- local X=require('domination_blackbox');local move=fs.move;local blocked,release
- fs.move=function(from,to)
-  local staged=disk.files[from] and textutils.unserialize(disk.files[from])
-  if to==X.path and staged and staged.recordingStarted and staged.flightId=='recorder-fence' and not blocked then
-   blocked=true
-   while not release do sleep(.05) end
-  end
-  return move(from,to)
- end
- missingRadar=nil
- for i=1,25 do if blocked then break end;run(1) end
- check(blocked and status.recorder.flightId=='fixed','prior recording retained while new recorder boundary writes')
- sequence=sequence+1
- inject('hold-before-recorder','hold',{},0,{sequence=sequence,coreSession=status.coreSession,orderRevision=status.orderRevision})
- run(.25);release=true
- check(awaitAck('hold-before-recorder').ok,'HOLD completes after superseding the recording boundary')
- run(3)
- check(status.recorder.flightId=='fixed' and not status.destination and noDrive(),'HOLD preserves the previous recording')
+ check(flight('recorder-fence',{x=0,z=50000,clearance=1}),'new flight is authorized with radar blocked')
+ check(status.recorder.flightId==capture and status.recorder.canStop,'same capture spans flights')
+ check(not command('replace-capture','recording.start'),'second start rejected while recording')
+ check(command('hold-before-recorder','hold'),'HOLD independently cancels route');run(3)
+ check(status.recorder.flightId==capture and status.recorder.canStop and not status.destination and noDrive(),'HOLD preserves active recording')
+ check(command('stop-fixed','recording.stop'),'captain stops capture');run(6)
+ check(status.recorder.flightId==capture and status.recorder.canStart and not status.recorder.canStop,'capture saved')
  console('PASS: '..checks..' fixed-build Core integration assertions.');return
 end
 run(1);check(not status and targets.S1<0 and targets.S4<0,'gyro starts without modem');check(gas[1]==100,'standby gas untouched');check(noDrive(),'standby stops stale propulsion')

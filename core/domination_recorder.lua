@@ -19,6 +19,9 @@ end
 local session
 local active,lastStatus
 local manualSerial=0
+local manualRecovery,manualRecoveryReady
+local persistManualStop
+local stopMarker=root..'/manual-stop'
 local streams={'pose','control','motors','motor_health','balloons','burners','radar','physics','navigation','arrival','safety','timing','events','bearings'}
 local known={}
 for _,name in ipairs(streams) do known[name]=true end
@@ -223,7 +226,7 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace,manual,m
   R.event('core.restart',{previousGitCommit='unknown',newGitCommit=bootCommit,newSessionId=session,bootUtc=bootUtc})
   active.restartRow=active.lifecycle.items[active.lifecycle.last]
  end
- R.event(manual and 'recording.manual_started' or resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,missionId=missionId,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
+ R.event(manual and (resume and 'recording.manual_resumed' or 'recording.manual_started') or resume and 'flight.resume_segment' or 'flight.departed',{plan=plan,missionId=missionId,gitCommit=bootCommit,coreBootUtc=bootUtc,buildId=C.buildId})
  -- A restart while docked records provenance only, not a new telemetry tail.
  if parked then
   active.parkedBoot=true;active.finishAt=os.clock();active.finishReason='ARRIVED'
@@ -232,8 +235,13 @@ local function begin(id,plan,config,hardware,resume,parked,allowReplace,manual,m
  end
 end
 function R.begin(...) local ok,err=pcall(begin,...);if not ok then lastStatus={status='FAILED',error=tostring(err)} end end
+function R.configureManualRecovery(config,hardware)
+ manualRecovery={config=snapshot(config),hardware=snapshot(hardware)}
+ manualRecoveryReady=false
+end
 function R.startManual(plan,config,hardware,missionId)
- if active and not active.closed and active.status~='FAILED' then return false,'Inspelning pågår eller sparas' end
+ if manualRecovery and not manualRecoveryReady then return false,'Kontrollerar tidigare inspelning' end
+ if active and not active.closed and (active.status~='FAILED' or active.manual and not active.finishing) then return false,'Inspelning pågår eller sparas' end
  manualSerial=manualSerial+1
  local id='manual-'..tostring(os.getComputerID())..'-'..tostring(bootUtc or os.clock())..'-'..manualSerial
  local ok,err=pcall(begin,id,plan,config,hardware,false,false,false,true,missionId)
@@ -242,8 +250,11 @@ function R.startManual(plan,config,hardware,missionId)
 end
 function R.stopManual()
  local a=active
- if not a or not a.manual or a.closed or a.status=='FAILED' then return false,'Ingen aktiv manuell inspelning' end
+ if not a or not a.manual or a.closed then return false,'Ingen aktiv manuell inspelning' end
  if a.finishing then return true,'Inspelningen sparas redan' end
+ -- Commit the captain's stop independently of the asynchronous manifest writer.
+ local ok,err=pcall(persistManualStop,a.flightId)
+ if not ok then return false,'Stopp ej sparat: '..tostring(err) end
  R.event('recording.manual_stopped',{missionId=a.missionId})
  a.finishReason='MANUAL_STOP';a.finishAt=os.clock();a.finishing=true
  return true,'Inspelning stoppad; invänta Sparad'
@@ -267,9 +278,9 @@ function R.sessionFor(id)
 end
 function R.status()
  local a=active
- if not a then local s=snapshot(lastStatus or {status='IDLE'});s.manualControl=true;s.canStart=true;s.canStop=false;return s end
- local available=a.closed or a.status=='FAILED'
- return {status=a.finishing and not available and 'SAVING' or a.status,manualControl=true,manual=a.manual,canStart=available,canStop=a.manual and not available and not a.finishing,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
+ if not a then local s=snapshot(lastStatus or {status='IDLE'});s.manualControl=true;s.canStart=not manualRecovery or manualRecoveryReady==true;s.canStop=false;if manualRecovery and not manualRecoveryReady and not lastStatus then s.status='STARTING' end;return s end
+ local available=a.closed or a.status=='FAILED' and (not a.manual or a.finishing)
+ return {status=a.finishing and not available and 'SAVING' or a.status,manualControl=true,manual=a.manual,canStart=available,canStop=a.manual and not a.closed and not a.finishing,flightId=a.flightId,queued=count(a.normal)+count(a.critical)+count(a.lifecycle)+pendingCount(a),bytes=a.bytes,storagePaused=a.storagePaused or false,
   evicted=snapshot(a.evicted),evictedBytes=a.evictedBytes,evictedSegments=a.evictedSegments,
   dropped=snapshot(a.dropped),droppedEvents=snapshot(a.droppedEvents),queuePeak=snapshot(a.queuePeak),error=a.error,freeSpace=a.freeSpace and a.freeSpace<math.huge and a.freeSpace or nil,storage=snapshot(a.storage)}
 end
@@ -284,6 +295,21 @@ local function write(path,s)
  assert(ok,err);assert(closed,why)
 end
 local function json(v) return textutils.serializeJSON(v) end
+persistManualStop=function(id)
+ fs.makeDir(root)
+ local free=fs.getFreeSpace(root)
+ assert(free=='unlimited' or type(free)=='number' and free>=reserve+math.max(#id,minAllocation),'Recorder storage reserve reached')
+ local tmp=stopMarker..'.tmp'
+ write(tmp,id)
+ -- The old marker belongs to a different, already stopped recording.
+ if fs.exists(stopMarker) then fs.delete(stopMarker) end
+ fs.move(tmp,stopMarker)
+end
+local function stoppedManually(id)
+ if not fs.exists(stopMarker) then return false end
+ local h=assert(fs.open(stopMarker,'r'));local ok,value=pcall(h.readAll);h.close();assert(ok,value)
+ return value==id
+end
 local function manifestAt(dir)
  if not fs.exists(dir) then return nil end
  local m=readJSON(dir..'/manifest.json') or readJSON(dir..'/manifest.json.bak')
@@ -342,14 +368,14 @@ local function freeSpace(a,path,stage,required)
  end
  local observed={path=path,stage=stage,freeBytes=raw,capacityBytes=optional(fs.getCapacity),drive=optional(fs.getDrive),requiredBytes=required,utc=utc()}
  st.last=observed
- if not st.initial then st.initial=observed end
+ if not st.initial then st.initial=snapshot(observed) end
  local free=raw=='unlimited' and math.huge or raw
  if type(free)~='number' or free<0 or free~=free then
-  st.failure=observed;error('Invalid filesystem capacity: '..tostring(raw))
+  st.failure=snapshot(observed);error('Invalid filesystem capacity: '..tostring(raw))
  end
  a.freeSpace=free
  if required and free<required then
-  st.failure=observed
+  st.failure=snapshot(observed)
   return free,false
  end
  return free,true
@@ -610,16 +636,23 @@ end
 local function tick()
  local a=active
  if not a then
-  if not lastStatus then
+  if not lastStatus or manualRecovery and not manualRecoveryReady then
    -- If the previous process stopped during promotion, a complete staged
    local staged=manifestAt(staging)
    if staged and staged.flightId and staged.formatVersion==1 then promote() end
    if not fs.exists(latest) and fs.exists(previous) then fs.move(previous,latest) end
    local m=manifestAt(latest)
    if m and fs.exists(previous) then fs.delete(previous) end
+   local stopped=m and m.manual and (m.finishReason=='MANUAL_STOP' or stoppedManually(m.flightId))
    lastStatus=m and {status=not m.completed and m.status~='FAILED' and 'INTERRUPTED' or m.status,flightId=m.flightId,bytes=m.bytes,dropped=m.dropped,error=m.error,manual=m.manual} or {status='IDLE'}
+   if manualRecovery and m and m.manual and not m.completed and not stopped then
+    local plan=readJSON(latest..'/flight_plan.json') or {}
+    begin(m.flightId,plan,manualRecovery.config,manualRecovery.hardware,true,false,false,true,m.missionId)
+    a=active
+   end
+   manualRecoveryReady=true
   end
-  return
+  if not a then return end
  end
  if a.closed or a.status=='FAILED' then return end
  local ok,err=pcall(function()

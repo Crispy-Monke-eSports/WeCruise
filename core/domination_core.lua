@@ -14,10 +14,14 @@ local Rec=require('domination_recorder');local A=require('domination_math')
 local Test=require('domination_test_flight')
 local testJournal=require('domination_test_journal').new(fs,textutils,{reserve=C.recorderStorageReserve})
 local Z=require('domination_balloons')
+local function recorderHardware()
+ return {motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups}
+end
 local function startRecording(m)
  local plan=State.copy(m.dest or {});plan.departureMode=m.departureMode or 'wait';if m.testFlight then plan.testFlight=State.copy(m.testFlight) end
- return Rec.startManual(plan,C,{motors=C.motors,motorPrefix=C.motorPrefix,radars=R.layout,radarDirections=require('domination_geometry').dirs,radarRayOffset=.51,hullProfileId=require('domination_geometry').profileId,hullProfileSourceSha256=require('domination_geometry').profileSourceSha256,rotorProfileId=require('domination_geometry').rotorProfileId,rotorProfile=require('domination_geometry').rotorProfile,radarOrigin=R.origin,hull=R.hullBounds,sweepBounds=R.bounds,burnerZones=Z.zones,bearingGroups=C.bearingGroups},m.flightId)
+ return Rec.startManual(plan,C,recorderHardware(),m.flightId)
 end
+Rec.configureManualRecovery(C,recorderHardware())
 local bootReady=false
 runtime:setMode('SELF_TEST')
 for _,w in ipairs({{'Health',true,C.healthInterval},{'Level',true,.05},{'Navigation',true,.1},{'Gas',true,C.gasInterval},{'Receiver',false},{'Command',true,.05},{'Reply',false,.05},{'Display',false,.5},{'Bearings',false,1},{'Pressure',false,C.pressureInterval},{'Recorder',false,C.recorderFlushInterval}})do runtime:register(w[1],w[2],w[3])end
