@@ -9,7 +9,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local model=health.flightModel
-  local aBrake=P.brake(s)
+  local aBrake=P.advisoryTransit(g) and P.navigationBrake(s) or P.brake(s)
   detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
   detail.stoppingDistance=P.stopDistance(s.speed,aBrake,C.brakeDelay)
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
@@ -29,7 +29,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    and not g.reverseAuthorized and not g.reverseCorrection and not g.localTranslation
    and not g.overlapTurn and not g.overlapBrake and not g.arrivalAligned and not g.arrivalPrecision
    and not g.searchMovement and not g.precisionDriveLimit and not g.recovery and not g.seaRecovery
-   and not emergencyBrake and not hardFault and not health.degraded and not s.brakeUnavailable
+   and not emergencyBrake and not hardFault and (P.advisoryTransit(g) or not health.degraded and not s.brakeUnavailable)
   if coastTravel then
    physicalBrakeGoal=math.min(destinationSpeedLimit,g.radarSpeedLimit or math.huge,g.axisLimits and g.axisLimits.fore or math.huge)
    hardSpeed=math.min(hardSpeed,physicalBrakeGoal);speedGoal=math.min(speedGoal,hardSpeed)
@@ -127,8 +127,8 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   m=clamp(C.forwardSign*demand,-cap,cap)
   if g.travel and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) then m=C.forwardSign*math.min(0,m*C.forwardSign) end
   local brakeGoal=coastTravel and physicalBrakeGoal or (g.curvedApproach and hardSpeed or speedGoal)
-  local needsBrake=g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0
-  coastOnly=coastTravel and not needsBrake and along>=0
+  local needsBrake=not P.advisoryTransit(g) and g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0
+  coastOnly=coastTravel and not needsBrake and (along>=0 or P.advisoryTransit(g))
   if coastOnly then
    m=C.forwardSign*math.max(0,m*C.forwardSign)
    if s.speed>=speedGoal then m=0 end
@@ -176,6 +176,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    m=-C.forwardSign*(along<0 and -1 or 1)*driveCap*emergencyBrakeFraction
   end
  end
+ if g and g.coastHold and not emergencyBrake then m,t=0,0;f.main,f.side=0,0;detail.longitudinalMode='COAST' end
  if not cruiseBiasActive then f.cruiseBias=0;f.lastCruiseGoal=nil;f.previousForwardDemand=nil end
  if coastOnly and f.main*C.forwardSign<0 then f.main=0 end
  if g and g.travel and speedGoal and s.speed>=(coastTravel and hardSpeed or g.curvedApproach and hardSpeed or speedGoal) and f.main*C.forwardSign>0 then f.main=0 end

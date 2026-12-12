@@ -53,7 +53,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
    if math.abs(row.rotation)<C.bearingStopDegPerTick or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then
     return reject('LIFT_FORCE_DIRECTION_OR_STOP',n,suffix)
    end
-   -- The setpoint may have fallen while the rotor is still spinning.
    observedRPM[n]=math.max(observedRPM[n],math.abs(row.rotation)/C.bearingRotationPerRPM)
    rotorSourceAt=math.min(rotorSourceAt,pair.first)
   end
@@ -81,7 +80,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
   state.anchor={time=result.evidenceAt,validUntil=result.validUntil,generation=generation,headroom=result.headroom,rows=identities,cap=cap}
   return result
  end
- -- Only an already qualified V2 interval may be retained, and never
  if anchor and (intervalReason=='JOURNAL_GAP' or intervalReason=='JOURNAL_TRUNCATED')
   and anchor.generation==generation and now>=anchor.time and now<=anchor.validUntil and cap>=anchor.cap then
   for n,row in pairs(identities) do local old=anchor.rows[n];if not old or old.network~=row.network or old.anchor~=row.anchor then return result end end
@@ -107,7 +105,6 @@ function P.factor(s)
  local p=P.physics(s);local pressure=A.finite(s.pressure) and A.clamp(s.pressure/C.pressureReference,.1,1) or .5
  return math.min(1,p and C.referenceMass/p.mass or .5)*pressure
 end
--- Project existing reactive/predictive actuator limits, with no new
 function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings)
  local env={version=2,coefficient=coefficient,sideCoefficient=sideCoefficient,main=0,side=0,
   directions={fore=0,aft=0,port=0,starboard=0},quality=h.capabilityQuality or 'LIMIT_MODEL',sourceAt=h.capabilitySourceAt,validUntil=h.capabilityValidUntil}
@@ -117,7 +114,6 @@ function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings
  local cap=h.stressCaps or {};local available=h.availability or {}
  local mainLimit=math.floor(math.max(0,math.min(C.mainMax,cap.main or C.mainMax,degraded and C.degradedMax or C.mainMax)))
  local sideLimit=math.floor(math.max(0,math.min(C.sideMax,cap.side or C.sideMax,degraded and C.degradedMax or C.sideMax)))
- -- Forecast only this braking axis. Other axes retain their charged
  local function wrench(axis,sg)
   local out={}
   for n,m in pairs(h.motors or {}) do if A.finite(m.target) then out[n]=m.target end end
@@ -152,18 +148,30 @@ end
 function P.reserveRequired(s,turning)
  return C.liftReserveMinimum+(turning and math.min(1,.25*math.abs(s.yawRate or 0)) or 0)
 end
--- Straight concurrent climb only: more observed lift headroom permits
--- more speed, but never overrides the live radar or kinetic allocator.
 function P.departureSpeed(s)
  local lift=P.lift(s)
  if not lift then return C.approachDescentSpeed end
  local fraction=A.clamp((lift.headroom-P.reserveRequired(s,false))/4,0,1)
  return C.approachDescentSpeed+(C.referenceSpeed-C.approachDescentSpeed)*fraction
 end
+function P.navigationBrake(s,emergency,axis)
+ local nominal=emergency and C.emergencyBrakeAccel or C.brakeAccel
+ if axis=='port' or axis=='starboard' or axis=='side' then nominal=nominal*(C.sideBrakeRatio or .05) end
+ local learned=s.braking and ((axis=='port' or axis=='starboard' or axis=='side') and s.braking.sideCoefficient or s.braking.coefficient)
+ if A.finite(learned) and learned>.01 then nominal=math.min(nominal,learned) end
+ return nominal*P.factor(s)
+end
+function P.advisoryTransit(g)
+ return g and g.radarAdvisory and (g.travel or g.advisoryHold) and not (g.testStage or g.testActuation or g.avoidance or g.arrivalAligned or g.arrivalPrecision or g.localTranslation or g.searchMovement or g.reverseCorrection or g.recovery or g.recoveryHold or g.seaRecovery or g.noTranslate and not g.advisoryHold)
+end
+function P.advisoryCapability(g,h)
+ if not P.advisoryTransit(g) or not g.travel or g.radarHold or h.blockDrive or h.gyroFault or h.transientOverstress then return false end
+ local reason=h.capabilityReason
+ return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW'
+end
 function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
 end
--- One horizontal braking envelope. The physical coefficient is an
 function P.brake(s,emergency,axis)
  local calibration=emergency and C.emergencyBrakeAccel or C.brakeAccel
  local env=type(s.braking)=='table' and s.braking or nil
@@ -662,7 +670,6 @@ function M.advance(previous,s,capability,geometryOK)
   end
   if state.pauseSince then state.mode='BRAKE';return state end
  end
- -- After ten seconds of uninterrupted fresh tracking, subsequent
  if capability.fresh and geometryOK and capability.mode=='TRACK' then
   state.goodSince=state.goodSince or now
   if now-state.goodSince>=10 then state.interruptions=0;state.budgetPaused=0 end

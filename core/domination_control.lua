@@ -26,8 +26,6 @@ function F.step(f,s,g,health)
  local m,t,speedGoal,trackingGoal,destinationSpeedLimit,cruiseBiasActive,cruisePowerFraction,emergencyBrakeFraction,hard,translationDetail=Translation.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
  local turn,yawMax,rateGoal,yawRateLimited,yawError,d,yawDetail=Yaw.step(f,s,g,dt,heading,err,hard,max,use,translationDetail.strongSide,health)
  local ff=C.feedforward
- -- Intentional reverse requires fresh actuator-level permission. Otherwise
- -- negative forward thrust remains braking only, including below cruise.
  if f.main*C.forwardSign<0 then
   local h=math.rad(s.heading)
   if not (g and g.reverseAuthorized) and s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)<=0.15 then f.main=0 end
@@ -48,18 +46,14 @@ function F.step(f,s,g,health)
  local sideCap=math.max(0,math.floor(math.min(C.sideMax,caps.side or C.sideMax)))
  local mode=translationDetail.longitudinalMode
  local forwardOnly=(mode=='COAST' or mode=='FORWARD_THRUST') and f.main*C.forwardSign>=0
-  and g and g.travel and not g.radarHold and not g.rotationBlocked and not hard and not health.degraded and math.abs(err)<=20 and s.tilt<2
+  and g and g.travel and not g.radarHold and not g.rotationBlocked and not hard and (Perf.advisoryTransit(g) or not health.degraded and math.abs(err)<=20 and s.tilt<2)
+ if g and g.coastHold and not emergencyBrake then f.main,f.side,f.yaw=0,0,0 end
  local request=Mix.demand(f.main,forwardOnly and clamp(f.yaw,-math.abs(f.main),math.abs(f.main)) or f.yaw,f.side,p,r,collective)
  local initialYaw=request.yaw
  if assist then
-  -- T1 may cover the protected yaw-rate loop's outstanding demand while
-  -- the differential output ramps. The main moment is never traded out.
   local unslewed=Mix.demand(f.main,d,f.side,p,r,collective).yaw
   if unslewed*initialYaw>=0 and math.abs(unslewed)>math.abs(initialYaw) then request.yaw=unslewed end
  end
- -- Reserve positive forward force only in a live, normally tracking
- -- curve. Severe heading error, actual braking, degraded drive or loss
- -- of the safety corridor always restore the original priority.
  local curveDrive=g and g.curvedApproach and not g.radarHold and not g.rotationBlocked and not g.brakeOnly
   and not emergencyBrake and not hard and not severe and not health.degraded and not health.blockDrive
   and math.abs(err)<=20 and s.tilt<2 and f.main*C.forwardSign>0
@@ -87,9 +81,6 @@ function F.step(f,s,g,health)
   f.main,f.side,f.yaw=main,out.T1,actualYaw
   f.pTrim,f.rTrim,f.vTrim,f.yTrim=0,0,0,0
  else
-  -- Each integrator can unwind independently. Freeze only increments
-  -- trying to push farther into an unfulfilled axis; use realized output
-  -- after integer commands, outages and measured network constraints.
   local residual=allocation.residual
   if residual.pitch*attitudeDetail.pitchTrimDelta>0 and math.abs(residual.pitch)>.65 then
    f.pTrim=f.pTrim-attitudeDetail.pitchTrimDelta;attitudeDetail.pitchTrimConstrained=true

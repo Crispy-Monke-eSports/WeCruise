@@ -56,8 +56,65 @@ function K.turnRequirements(s,heading,gaps,buffer)
  end
  return margins,sweep,math.min(90,math.abs(signed)+yawStop),dynamic
 end
+local function advisory(s,g)
+ local safe={};for k,v in pairs(g) do safe[k]=v end
+ safe.radarSpeedLimit=nil;safe.axisLimits=nil;safe.sweepMargins=nil;safe.sweepSpeedLimit=nil;safe.sweepSpeedLimited=nil;safe.approachAbortReason=nil
+ safe.radarHoldReason=nil;safe.radarClimbBlocked=nil;safe.radarDescentBlocked=nil;safe.emergencyBrake=false
+ safe.speedLimit=g.speedLimit or 1000000
+ local r=s.radar;local f,l=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
+ local velocity={fore=f,aft=-f,port=l,starboard=-l,up=s.vyWorld or 0,down=-(s.vyWorld or 0)}
+ local contacts={};local _,_,radius=G.envelope(s)
+ for n,row in pairs(r and r.readings or {}) do
+  local axis=G.group(n);local src=axis=='down' and (r.downSource or r) or r
+  if velocity[axis] and (row.kind=='terrain' or row.kind=='ship') and A.finite(row.raw) and A.finite(row.clearance)
+   and A.finite(src.time) and s.time>=src.time and s.time-src.time<=1 and A.finite(src.x) and A.finite(src.y) and A.finite(src.z) then
+   local moved=A.norm(s.x-src.x,s.y-src.y,s.z-src.z)
+   local age=math.max(C.radarCacheTicks/C.simulationTicksPerSecond,row.cacheAgeBound or 0)
+   local gap=row.clearance-moved-math.max(0,velocity[axis])*age
+   contacts[axis]=math.min(contacts[axis] or math.huge,gap)
+  end
+ end
+ local turn=math.abs(A.angle(g.heading or s.heading,s.heading));local sweep
+ if radius and turn>2 and (contacts.fore or contacts.aft or contacts.port or contacts.starboard) then
+  sweep=G.yawSweep(s,math.min(0,A.angle(g.heading,s.heading)),math.max(0,A.angle(g.heading,s.heading)))
+ end
+ local threat,threatGap,threatStop,limited
+ local caps={fore=1000000,aft=1000000,port=1000000,starboard=1000000}
+ for _,axis in ipairs({'fore','aft','port','starboard','up','down'}) do
+  local gap=contacts[axis]
+  if gap then
+   local v=math.max(0,velocity[axis]);local vertical=axis=='up' or axis=='down'
+   local decel=vertical and (axis=='up' and C.climbBrake or C.descentBrake)*P.factor(s) or P.navigationBrake(s,true,axis)
+   local stop=P.stopDistance(v,decel,vertical and 1 or C.brakeDelay)
+   if vertical then
+    local cap=P.stopSpeed(gap-2,decel,1)
+    if axis=='up' then safe.climbLimit=math.min(safe.climbLimit or C.climbSpeed,cap);safe.radarClimbBlocked=cap==0 or nil;if cap==0 then safe.y=math.min(s.y,safe.y or s.y) end
+    else safe.descentLimit=math.min(safe.descentLimit or C.descentNear,cap);safe.radarDescentBlocked=cap==0 or nil;if cap==0 then safe.y=math.max(s.y,safe.y or s.y) end end
+   else
+    caps[axis]=P.stopSpeed(gap-5,P.navigationBrake(s,false,axis),C.brakeDelay);limited=axis
+    if axis=='fore' then safe.radarSpeedLimit=caps.fore;safe.speedLimit=math.min(safe.speedLimit,caps.fore) end
+    if not threat and v>.05 and gap<=stop+2 then threat,threatGap,threatStop=axis,gap,stop+2 end
+    if not threat and sweep and sweep[axis] and gap<=sweep[axis] and math.abs(s.yawRate or 0)>.25 then threat,threatGap,threatStop=axis,gap,sweep[axis] end
+   end
+  end
+ end
+ if limited then safe.axisLimits=caps end
+ if threat then
+  safe.advisoryHold=true;safe.radarHold=true;safe.emergencyBrake=true;safe.brakeOnly=true;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.rotationBlocked=true;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil
+  safe.x,safe.z,safe.heading,safe.y=s.x,s.z,s.heading,s.y;safe.descentLimit=0
+  safe.radarHoldReason='CONFIRMED_CONTACT_'..threat:upper()
+  safe.safetyResult={level='EMERGENCY',axis=threat,reason=safe.radarHoldReason,action='EMERGENCY_STOP',available=threatGap,required=threatStop,velocity=math.max(0,velocity[threat]),source='OBSERVED_CONTACT'}
+ elseif g.advisoryHold then
+  safe.radarHold=true;safe.brakeOnly=true;safe.coastHold=true;safe.noTranslate=true;safe.rotationBlocked=true
+  safe.safetyResult={level='LIMITED',reason='CONTACT_CLEARED',action='COAST_UNTIL_NEXT_GOAL',source='OBSERVED_CONTACT'}
+ else
+  safe.safetyResult={level=limited and 'LIMITED' or 'NORMAL',axis=limited,reason=limited and 'OBSERVED_CONTACT' or 'ADVISORY_TRANSIT',action=limited and 'LIMIT_AXIS' or 'FOLLOW_GOAL',source='OBSERVED_CONTACT'}
+ end
+ return safe
+end
 function K.protect(s,g)
  if not g then return g end
+ if P.advisoryTransit(g) then return advisory(s,g) end
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end

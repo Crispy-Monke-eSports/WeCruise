@@ -766,3 +766,43 @@ Use the surveyed controller minimum for every path, including fill-only.
 - REALIGN is departure/reacquisition, distinct from arrival ALIGN.
 - Drift outside the certified local maneuver: reacquire normally.
 - The curve is now planned at cruise speed, before any braking.
+
+## core/domination_performance.lua (advisory transit)
+
+- The setpoint may have fallen while the rotor is still spinning.
+- Only an already qualified V2 interval may be retained, and never
+- Project existing reactive/predictive actuator limits, with no new
+- Forecast only this braking axis. Other axes retain their charged
+- Straight concurrent climb only: more observed lift headroom permits
+- more speed, but never overrides the live radar or kinetic allocator.
+- Navigation estimate only; not evidence of available emergency authority.
+- One horizontal braking envelope. The physical coefficient is an
+- After ten seconds of uninterrupted fresh tracking, subsequent
+
+## core/domination_collision.lua (advisory transit)
+
+- In Minecraft transport, an absent/no-return beam is not a contact.
+- Only a fresh actual hit in the swept direction can request counterthrust.
+- An observed contact within the actual stopping corridor, not an
+- unavailable model or a distant planned sweep, warrants braking.
+
+## core/domination_control.lua (advisory transit)
+
+- Intentional reverse requires fresh actuator-level permission. Otherwise
+- negative forward thrust remains braking only, including below cruise.
+- T1 may cover the protected yaw-rate loop's outstanding demand while
+- the differential output ramps. The main moment is never traded out.
+- Reserve positive forward force only in a live, normally tracking
+- curve. Severe heading error, actual braking, degraded drive or loss
+- of the safety corridor always restore the original priority.
+- Each integrator can unwind independently. Freeze only increments
+- trying to push farther into an unfulfilled axis; use realized output
+- after integer commands, outages and measured network constraints.
+
+## core/domination_avoidance.lua (advisory transit)
+
+- Reacquire stationary, continuously valid clearance after an interruption.
+- Never resume a turn or a leg just because a single scan becomes available.
+- The original episode/turn deadlines and attempt count still apply.
+- If the original obstruction went away before any turn, return to mission logic.
+- Do not turn while coasting; stop and settle first, even near a waypoint.

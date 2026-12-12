@@ -121,7 +121,10 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local lift=capability.lift
  local tangent=active and Path.sample(active,math.min(active.length,active.progress+C.approachCurveLookahead)).heading
  local corridor,corridorReason=G.turnDuringClimb(s,math.huge,tangent or (m.approachCurveCommitted and s.heading or nil))
- local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not corridor and corridorReason or capability.mode=='BRAKE' and capability.reason or nil
+ local uncertain=active and not m.liftHold and capability.reason~='LIFT_RESERVE_LOW' and (not lowY or not corridor or capability.mode=='BRAKE')
+ if uncertain and (not corridor and corridorReason=='TILT') then uncertain=false end
+ if uncertain then lowY=lowY or active.lastLowY or m.approachTransitY or s.y;corridor=true end
+ local qualificationReason=not lowY and 'TERRAIN_UNAVAILABLE' or not corridor and corridorReason or not uncertain and capability.mode=='BRAKE' and capability.reason or nil
  local qualified=qualificationReason==nil
  local gaps=R.clearances(s)
  local function hold(reason,soft)
@@ -130,18 +133,18 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachCurvePause=m.approachCurvePause or s.time
   m.approachPauseY=m.approachPauseY or math.max(s.y,floor)
   m.message='Curved approach paused: '..reason
-  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason,motionConstraint='PLANNING_SERVICE_STOP'}
+  return {x=s.x,z=s.z,heading=s.heading,y=math.max(m.approachPauseY,floor),brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus='PAUSED',approachAbortReason=reason,motionConstraint='PLANNING_SERVICE_STOP',coastHold=true}
  end
  local function abort(reason,soft,qualificationPause)
   Path.releaseLeg(m,'TERMINAL',reason);m.approachExecution=nil;m.approachCurveReadySince=nil
   if not qualificationPause then m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1 end
-  local g=hold(reason,soft)
+  local g=hold(reason,soft);g.coastHold=true
   if (m.approachCurveAttempts or 0)>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
    m.approachCurveFailed=true;m.approachCurvePause=nil;m.phase='REALIGN';m.aligned=false;m.alignSince=nil
   end
   return g
  end
- if active then
+ if active and not uncertain then
   local executionCap=capability
   if capability.mode~='BRAKE' and (not lowY or not corridor) then executionCap={mode='BRAKE',reason=qualificationReason or 'CORRIDOR_UNQUALIFIED',evidenceGap=true} end
   local execution=Motion.advance(m.approachExecution,s,executionCap,lowY~=nil and corridor)
@@ -159,7 +162,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
    m.message='Curve service stop: '..tostring(execution.reason)
    return {x=s.x,z=s.z,y=math.max(execution.holdY or s.y,floor),heading=s.heading,brakeOnly=true,rotationBlocked=true,
     descentLimit=0,climbLimit=.35,cruiseAltitudeHold=true,approachStatus=execution.evidenceGap and 'CORRIDOR_PAUSED' or 'RESOURCE_PAUSED',
-    approachAbortReason=execution.reason,motionConstraint=execution.evidenceGap and 'CORRIDOR_EVIDENCE' or 'LIFT_RESERVE'}
+    approachAbortReason=execution.reason,motionConstraint=execution.evidenceGap and 'CORRIDOR_EVIDENCE' or 'LIFT_RESERVE',coastHold=true}
   end
  end
  if m.approachCurvePause then
@@ -174,7 +177,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  end
  local maximum=P.approachSpeed(s)
  local yaw=P.approachYawRate(s)
- local brake=P.brake(s)
+ local brake=P.navigationBrake(s)
  local radius=C.approachCurveRadius
  local turnTarget=math.min(C.approachCurveMaxSpeed,maximum)
  local preferred=math.max(radius,turnTarget*(1+.1*turnTarget)/math.max(.005,yaw))
@@ -207,7 +210,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local q=Path.track(active,s)
  local mismatch=q.crossTrack>C.approachCurveMaxError and 'CROSS_TRACK' or math.abs(A.angle(q.heading,s.heading))>35 and 'HEADING_TRACK' or nil
  local replanned=false
- if mismatch and lift.quality=='RETAINED' then return abort(mismatch,true,true) end
+ if mismatch and lift and lift.quality=='RETAINED' then return abort(mismatch,true,true) end
  if mismatch then
   local replacement=dist>=C.approachCurveMinDistance and (m.approachCurveAttempts or 0)+1<C.approachCurveRetries and candidate()
   if not replacement then return abort(mismatch,true) end
@@ -220,7 +223,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
- lowY=G.approachTerrainFloor(s,active,lowY)
+ lowY=G.approachTerrainFloor(s,active,lowY);active.lastLowY=lowY
  local elapsed=m.approachHeightTime and A.clamp(s.time-m.approachHeightTime,0,.5) or 0
  local descentSeconds=math.max(0,s.y-lowY)/math.max(.05,C.transitSinkMax)
  local descentWindow=descentSeconds*maximum+C.approachFinalStraight+P.stopDistance(s.speed,brake,C.brakeDelay)
@@ -229,16 +232,16 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  m.approachHeightTime=s.time
  if y>C.guardY then return abort('ALTITUDE_GUARD') end
  local rising=y>s.y+.5
- if rising and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
+ if rising and not uncertain and (not finite(gaps.up) or gaps.up<y-s.y+10) then return abort('ROOF_FOR_ALTITUDE_CORRECTION') end
  if not waitForDescent or y>s.y+.5 then m.approachTransitY=y end
  m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=true
  local reference=Path.reference(active,q,s,maximum,yaw,brake,C.brakeDelay,P.approachMainRPM(s))
  local speed=reference.speed
  if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,brake,C.brakeDelay)) end
- local retained=lift.quality=='RETAINED'
- local lowReserve=lift.headroom<P.reserveRequired(s,true)
+ local retained=lift and lift.quality=='RETAINED'
+ local lowReserve=lift and lift.headroom<P.reserveRequired(s,true)
  if rising or lowReserve then speed=math.min(speed,math.max(C.approachDescentSpeed,s.speed)) end
- local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
+ local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,radarAdvisory=true,
   transitDescent=s.y>y+.05 or nil,curveClimb=rising or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=maximum,approachSpeedTarget=speed,
   approachRemaining=q.remaining,approachEndX=d.x,approachEndZ=d.z,approachEndHeading=m.arrivalHeading,
   approachCurvature=q.curvature,approachRadius=active.radius,approachCrossTrack=q.crossTrack,
@@ -638,6 +641,7 @@ function G.navigate(M,m,s,gas)
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
+   g.radarAdvisory=not (m.testFlight or m.arrivalReposition or m.avoid or m.avoidBlocked or m.siteSearch or m.localManeuver)
    local lowY=G.approachHeight(s,floor,ground)
    local glideLift=P.lift(s)
    local glideCap=glideLift and glideLift.headroom>=P.reserveRequired(s,false)+2 and P.departureSpeed(s) or C.approachDescentSpeed

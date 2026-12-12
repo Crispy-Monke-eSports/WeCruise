@@ -66,6 +66,7 @@ function D.step(m,s,normal)
  local a=m.avoid;local r=snapshot(s)
  if not a then
   if not normal or not normal.travel or not r or r.ship or not warning(s,r) or m.liftHold then return end
+  if P.advisoryTransit(normal) and s.speed>.3 and not R.protect(s,normal).emergencyBrake then return end
   a={x=s.x,z=s.z,y=s.y,start=s.time,initialDistance=distance(s,m.dest)};m.avoid=a
   if not attempt(m,s,a) then return fail(m,s,a,'Detour attempt budget exhausted') end
   m.phase='CRUISE';m.arrivalAligned=false;m.dwell=nil
@@ -75,16 +76,12 @@ function D.step(m,s,normal)
  if not r or r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then
   a.interrupted=true;a.stable=nil;return hold(s,a)
  end
- -- Reacquire stationary, continuously valid clearance after an interruption.
- -- Never resume a turn or a leg just because a single scan becomes available.
- -- The original episode/turn deadlines and attempt count still apply.
  if a.interrupted then
   if dwell(a,s,stopped(s)) then a.interrupted=nil;a.stable=nil end
   return hold(s,a)
  end
  if a.stage=='BRAKE' then
   if dwell(a,s,stopped(s)) then
-   -- If the original obstruction went away before any turn, return to mission logic.
    if not a.side and not r.terrain then D.reset(m,true);return end
    local margin=r.radius+10
    if not a.side then a.side=r.port>=r.starboard and 1 or -1 end
@@ -108,7 +105,6 @@ function D.step(m,s,normal)
   end
   return g
  elseif a.stage=='BYPASS' or a.stage=='REJOIN' then
-  -- Do not turn while coasting; stop and settle first, even near a waypoint.
   local h=math.rad(a.heading);local along=(a.waypoint.x-s.x)*math.sin(h)+(a.waypoint.z-s.z)*math.cos(h)
   if warning(s,r) or along<=3 then
    a.nextStage=a.stage=='BYPASS' and 'TURN_BACK' or (warning(s,r) and 'BRAKE' or 'FINISH')
