@@ -167,7 +167,7 @@ end
 function P.advisoryCapability(g,h)
  if not P.advisoryTransit(g) or not g.travel or g.radarHold or h.blockDrive or h.gyroFault or h.transientOverstress then return false end
  local reason=h.capabilityReason
- return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW' or reason=='TARGET_UNKNOWN' or reason=='REVISION_INVALID' or reason=='WRITE_TIME' or reason=='MOTOR_OR_COST_UNKNOWN' or reason=='EMPTY_METER' or reason=='INCOMPLETE_NETWORK'
+ return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW' or reason=='TARGET_UNKNOWN' or reason=='REVISION_INVALID' or reason=='WRITE_TIME' or reason=='MOTOR_OR_COST_UNKNOWN' or reason=='EMPTY_METER' or reason=='INCOMPLETE_NETWORK' or reason=='SOURCE_OR_TOPOLOGY' or reason=='LIFT_SOURCE_AT_ZERO'
 end
 function P.brakeUnavailable(env)
  return env and (env.main<=0 or (A.finite(env.coefficient) and env.coefficient<=.01)) or false
@@ -626,8 +626,12 @@ function M.axisEvidence(rows,qualified)
  end
  return out
 end
+function P.transientLiftEstimate(s,lift)
+ return lift and lift.quality=='ESTIMATED' and lift.headroom<=0 and math.abs(s.vyWorld or 0)<=.25 and s.tilt<2
+end
 function M.reserve(s,active)
  local direct=P.lift(s)
+ if active and P.transientLiftEstimate(s,direct) then return {mode='TRACK',lift=direct,reason='ESTIMATE_ONLY'} end
  if direct and direct.headroom>0 then return {mode='TRACK',lift=direct,fresh=true} end
  local retained=active and P.lift(s,true)
  if retained and retained.quality=='RETAINED' and retained.headroom>0 then

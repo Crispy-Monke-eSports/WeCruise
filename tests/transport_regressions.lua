@@ -163,11 +163,11 @@ local rollingPose=H.pose({x=0,z=0,y=136,time=200,heading=0,poseValid=true,hasPos
  pitchRate=0,rollRate=0,vyWorld=0,vxWorld=0,vzWorld=7.7,speed=7.7,dt=.1})
 H.scan(rollingPose,70)
 local route=M.new();assert(M.start(route,{x=0,z=5000,heading=0,clearance=1},rollingPose))
-route.phase='ALT_HOLD';route.dynamicCruise=true;route.effectiveCruiseY=136
+route.phase='ALT_HOLD';route.dynamicCruise=true;route.effectiveCruiseY=115
 rollingPose.liftReserve={quality='OBSERVED',estimatedAt=200,headroom=6}
 H.scan(rollingPose,100)
 local rgoal=M.step(route,rollingPose,{ready=true,time=200},{collective=48,saturated=false},200)
-assert(route.phase~='DEPART' and not route.departBraking and route.effectiveCruiseY>136 and rgoal.travel and not rgoal.emergencyBrake,'raised cruise target must not restart departure')
+assert(route.phase~='DEPART' and not route.departBraking and route.effectiveCruiseY>115 and rgoal.travel and not rgoal.emergencyBrake,'raised cruise target must not restart departure')
 for i=1,5 do
  rollingPose.time=rollingPose.time+.1;rollingPose.vyWorld=.2;H.refresh(rollingPose);rollingPose.liftReserve.estimatedAt=rollingPose.time
  rgoal=M.step(route,rollingPose,{ready=true,time=rollingPose.time},{collective=48,saturated=false},rollingPose.time)

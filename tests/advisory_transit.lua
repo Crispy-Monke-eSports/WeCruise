@@ -19,7 +19,13 @@ local ctl=F.new();ctl.limit=C.mainMax;ctl.stable=20;ctl.main=C.forwardSign*C.mai
 local out,diag=F.step(ctl,s,checked,{})
 assert(not diag.emergencyBrake and out.M1*C.forwardSign>0 and out.M2*C.forwardSign>0,'uncertain radar/braking estimate continues cruise')
 assert(P.advisoryCapability(checked,{capabilityReason='JOURNAL_GAP'}))
-assert(not P.advisoryCapability(checked,{capabilityReason='SOURCE_OR_TOPOLOGY'}))
+assert(P.advisoryCapability(checked,{capabilityReason='SOURCE_OR_TOPOLOGY'}),'prediction loss is not a confirmed drive failure')
+assert(not P.advisoryCapability(checked,{capabilityReason='SOURCE_OR_TOPOLOGY',blockDrive=true}))
+assert(not P.advisoryCapability(checked,{capabilityReason='SOURCE_OR_TOPOLOGY',gyroFault=true}))
+s.liftReserve={quality='ESTIMATED',estimatedAt=s.time,headroom=0}
+local curved={x=0,z=5000,y=185,heading=0,travel=true,curvedApproach=true,radarAdvisory=true}
+assert(clear(curved).travel and P.motionPolicy.reserve(s,true).mode=='TRACK','stable estimated zero is not a measured lift failure')
+s.vyWorld=-.5;assert(V.protect(s,curved).radarHold,'sinking with zero predicted reserve remains restricted');s.vyWorld=0;s.liftReserve=nil
 s.brakeUnavailable=nil;s.braking=nil;s.motionBounds=nil;H.scan(s,70)
 local readings={}
 for n,row in pairs(s.radar.readings) do readings[n]={kind=row.kind,raw=row.raw,range=row.range} end

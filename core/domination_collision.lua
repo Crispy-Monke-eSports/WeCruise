@@ -106,7 +106,7 @@ local function advisory(s,g)
   end
  end
  if limited then safe.axisLimits=caps end
- if (g.curvedApproach or g.advisoryResourceHold) and lift and lift.headroom<=0 and not threat then
+ if (g.curvedApproach or g.advisoryResourceHold) and lift and lift.headroom<=0 and not P.transientLiftEstimate(s,lift) and not threat then
   safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil;safe.advisoryHold=true;safe.advisoryResourceHold=true
   safe.brakeOnly=true;safe.coastHold=true;safe.rotationBlocked=true;safe.radarHold=true;safe.x,safe.z,safe.heading,safe.y=s.x,s.z,s.heading,s.y;safe.descentLimit=0
   safe.radarHoldReason='LIFT_RESERVE_LOW';safe.safetyResult={level='LIMITED',reason=safe.radarHoldReason,action='SERVICE_STOP_RESOURCE',source='OBSERVED_LIFT'}

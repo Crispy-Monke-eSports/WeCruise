@@ -241,7 +241,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local speed=reference.speed
  if q.remaining<C.approachCurveLookahead then speed=math.min(speed,P.stopSpeed(dist,brake,C.brakeDelay)) end
  local retained=lift and lift.quality=='RETAINED'
- local lowReserve=lift and lift.headroom<P.reserveRequired(s,true)
+ local lowReserve=lift and not P.transientLiftEstimate(s,lift) and lift.headroom<P.reserveRequired(s,true)
  if rising or lowReserve then speed=math.min(speed,math.max(C.approachDescentSpeed,s.speed)) end
  local g={x=q.x,z=q.z,y=y,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,radarAdvisory=true,
   transitDescent=s.y>y+.05 or nil,curveClimb=rising or nil,cruiseAltitudeHold=true,fullCruise=false,speedLimit=maximum,approachSpeedTarget=speed,
@@ -370,7 +370,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   if math.abs(A.angle(course,s.heading))<=C.alignExit or not P.physics(s) or s.brakeUnavailable then return nil end
   if m.departCurveRetryAt and s.time<m.departCurveRetryAt then return nil end
   local endpoint=Path.joinTarget(m,s,course,dist)
-  local cap=math.min(C.approachDescentSpeed,P.approachSpeed(s))
+  local cap=math.min(s.y>=m.departY-2.5 and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
   plan=Path.choose(s,endpoint,{radii={C.approachCurveRadius,64,96},leads={8},maximum=cap,
    yawRate=P.approachYawRate(s),brake=P.brake(s),delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),verticalSeconds=0,finalSeconds=0})
   if not plan then m.departCurveRetryAt=s.time+8;m.departCurveStatus='NO_FEASIBLE_EXIT';return nil end
@@ -415,7 +415,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  local speed=reference.speed
  if retained then speed=math.min(speed,s.speed) end
  local goal=profile(s,{x=q.x,z=q.z,y=retained and math.max(s.y,m.departY) or m.departY,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
-  departureCurve=true,climbTransit=not m.departCurveLevel or nil,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
+  departureCurve=true,radarAdvisory=m.departCurveLevel or nil,climbTransit=not m.departCurveLevel or nil,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
   speedLimit=cap,approachSpeedTarget=speed,approachRemaining=q.remaining,approachRadius=plan.radius,approachCurvature=q.curvature,
   approachEndX=plan.endX,approachEndZ=plan.endZ,approachEndHeading=plan.endHeading,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
