@@ -273,6 +273,10 @@ function R.cancelFinish(id,details)
   R.event('flight.arrival_reopened',{previouslyClosed=wasClosed,correction=details});return true
  end
 end
+function R.captureId()
+ local a=active
+ return a and not a.closed and not a.finishing and a.status~='FAILED' and a.flightId or nil
+end
 function R.sessionFor(id)
  if active and not active.closed and not active.finishing and active.status~='FAILED' and (active.flightId==id or active.manual) then return session end
 end

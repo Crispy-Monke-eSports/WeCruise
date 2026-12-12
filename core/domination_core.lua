@@ -232,6 +232,21 @@ local function evaluateRecorded(s,intent)
  return goal,decision,input
 end
 local liftState={}
+local lastMotionEventAt,lastSafetyEventKey
+-- Compact, non-evicted evidence even when full-rate replay segments rotate.
+local function recordMotionEvidence(s,g,decision,health)
+ local capture=Rec.captureId()
+ if not capture then lastMotionEventAt=nil;lastSafetyEventKey=nil;return end
+ local result=decision.safetyResult or {};local mode=decision.mode or ''
+ local reason=decision.radarHoldReason or result.reason or ''
+ local key=table.concat({capture,mode,tostring(reason),tostring(result.action),tostring(g and g.emergencyBrake),tostring(g and g.brakeOnly)},':')
+ local details={phase=flight:view().phase,flightId=flight:view().flightId,pose={x=s.x,y=s.y,z=s.z,heading=s.heading,speed=s.speed,vy=s.vyWorld,tilt=s.tilt,yawRate=s.yawRate,rawDt=s.rawDt,revision=s.poseRevision,linearSource=s.linearSource,linearQuality=s.linearQuality,linearSafetyQuality=s.linearSafetyQuality,derivative={x=s.poseLinearX,y=s.poseLinearY,z=s.poseLinearZ},native={x=s.nativeLinearX,y=s.nativeLinearY,z=s.nativeLinearZ},window=s.windowLinear,bounds=s.motionBounds},
+  safety={mode=mode,reason=reason,reasons=decision.reasons,action=result.action,axis=result.axis,available=result.available,required=result.required,velocity=result.velocity,emergencyBrake=g and g.emergencyBrake,brakeOnly=g and g.brakeOnly},
+  goal=g and {speedLimit=g.speedLimit,approachSpeedTarget=g.approachSpeedTarget,sweepSpeedLimit=g.sweepSpeedLimit,y=g.y,heading=g.heading,approachStatus=g.approachStatus,descentLimit=g.descentLimit,climbLimit=g.climbLimit,motionConstraint=g.motionConstraint},
+  braking=s.braking,lift=s.liftReserve and {quality=s.liftReserve.quality,reason=s.liftReserve.reason,headroom=s.liftReserve.headroom},health=health and {capabilityReason=health.capabilityReason,kineticStatus=health.kineticStatus}}
+ if key~=lastSafetyEventKey then Rec.event('safety.motion_transition',details);lastSafetyEventKey=key end
+ if not lastMotionEventAt or s.time-lastMotionEventAt>=1 then Rec.event('flight.motion_sample',details);lastMotionEventAt=s.time end
+end
 local function stabilize()
   while true do
   local start=os.clock()
@@ -273,6 +288,7 @@ local function stabilize()
    local ran,good,why,h,stale=pcall(E.update,s,g,function(out)return Safety.valid(decision,freshBrakePose(sample),flight.generation,os.clock(),E.healthForFlight(os.clock(),g),out)end,decision,motorGen)
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
+   recordMotionEvidence(s,g,decision,h)
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -295,7 +311,7 @@ local function stabilize()
   if remaining>0.005 then sleep(remaining) end
  end
 end
-local lastRecordedPhase,lastRecordedSearch,lastRecordedTest,lastRecordedApproach
+local lastRecordedPhase,lastRecordedSearch,lastRecordedTest,lastRecordedApproach,lastRecordedArrival
 local navigationOrdinal=0
 local function navigate()
  while true do
@@ -366,9 +382,11 @@ local function navigate()
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if stalled then
        Rec.event('flight.no_progress',stalled,true)
-      elseif arrivedStable then
+      elseif arrivedStable and lastRecordedArrival~=flight:view().flightId then
+        lastRecordedArrival=flight:view().flightId
         local outcome=test and test.stage=='RETURN' and {status=test.reason=='COMPLETE' and 'COMPLETED' or 'INTERRUPTED_RETURNED',reason=test.reason,campaign=test.campaign} or nil
         Rec.event('flight.arrival_stable',{flightId=flight:view().flightId,testOutcome=outcome})
+      elseif not arrivedStable then lastRecordedArrival=nil
        end
      end
     end

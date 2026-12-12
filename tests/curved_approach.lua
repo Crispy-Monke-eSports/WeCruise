@@ -115,3 +115,15 @@ terminal.phase='ALIGN';terminal.approachCapture=true;terminal.approachCaptureSin
 local capture=M.step(terminal,near,{ready=true,time=10},{collective=48,saturated=false},10)
 assert(capture.localTranslation and capture.heading==0 and terminal.phase=='ALIGN' and not capture.radarHold and not capture.arrivalAligned,'terminal capture preserves the final heading')
 print('PASS: forward-only terminal path, tangent heading, bounded curvature and live corridor revocation')
+
+-- Open corridor: proactively cap a curve's reference before the live
+-- stopping envelope is exhausted. A real missing beam still revokes motion.
+local motion=H.pose({x=0,z=0,y=165,time=30,heading=0,poseValid=true,hasPoseInterval=true,pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=0,vxWorld=0,vzWorld=3,speed=3,dt=.1})
+H.scan(motion,70);motion.liftReserve={quality='OBSERVED',estimatedAt=30,headroom=7}
+local route={x=0,z=300,y=165,heading=0,travel=true,alignTurn=true,curvedApproach=true,approachRemaining=300,approachCurvature=0,approachRadius=128,approachEndX=0,approachEndZ=300,approachSampleX=0,approachSampleZ=0,approachSpeedTarget=8}
+motion.radar.groups.fore.distance=100
+local predicted=V.protect(motion,route)
+assert(not predicted.radarHold and predicted.sweepSpeedLimit and predicted.approachSpeedTarget<8 and predicted.approachSpeedTarget>0,'planned speed must respect future sweep before an emergency')
+motion.radar.groups.fore.ready=false
+assert(V.protect(motion,route).radarHold,'missing evidence must still stop motion')
+print('PASS: predictive curve speed and unchanged missing-evidence protection')

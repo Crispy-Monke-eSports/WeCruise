@@ -21,3 +21,18 @@ g=step(.25,2.84);assert(math.abs(g.speed-2.84)<1e-6 and g.motionBounds.speed>=7.
 g=step(.8,2.84);assert(g.discontinuity and not g.hasPoseInterval)
 S.resetPose();g=step(.1,0);assert(not g.hasPoseInterval and not g.rateWindowSeconds)
 print('PASS: timed velocity continuity, real stop, persistent disagreement and stale pose')
+
+-- Actual 2026-12-12 log signature: 5.23 b/s native vs 12.99 b/s
+-- single derivative. A paired delayed displacement agrees with native.
+S.resetPose();native=5.23;step(.1,0)
+for i=1,6 do step(.05,5.23) end
+step(.10,1.35);g=step(.05,12.99)
+assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and math.abs(g.speed-5.23)<.001,'paired timing spike must not accelerate the controller reference')
+assert(g.motionBounds.speed<6 and g.poseLinearZ>12.9,'qualified bound excludes only corroborated timing outlier; raw rate remains recorded')
+g=step(.05,12.99)
+assert(g.motionBounds.speed>12.9 and g.linearSafetyQuality=='CONSERVATIVE_ALL_SOURCES','persistent disagreement stays conservative')
+-- A genuine acceleration, also seen by native, must never be discarded.
+native=12.99;g=step(.05,12.99);assert(g.motionBounds.speed>12.9)
+-- Missing independent native evidence: keep the raw derivative.
+sublevel.getLinearVelocity=nil;g=step(.05,20);assert(g.motionBounds.speed>19.9)
+print('PASS: paired timing spikes, persistent disagreement and genuine acceleration')

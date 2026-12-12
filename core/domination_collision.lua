@@ -63,7 +63,7 @@ function K.protect(s,g)
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
- safe.turnSideAuthorized=nil;safe.axisLimits=nil;safe.safetyResult=nil
+ safe.turnSideAuthorized=nil;safe.axisLimits=nil;safe.safetyResult=nil;safe.sweepSpeedLimit=nil;safe.sweepSpeedLimited=nil
  if not g.radarHold then safe.radarHoldReason=nil end
  local brake=P.stopDistance
  local motion=s.motionBounds or {}
@@ -227,6 +227,7 @@ function K.protect(s,g)
  end
  -- A curved path is a proposal, never a swept-volume certificate. Require
  local curveBlocked,curveResourceBlocked=false,false
+ local sweepBlocked,otherCurveBlocked=false,false
  if g.curvedApproach then
   local capability=Motion.reserve(s,true)
   local curveLift=capability.lift
@@ -239,6 +240,7 @@ function K.protect(s,g)
    or math.abs(g.approachCurvature)>1/g.approachRadius+1e-8
    or not A.finite(g.approachEndX) or not A.finite(g.approachEndZ)
    or not A.finite(g.approachSampleX) or not A.finite(g.approachSampleZ)
+  otherCurveBlocked=curveBlocked
   -- Bound the commanded and residual yaw, including reaction and braking.
   local cross=math.sin(math.rad(sweepAngle or 90))
   local mainStop=brake(math.max(forward,rearward),P.brake(s),C.brakeDelay)
@@ -248,18 +250,39 @@ function K.protect(s,g)
    port=brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)+cross*mainStop,
    starboard=brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)+cross*mainStop}
   safe.sweepMargins={}
+  -- Invert the same live sweep constraints before they become a hard stop.
+  -- Keep the physical guard below unchanged. A five-block planning reserve
+  -- and comfort deceleration act on the reference, not the emergency cap.
+  local comfort=math.min(C.approachComfortDecel,P.brake(s))
+  local sweepCap=math.huge
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    local margin=turnMargins[n]+5+stops[n]
    if dynamic[n] or not sweep then margin=math.max(margin,radius+10+brake(speed,P.brake(s),C.brakeDelay)) end
    safe.sweepMargins[n]={required=margin,available=gaps[n],yawExtension=sweep and sweep[n],directionalStop=stops[n]}
-   if not A.finite(gaps[n]) or gaps[n]<margin then curveBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
+   if not A.finite(gaps[n]) or gaps[n]<margin then curveBlocked=true;sweepBlocked=true;safe.approachAbortReason='SWEEP_BRAKING_MARGIN_'..string.upper(n) end
+   if A.finite(gaps[n]) then
+    local room=gaps[n]-turnMargins[n]-10
+    if n=='fore' then
+     sweepCap=math.min(sweepCap,P.stopSpeed(room-cross*sideStop,math.min(comfort,P.brake(s,false,'fore')),C.brakeDelay))
+    elseif (n=='port' or n=='starboard') and cross>1e-3 then
+     local sideways=n=='port' and portSpeed or starboardSpeed
+     sweepCap=math.min(sweepCap,P.stopSpeed((room-brake(sideways,P.brake(s,false,n),C.brakeDelay))/cross,comfort,C.brakeDelay))
+    end
+    if dynamic[n] or not sweep then sweepCap=math.min(sweepCap,P.stopSpeed(gaps[n]-radius-15,comfort,C.brakeDelay)) end
+   end
+  end
+  if A.finite(sweepCap) then
+   safe.sweepSpeedLimit=sweepCap
+   local requested=safe.approachSpeedTarget or safe.speedLimit or math.huge
+   safe.sweepSpeedLimited=sweepCap<requested-1e-6 or nil
+   safe.approachSpeedTarget=math.min(requested,sweepCap)
   end
   -- Revalidate vertical profile independently of the tangent.
   local terrainY=r and r.ready and r.kind=='terrain' and A.finite(r.surfaceRefY) and r.surfaceRefY+C.dynamicCruiseBuffer+C.approachTerrainMargin
   if terrainY and A.finite(safe.y) and terrainY>safe.y then safe.y=terrainY;safe.descentLimit=0 end
   if A.finite(safe.y) and safe.y>s.y+.5 then
    safe.descentLimit=0
-   if not u or u<safe.y-s.y+10 then curveBlocked=true;safe.approachAbortReason='ROOF_FOR_ALTITUDE_CORRECTION' end
+   if not u or u<safe.y-s.y+10 then curveBlocked=true;otherCurveBlocked=true;safe.approachAbortReason='ROOF_FOR_ALTITUDE_CORRECTION' end
    safe.approachSpeedTarget=math.min(safe.approachSpeedTarget or math.huge,math.max(C.approachDescentSpeed,speed))
   end
   local arc=A.finite(g.approachCurvature) and math.abs(g.approachCurvature)>1e-8 and require('domination_approach_path').arcSpeed(1/math.abs(g.approachCurvature),P.approachYawRate(s),P.approachSpeed(s),P.approachMainRPM(s)) or P.approachSpeed(s)
@@ -334,6 +357,16 @@ function K.protect(s,g)
   local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
    and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
+  -- A future planned sweep is not an imminent collision. Only a clear,
+  -- near-straight static corridor with a verified service stopping margin
+  -- may use ordinary braking; unknown evidence, actual yaw, dynamic contacts
+  -- and exhausted physical margins keep the original emergency protection.
+  local sweepServiceStop=sweepBlocked and not otherCurveBlocked and not evidenceLoss and not physicalRisk and not rotating
+   and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
+   and yaw<=.25 and turnAngle<=5 and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
+  if sweepServiceStop then
+   for _,n in ipairs({'fore','aft','port','starboard'}) do if dynamic[n] or not sweep then sweepServiceStop=false;break end end
+  end
   -- A positive, stationary stand-off restriction is not an exhausted
   -- stopping envelope. Keep all existing motion prohibitions, but avoid
   -- counterthrust when every actual velocity is within the service margin.
@@ -391,7 +424,7 @@ function K.protect(s,g)
    safe.climbLimit=math.min(safe.climbLimit or C.climbSpeed,C.climbSpeed)
    safe.descentLimit=0;safe.radarHoldReason='DEPARTURE_VERTICAL_CLEARANCE'
   end
-  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or standOffOnly or resourceHold or departureAscent)
+  safe.emergencyBrake=not (replan or verticalOnly or serviceStop or sweepServiceStop or standOffOnly or resourceHold or departureAscent)
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]
@@ -405,7 +438,7 @@ function K.protect(s,g)
    if margin then row={available=margin.available,required=margin.required,velocity=row.velocity}
    elseif rotating then row={available=row.available,required=turnMargins[axis],velocity=row.velocity} end
   end
-  report((verticalOnly or serviceStop or standOffOnly or resourceHold or departureAscent) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or standOffOnly and 'STATIONARY_STANDOFF' or resourceHold and 'STATIONARY_RESOURCE_HOLD' or departureAscent and 'DEPARTURE_VERTICAL_ONLY' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
+  report((verticalOnly or serviceStop or sweepServiceStop or standOffOnly or resourceHold or departureAscent) and 'LIMITED' or replan and 'REPLAN' or 'EMERGENCY',axis,safe.radarHoldReason,verticalOnly and 'VERTICAL_ONLY' or serviceStop and 'SERVICE_STOP_RESOURCE' or sweepServiceStop and 'SERVICE_STOP_SWEEP' or standOffOnly and 'STATIONARY_STANDOFF' or resourceHold and 'STATIONARY_RESOURCE_HOLD' or departureAscent and 'DEPARTURE_VERTICAL_ONLY' or replan and 'SERVICE_STOP_REPLAN' or 'EMERGENCY_STOP',row)
   if g.transitDescent then
    safe.transitDescent=nil;safe.radarDescentBlocked=true;safe.y=math.max(s.y,safe.y or s.y);safe.descentLimit=0
   end
@@ -465,8 +498,12 @@ function K.protect(s,g)
    elseif caps.aft<C.reverseCorrectionSpeed then axis='aft' end
    if axis then reason='AXIS_SPEED_CAP' end
   elseif safe.approachStatus=='LIFT_RESERVE_RETAINED' then axis='down';reason='LIFT_RESERVE_RETAINED' end
-  if g.brakeOnly and g.motionConstraint and not g.emergencyBrake then
+  if safe.radarHold and safe.emergencyBrake then
+   report('EMERGENCY',axis,safe.radarHoldReason or reason,'EMERGENCY_STOP',axis and physical[axis])
+  elseif g.brakeOnly and g.motionConstraint and not g.emergencyBrake then
    report('LIMITED',axis,g.motionConstraint,'SERVICE_STOP_REQUEST',axis and physical[axis])
+  elseif safe.sweepSpeedLimited then
+   report('LIMITED',axis,'SWEEP_SPEED_PROFILE','LIMIT_SPEED',axis and physical[axis])
   else report(axis and 'LIMITED' or 'NORMAL',axis,reason,axis and 'LIMIT_AXIS' or 'FOLLOW_GOAL',axis and physical[axis]) end
  end
  return safe

@@ -9,6 +9,7 @@ local function compare(old,new,path)
    -- These two historical fields selected/configured the deleted single-radar model.
    local changed={brakeAccel=.45,alignRate=5,alignYawMax=192,localManeuverRPM=48,sideMax=256,mainSlew=36,recoveryRamp=12,climbMax=1.8,cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,buildId='flight-v2-20261211'}
    if path=='baseline' and changed[k]~=nil then check(new[k]==changed[k],k..' calibrated after recorded flight')
+   elseif path=='baseline' and k=='recorderSegmentLimit' then check(new[k]==32,'detail retention increased for full-flight diagnosis')
    elseif path=='baseline' and k=='recorderCriticalQueue' then check(new[k]==256,'critical recorder queue intentionally increased')
    elseif path=='baseline' and (k=='fixedRadarLayout' or k=='arrivalDwell' or k=='localManeuverCone' or k=='rotorLiftRadius' or k=='rotorMainRadius' or k=='rotorSideRadius' or k=='rotorAxialMargin') then check(new[k]==nil,k..' removed')
    else compare(v,new[k],path..'.'..tostring(k)) end
