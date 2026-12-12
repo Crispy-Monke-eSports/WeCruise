@@ -17,10 +17,16 @@ for _,heading in ipairs({90,180,-90}) do
  assert(goal.departureCurve and goal.curvedApproach and goal.travel and goal.climbTransit and not goal.radarHold,'planned exit climbs and moves '..tostring(m.departCurveStatus))
  assert(goal.y==185 and goal.descentLimit==0 and goal.speedLimit<=C.approachDescentSpeed)
  assert(math.abs(A.angle(m.departCurve.endHeading,0))<.01 and m.departCurve.endZ<700)
+ s.speed=1.94;s.motionBounds={speed=2.61,fore=2.61,up=.5}
+ assert(not V.protect(s,goal).radarHold,'soft climb cap overshoot alone does not demand emergency')
+ s.speed=0;s.motionBounds=nil
  s.radar.groups.up.ready=false;assert(V.protect(s,goal).radarHold,'roof evidence required')
  s.y=185;s.vyWorld=0
  local level=step(.1)
  assert(level.departureCurve and level.curvedApproach and not level.climbTransit and level.speedLimit>C.approachDescentSpeed,'level exit releases climb cap')
+ s.y=190;s.vyWorld=.03
+ local overshoot=step(.1)
+ assert(overshoot.travel and overshoot.y==185 and not overshoot.climbTransit and overshoot.descentLimit>0,'overshoot returns to fixed cruise altitude without resetting climb cap')
  -- Reset to a climbing state for the independent loss/recovery test.
  s.y=130;s.vyWorld=.5
  goal=step(.1,'UNKNOWN');assert(not goal.travel and m.departCurve and goal.y>=s.y,'retain geometry but revoke translation')

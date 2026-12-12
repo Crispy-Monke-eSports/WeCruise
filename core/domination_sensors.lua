@@ -103,7 +103,7 @@ local function pairedLinearSpike(native,reference,window,paired,stamp,poseTime,d
  local windowOK=agrees(window,math.max(.06,mag*.18))
  local pairOK=agrees(paired,math.max(.06,mag*.18))
  local old=state.qualifiedNative;local elapsed=state.qualifiedAt and stamp-state.qualifiedAt
- local stable=old and elapsed and elapsed>=0 and elapsed<=.35 and agrees(old,math.max(.06,mag*.15))
+ local stable=old and elapsed and elapsed>=0 and elapsed<=.35+1e-8 and agrees(old,math.max(.06,mag*.15))
  local dot=native[1]*reference[1]+native[2]*reference[2]+native[3]*reference[3]
  local isolated=mag>.15 and raw>=1.45*mag and raw<=3*mag and dot>=.97*mag*raw
   and dt<=.11 and stable and windowOK and pairOK and not state.lastHighSpike
@@ -240,7 +240,7 @@ function S.sample()
  local paired=window[#window-1]
  if valid and paired then
   local span=s.time-paired.time
-  if span>=.09 and span<=.35 then pairedLinear={(s.x-paired.x)/span,(s.y-paired.y)/span,(s.z-paired.z)/span} end
+  if span>=.09-1e-8 and span<=.35+1e-8 then pairedLinear={(s.x-paired.x)/span,(s.y-paired.y)/span,(s.z-paired.z)/span} end
  end
  window[#window+1]={time=s.time,x=s.x,y=s.y,z=s.z,q=s.q}
  local ar,lr,an,ln

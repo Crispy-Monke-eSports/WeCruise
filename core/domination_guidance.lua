@@ -378,9 +378,10 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   Path.releaseLeg(m,'DEPARTURE','TRACKING_ERROR');m.departCurveStarted=nil;m.departCruising=nil;m.departCurveRetryAt=s.time+4
   return pause('REPLAN_TRACKING')
  end
- if q.finalStraight and math.abs(A.angle(course,s.heading))<=C.alignExit then
+ if (q.finalStraight or m.departCurveStarted and math.abs(A.angle(q.heading,course))<=C.alignExit)
+  and math.abs(A.angle(course,s.heading))<=C.alignExit and G.resumeCorridor(s,d,course) then
   Path.releaseLeg(m,'DEPARTURE','JOINED');m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveComplete=true;m.departCurveStatus='JOINED'
-  if math.abs(s.y-m.departY)<=math.max(P.departTolerance(),2.5) and s.vyWorld>=-.10 and s.vyWorld<=.5 and m.reserveAvailable and P.lift(s) and G.resumeCorridor(s,d,course) then
+  if s.y>=m.departY-2.5 and math.abs(s.vyWorld)<=.5 and m.reserveAvailable and P.lift(s) then
    m.phase='CRUISE';m.aligned=true;m.departCruising=nil;m.departBlocker=nil;m.departSettled=nil
    return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true},false)
   end
@@ -390,15 +391,15 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  local race=m.reserveReason=='LIFT_RESERVE_UNKNOWN' or m.reserveReason=='LIFT_RESERVE_RACE_PAUSED'
  local retained=race and m.departCurveStarted and s.speed>.1 and P.lift(s,true)
  retained=retained and retained.quality=='RETAINED' and retained.headroom>0 and retained or nil
- if math.abs(s.y-m.departY)>3 or math.abs(s.vyWorld)>.5 then m.departCurveLevel=nil
- elseif math.abs(s.y-m.departY)<=P.departTolerance() and math.abs(s.vyWorld)<=.25 and m.reserveAvailable and lift then m.departCurveLevel=true end
+ if s.y<m.departY-3 then m.departCurveLevel=nil
+ elseif s.y>=m.departY-2.5 and math.abs(s.vyWorld)<=.5 and m.reserveAvailable and lift then m.departCurveLevel=true end
  local cap=math.min(m.departCurveLevel and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
- local corridor,why=G.turnDuringClimb(s,cap+.1,q.heading)
- local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=-.10 and corridor
+ local corridor,why=G.turnDuringClimb(s,m.departCurveStarted and math.huge or cap+.1,q.heading)
+ local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=(m.departCurveLevel and -.35 or -.10) and corridor
  if not qualified then
   return pause(not radarOK and 'WAIT_RADAR' or not canDepart and 'WAIT_TAKEOFF_CLEARANCE'
    or not (gas and gas.ready) and 'WAIT_GAS' or not (m.reserveAvailable and lift or retained) and 'WAIT_LIFT_RESERVE'
-   or s.vyWorld<-.10 and 'WAIT_VERTICAL_SPEED' or why or 'WAIT_CORRIDOR')
+   or s.vyWorld<(m.departCurveLevel and -.35 or -.10) and 'WAIT_VERTICAL_SPEED' or why or 'WAIT_CORRIDOR')
  end
  m.departConcurrentSince=m.departConcurrentSince or s.time
  if not m.departCurveStarted and s.time-m.departConcurrentSince<C.approachEntryDwell then
@@ -410,12 +411,12 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  local reference=Path.reference(plan,q,s,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
  local speed=reference.speed
  if retained then speed=math.min(speed,s.speed) end
- local goal=profile(s,{x=q.x,z=q.z,y=math.max(s.y,m.departY),heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
+ local goal=profile(s,{x=q.x,z=q.z,y=retained and math.max(s.y,m.departY) or m.departY,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
   departureCurve=true,climbTransit=not m.departCurveLevel or nil,curveClimb=s.y<m.departY-.5 or nil,cruiseAltitudeHold=true,verticalCoordinated=true,
   speedLimit=cap,approachSpeedTarget=speed,approachRemaining=q.remaining,approachRadius=plan.radius,approachCurvature=q.curvature,
   approachEndX=plan.endX,approachEndZ=plan.endZ,approachEndHeading=plan.endHeading,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
- goal.descentLimit=0
+ goal.descentLimit=m.departCurveLevel and not retained and math.min(.35,goal.descentLimit) or 0
  local checked=V.protect(s,goal)
  if checked.radarHold then
   return V.protect(s,pause(checked.radarHoldReason or 'LIVE_GUARD'))
@@ -672,7 +673,7 @@ function G.navigate(M,m,s,gas)
     local remaining=math.max(0,dist-C.approachDescentDistance)
     local a=math.min(P.brake(s),C.approachComfortDecel)
     g.speedLimit=math.max(C.approachDescentSpeed,math.sqrt(C.approachDescentSpeed^2+2*a*remaining)-a*C.brakeDelay)
-    local glide=glideCap>C.approachDescentSpeed and (s.y-lowY>3 or m.approachTransitY and s.speed>C.approachDescentSpeed+.1)
+    local glide=glideCap>C.approachDescentSpeed and (s.y-(m.approachTransitY or lowY)>3 or m.approachTransitY and s.speed>C.approachDescentSpeed+.1 and s.y>m.approachTransitY+.5)
     if glide or s.speed<=C.approachDescentSpeed+.1 then
      m.approachTransitY=m.approachTransitY or math.min(P.cruise(m),lowY)
      g.y=m.approachTransitY;g.transitDescent=true;g.transitGlide=glide or nil
