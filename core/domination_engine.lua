@@ -128,7 +128,6 @@ local function apply(out,refresh,lease,experiment,stop)
     elseif math.abs(target)<=5 then
      driveSince[motor]=nil
      -- T1 is a surveyed idle controller. A main/lift source that failed
-     -- while driving must still be checked after a safety stop.
      if motor=='T1' then zeroSince[motor]=nil end
     elseif not prior or math.abs(prior)<=5 or prior*target<0 then driveSince[motor]=changedAt[motor] end
     if not ok or math.abs(target)<C.bearingDemandMin then bearingSince[motor]=nil
@@ -335,8 +334,6 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
   end
   local interval=E.capabilityObservation(os.clock())
   -- A newly published V2 budget may restrict an in-flight batch even
-  -- when subsequent journal writes prevent a fresh interval. It never
-  -- grants additional authority to a later batch.
   if not K.transitionFeasible(before,out,h.kinetic) or not K.transitionFeasible(before,out,interval and interval.budgets or nil) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
@@ -355,8 +352,6 @@ function E.brakingEnvelope(now)
  if sideCoefficient==math.huge then sideCoefficient=nil end
  local interval,why=E.capabilityObservation(now)
  -- Real health publications always have a meter collection (possibly
- -- empty). Missing current authority must never restore nominal braking.
- -- The pure limit model is also used by isolated simulation fixtures.
  local live=h.meters~=nil
  local expired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.capabilityMaxAge)
  local p=publishedBrake
@@ -371,7 +366,6 @@ function E.brakingEnvelope(now)
   local env=P.brakingEnvelope(input,coefficient,stale,degraded,sideCoefficient,bearing)
   if live and not interval then env.capabilityReason=why end
   -- A new epoch can preserve exactly the same projected capability.
-  -- Reuse the published value only for identical evidence and bounds.
   if p and p.health==h then
    local prior=p.env;local equal=true
    for k,v in pairs(env) do if k~='directions' and prior[k]~=v then equal=false end end
@@ -404,7 +398,6 @@ function E.update(s,g,lease,decision,generation)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
  -- Persist the compact qualified model input once, not the live journal
- -- or another copy of the complete raw bearing acquisition.
  local model=diag.allocation and diag.allocation.model
  if model then h.rotorState=model.evidence;model.evidence=nil end
  h.bearing=nil;h.rotorJournal=nil;h.rotorRevisions=nil -- independently recorded; never duplicate live journal in control rows

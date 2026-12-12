@@ -6,7 +6,6 @@ local function vectorCall(fn)
  if ok then return x,y,z end
 end
 -- Some Sable versions expose per-tick deltas, others physical rates.
--- Compare native vectors with pose deltas before trusting the unit/frame.
 local function choose(key,mode,raw,reference,angular,valid)
  if mode=='pose' or not raw then return reference,'pose' end
  local state=S[key] or {};S[key]=state
@@ -70,9 +69,6 @@ function S.pollPhysics()
  S.physics={time=started,mass=m,center={x,y,z},inertia=tensor};return true
 end
 -- Only bridge one short, aligned, lower derivative disagreement after a
--- verified stable native observation. A real stop/reversal or repeated
--- disagreement must use the independent pose fallback. Never extend the
--- original evidence timestamp.
 local function continuity(key,mode,chosen,source,native,reference,window,stamp,poseTime,valid)
  local state=S[key] or {}
  local old=state.lastNative
@@ -99,7 +95,6 @@ function S.resetPose()
  for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil end end
 end
 -- Independent physics observation, without assuming that COM and pose
--- pivot have the same velocity or that their time bases match.
 function S.bodyEvidence(row,s,started,finished)
  local result={quality='UNKNOWN',source='CFC_BODY_STATE',started=started,finished=finished,usableForMotion=false}
  if type(row)~='table' or not A.finite(started) or not A.finite(finished) or finished<started or not A.finite(s.time) then return result end
@@ -118,8 +113,6 @@ function S.bodyEvidence(row,s,started,finished)
  return result
 end
 -- Select CFC only when current physical reference point, units and frame
--- agree with a time-qualified pose history. No retained CFC authority
--- across contradictions; the same estimator still has redundant inputs.
 function S.qualifyBody(state,b,s,linear,angular,valid,selectedLinear,selectedAngular)
  state=state or {};local result={state=state}
  local function reset(reason)
@@ -151,7 +144,6 @@ function S.qualifyBody(state,b,s,linear,angular,valid,selectedLinear,selectedAng
   local count=state[key] or 0
   local agreement=true
   -- Compare each component independently. A vector-magnitude tolerance
-  -- can admit a constant vertical bias even while true motion is smooth.
   local function compare(ref,label)
    if not ref then return end
    for i=1,3 do
@@ -239,7 +231,6 @@ function S.sample()
  if selected.linear then lr=selected.linear;s.linearSource='CFC_QUALIFIED';s.linearQuality='AGREEMENT' end
  if selected.angular then ar=selected.angular;s.angularSource='CFC_QUALIFIED';s.angularQuality='AGREEMENT' end
  -- Independent safety envelope: take the outward component of every
- -- qualified instantaneous source, not a smoothed regulator estimate.
  local bounds={speed=0,fore=0,aft=0,port=0,starboard=0,up=0,down=0,yaw=0,rate=0}
  local h=math.rad(s.heading);local sh,ch=math.sin(h),math.cos(h)
  local function motion(v)

@@ -1,15 +1,8 @@
 -- Optional predictive stress budget for a surveyed, measured network.
--- A stale, incomplete or incoherent row grants no authority; the existing
--- reactive derating remains in force independently of this bound.
 local A=require('domination_math')
 local C=require('domination_config')
 local K={}
 -- Parallel writes cannot spend a pending reduction. Check the peak of
--- acknowledged starting commands and the candidate. A pure reduction
--- remains permitted even if a newer measurement says we are over budget.
--- Charge acknowledged increases against the unchanged measured anchor.
--- A pending or acknowledged decrease never credits extra capacity until
--- a new coherent meter observation. The allocator sees this rebased room.
 function K.forCommands(budgets,commanded)
  if not budgets then return nil end
  local out={}
@@ -53,8 +46,6 @@ function K.summary(budgets,motors)
  return {room=room,complete=complete,provisional=provisional or nil}
 end
 -- Build a reservation view for candidate targets. A motor slowing down
--- cannot fund a concurrent acceleration; only observed target RPM counts.
--- Exact experimental targets are charged first, but not silently clipped.
 function K.reservation(budgets,targets,except)
  local byMotor={}
  for _,group in pairs(budgets or {}) do
@@ -84,7 +75,6 @@ function K.feasible(targets,budgets,override)
  return true
 end
 -- Hypothetical group projection for braking forecasts only. Never apply
--- this to the final motor mix; reserve capacity inside the allocator.
 function K.limit(out,budgets,override,liftOnly)
  local limited=false
  for _,group in pairs(budgets or {}) do
@@ -114,9 +104,6 @@ function K.limit(out,budgets,override,liftOnly)
  return limited
 end
 -- An interval describes every possible setpoint during the acquisition
--- window, including recently completed writes within motor settling time.
--- Revisions identify commands, NOT source/overload/topology measurements.
--- Never credit a pending decrease or an unverified external target change.
 function K.commandInterval(m,history,revision,from,now,name)
  if not m or m.error or m.overstress~=false or not m.connected or not m.commandable
   or not A.finite(m.started) or not A.finite(m.finished or m.readFinished)
@@ -147,17 +134,12 @@ function K.commandInterval(m,history,revision,from,now,name)
  end
  if not complete then return nil,'JOURNAL_TRUNCATED' end
  -- The measured target must be explainable by an actual command in the
- -- bounded acquisition/settling window. A previous acknowledged target
- -- is not an external override merely because the latest revision changed.
  if m.target<lo-C.motorTolerance or m.target>hi+C.motorTolerance then return nil,'EXTERNAL_TARGET' end
  include(m.target)
  return {lower=lo,upper=hi,minAbs=lo<=0 and hi>=0 and 0 or math.min(math.abs(lo),math.abs(hi)),
   maxAbs=math.max(math.abs(lo),math.abs(hi)),sourceAt=m.started,revision=revision}
 end
 -- Meter read can fall anywhere inside the independently observed command
--- intervals. Charge the worst possible INCREASE on top of measured usage.
--- This deliberately overcounts simultaneous decreases. A source or identity
--- loss, invalid meter, or missing history never qualifies a new interval.
 function K.intervalBudget(h,journal,revisions,now)
  if not h or h.blockDrive or h.gyroFault or h.degraded or not A.finite(now) then return nil,'HEALTH_RESTRICTED' end
  local budgets,intervals={},{};local oldest=now;local count=0
@@ -171,15 +153,12 @@ function K.intervalBudget(h,journal,revisions,now)
    local m=h.motors and h.motors[n];local known=h.topology and h.topology[n]
    if not A.finite(cost) or cost<=0 or not m or not known or not A.finite(m.started) then return nil,'MOTOR_OR_COST_UNKNOWN' end
    -- A stable read window with disagreeing target is not a write race.
-   -- Stop ordinary movement until the readback has been verified; the
-   -- wider accounting interval alone cannot authorize an endless ramp.
    if m.readCoherent and A.finite(m.expected) and A.finite(m.target) and math.abs(m.target-m.expected)>C.motorTolerance then return nil,'TARGET_VERIFICATION_PENDING' end
    local bound,why=K.commandInterval(m,journal[n],revisions[n] or 0,math.min(meter.started,m.started or now)-C.motorSettle,now,n)
    if not bound then return nil,why end
    local idle=not C.liftSign[n] and bound.minAbs==0 and m.target==0 and m.speed==0 and m.hasSource==false
     and (meter.idle and meter.idle[n] or bound.maxAbs==0 and known.network==id) and (m.network==nil or m.network==id)
    -- The meter can account for a pending start from a surveyed idle
-   -- controller. This is not proof of actual rotor/source authority.
    bound.sourceState=idle and (bound.maxAbs>0 and 'IDLE_COMMAND_TRANSITION' or 'IDLE') or 'ACTIVE'
    local source=m.network==id and known.network==id and m.anchor~=nil and known.anchor==m.anchor
     and m.hasSource==true and A.finite(m.speed) and (bound.maxAbs==0 or math.abs(m.speed)>=.1)

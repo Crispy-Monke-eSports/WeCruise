@@ -9,7 +9,6 @@ local K=require('domination_kinetic')
 local lift={'S1','S2','S3','S4'}
 local rotorProfile=require('domination_rotor_profile').rotors
 -- Controller units are normalized by the surveyed moment arms. Derive
--- the four lift columns from the actual bearing positions, not RSC order.
 local liftAxes={}
 for i,n in ipairs(lift) do
  local x,z=0,0;local group=C.bearingGroups[n]
@@ -116,8 +115,6 @@ function M.rotorResponse(kind,initial,target,ticks)
  return target+(initial-target)*retention
 end
 -- Time-qualified raw rotor pair. The two API calls are independently
--- acquired, so neither the outer worker timestamp nor a matching target
--- revision alone establishes a simultaneous observation.
 function M.rotorPair(row,kind,now,maxAge)
  if not A.finite(now) or not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
  local a,b,c,d=row.rotationStarted,row.rotationFinished,row.thrustStarted,row.thrustFinished
@@ -130,9 +127,6 @@ function M.rotorPair(row,kind,now,maxAge)
  return {first=first,last=last}
 end
 -- Propagate the observed force interval through every acknowledged command
--- since acquisition. The exact write application tick is unknown, so use
--- both old and new steady targets during the write window, never pretend
--- that the most recent target held since the bearing was read.
 function M.rotorObservation(b,history,revisions,now)
  local result={quality='UNKNOWN',reason='EVIDENCE_UNAVAILABLE',rows={},sourceAt=b and b.time}
  if not b or not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge
@@ -163,7 +157,6 @@ function M.rotorObservation(b,history,revisions,now)
    local function advance(to,lo,hi)
     if to<cursor-1e-8 then return false end
     -- Tick quantization: either adjacent tick count is possible. Include
-    -- both endpoints for every segment of the response interval.
     local ticks=math.max(0,(to-cursor)*C.rotorTickHz)
     local l,h=math.floor(ticks+1e-8),math.ceil(ticks-1e-8)
     local a,b,c,d=M.rotorResponse(kind,low,lo,l),M.rotorResponse(kind,low,lo,h),M.rotorResponse(kind,high,hi,l),M.rotorResponse(kind,high,hi,h)
@@ -225,7 +218,6 @@ function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
 end
 
 -- V2 sole allocation path. All seven commands share the same wrench
--- basis, bounds, and kinetic reservation; the old mixers are not retained.
 local function copy(t) local o={};for k,v in pairs(t or {}) do o[k]=v end;return o end
 local function available(n,op)return not op.available or op.available[n]~=false end
 local function limit(n,op)
@@ -251,8 +243,6 @@ local function liftError(d,out)
  return (w.collective-d.collective)^2+16*((w.pitch-d.pitch)^2+(w.roll-d.roll)^2)
 end
 -- Project the inverse wrench onto the common lift feasible set. A
--- collective shift preserves the requested moments when they fit. This
--- is a seed for the unified constrained solver, not a second allocator.
 local function liftProjection(d,op,held)
  local out=copy(held);local delta,lo,hi={},{},{}
  for i,n in ipairs(lift) do
@@ -284,8 +274,6 @@ local function liftProjection(d,op,held)
   return out,scale,false
  end
  -- Start from a balanced projection, then optimize actual wrench error
- -- along the common, attitude, null-space and individual motor directions.
- -- Every accepted integer step fits ALL networks, including pending writes.
  local seed=copy(out)
  local function project(factor)
   for _,n in ipairs(lift) do out[n]=op.override[n] or round(seed[n]*factor) end
@@ -339,9 +327,6 @@ local function liftProjection(d,op,held)
  return out,missing and 0 or limited and 0 or scale,limited or missing
 end
 -- The two main columns have a two-dimensional signed feasible polygon.
--- Examine its projected boundaries, not independent clipped motor demands.
--- Priorities are explicit: emergency force, or qualified forward floor then
--- yaw, or ordinary yaw; remaining force is optimized second.
 local function solveMainPolygon(d,op,out)
  local side=signedForce('T1',out.T1 or 0)
  local yaw=(op.initialYaw or d.yaw)-side*op.yawSide
@@ -391,7 +376,6 @@ local function solveMainPolygon(d,op,out)
 end
 local function mainProjection(d,op,out)
  -- Most healthy allocations fit the measured budget without another
- -- search. Distinguish an ordinary command cap from actual kinetic loss.
  local unconstrained=copy(op);unconstrained.kinetic=nil
  solveMainPolygon(d,unconstrained,out)
  if feasible(out,op) then return false end
@@ -402,9 +386,6 @@ local function utilization(d,op,scale,out)
  return clamp((math.abs(d.pitch)+math.abs(d.roll))/room,0,1),scale
 end
 -- One-step bounded lag correction within the SAME command feasible set.
--- Use actual signed bearing forces and COM-relative moments. A correction
--- may not create a new command direction, consume a new axis, or degrade
--- the steady attitude/translation request beyond quantization margins.
 local function predictive(d,op,out)
  local result={mode='STEADY_MODEL',version=2,applied=false}
  if not op.predictive or not (op.bearing or op.rotorState) or op.bearing and op.bearing.limited or not op.kinetic or not next(op.kinetic) or next(op.override) then return out,result end
@@ -461,8 +442,6 @@ local function predictive(d,op,out)
   local error=0;for i=1,6 do error=error+weights[i]*((v[i]-goal[i])/normalizer[i])^2 end;return error
  end
  -- For a shared uncertain offset, the difference of two squared
- -- costs is affine in that offset. Maximize the difference over a box
- -- enclosing all rotor intervals. Do not accept merely nominal gains.
  local function worstDelta(before,after)
   local delta=cost(after)-cost(before)
   for i=1,6 do delta=delta+2*weights[i]*math.abs(after[i]-before[i])*uncertainty[i]/normalizer[i]^2 end
@@ -478,7 +457,6 @@ local function predictive(d,op,out)
  for _,n in ipairs(names) do
   local original=out[n]
   -- No new axis, reversal or unsupported actuator. Near a guard limit
-  -- predictive mode is disabled by the control boundary.
   if original~=0 and available(n,op) then
    local delta=C.liftSign[n] and 2 or 4
    local lo,hi=bounds(n,op,candidate)
@@ -530,7 +508,6 @@ function M.allocate(d,op)
   local candidate,sc,cut=liftProjection(requested,op,held)
   out,scale=candidate,sc;limited=limited or cut
   -- Under shared pressure, reduce ordinary drive to retain the requested
-  -- stabilizing moment rather than clip the lift motors independently.
   if cut and not op.brakeFirst then
    local best=liftError(requested,out)
    for _,fraction in ipairs({.75,.5,.25,0}) do
@@ -562,7 +539,6 @@ function M.allocate(d,op)
  return out,diag
 end
 -- The fast vertical regulator queries the very same lift projection for
--- anti-windup/load preview. No alternate motor-output implementation.
 function M.mix(p,r,collective,availableMap,liftCap)
  local op={available=availableMap,liftCap=liftCap,override={},liftOverrides={}}
  local d={pitch=p,roll=r,collective=collective}

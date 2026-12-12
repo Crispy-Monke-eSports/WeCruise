@@ -56,8 +56,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
     return reject('LIFT_FORCE_DIRECTION_OR_STOP',n,suffix)
    end
    -- The setpoint may have fallen while the rotor is still spinning.
-   -- Count the faster rotor in a pair, not the command alone, when
-   -- estimating how much additional force remains available.
    observedRPM[n]=math.max(observedRPM[n],math.abs(row.rotation)/C.bearingRotationPerRPM)
    rotorSourceAt=math.min(rotorSourceAt,pair.first)
   end
@@ -86,8 +84,6 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
   return result
  end
  -- Only an already qualified V2 interval may be retained, and never
- -- beyond its original deadline. Source loss, topology change, cap loss,
- -- overload and ambiguous writes cannot borrow the previous observation.
  if anchor and (intervalReason=='JOURNAL_GAP' or intervalReason=='JOURNAL_TRUNCATED')
   and anchor.generation==generation and now>=anchor.time and now<=anchor.validUntil and cap>=anchor.cap then
   for n,row in pairs(identities) do local old=anchor.rows[n];if not old or old.network~=row.network or old.anchor~=row.anchor then return result end end
@@ -124,9 +120,6 @@ function P.brakingEnvelope(h,coefficient,stale,degraded,sideCoefficient,bearings
  local mainLimit=math.floor(math.max(0,math.min(C.mainMax,cap.main or C.mainMax,degraded and C.degradedMax or C.mainMax)))
  local sideLimit=math.floor(math.max(0,math.min(C.sideMax,cap.side or C.sideMax,degraded and C.degradedMax or C.sideMax)))
  -- Forecast only this braking axis. Other axes retain their charged
- -- magnitude; a pending reduction elsewhere cannot pay for counterthrust.
- -- Search the equal main RPM cap rather than independently clipping motors
- -- and accidentally crediting an asymmetrical yaw command as braking.
  local function wrench(axis,sg)
   local out={}
   for n,m in pairs(h.motors or {}) do if A.finite(m.target) then out[n]=m.target end end
@@ -641,8 +634,6 @@ function M.reserve(s,active)
   return {mode='LIMITED',lift=retained,reason='LIFT_RESERVE_RETAINED'}
  end
  -- Only explicitly identified timing gaps avoid counting as a physical
- -- failure. Unknown, contradictory, low or absent source evidence is
- -- still restrictive and cannot admit new movement.
  local reason=s.liftReserve and s.liftReserve.reason
  local timing=not direct and not retained and (reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='PAIR_TIME_SKEW')
  return {mode='BRAKE',reason=timing and reason or (direct or retained) and 'LIFT_RESERVE_LOW' or 'LIFT_RESERVE_UNKNOWN',evidenceGap=timing or nil}
@@ -686,8 +677,6 @@ function M.advance(previous,s,capability,geometryOK)
   if state.pauseSince then state.mode='BRAKE';return state end
  end
  -- After ten seconds of uninterrupted fresh tracking, subsequent
- -- incidents receive a new bounded recovery window. Lifetime pause
- -- statistics remain intact for analysis. Retention never counts.
  if capability.fresh and geometryOK and capability.mode=='TRACK' then
   state.goodSince=state.goodSince or now
   if now-state.goodSince>=10 then state.interruptions=0;state.budgetPaused=0 end
