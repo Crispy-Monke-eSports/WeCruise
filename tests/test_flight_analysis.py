@@ -126,6 +126,39 @@ class TestRecording(unittest.TestCase):
         self.assertEqual(report["observedDistanceBlocks"], 5)
         self.assertEqual(report["maxHorizontalSpeedBlocksPerSecond"], 5)
 
+    def test_active_departure_snapshot_does_not_measure_a_flight(self):
+        self.manifest.update(status="ACTIVE", completed=False, written={})
+        self.manifest["streams"] += ["control"]
+        (self.path / "manifest.json").write_text(json.dumps(self.manifest))
+        self.write("events", [(1, 45.35, {"event": "flight.departed"})])
+        self.write("pose", [(2, 45.35, {"x": 462, "y": 193, "z": 92,
+                                       "speed": 0, "tilt": 0.123, "hasPoseInterval": True})])
+        self.write("navigation", [(3, 45.35, {"mission": {"phase": "DEPART"}})])
+        report = analyze(Recording(self.path))
+        self.assertIsNone(report["observedDistanceBlocks"])
+        self.assertEqual(report["maxHorizontalSpeedBlocksPerSecond"], 0)
+        self.assertEqual(report["coverage"]["poseIntervals"], 0)
+        self.assertEqual(report["coverage"]["observedPoseSeconds"], 0)
+        self.assertIn("recording_not_completed", report["coverage"]["limitations"])
+        self.assertIn("no_observed_pose_intervals", report["coverage"]["limitations"])
+        self.assertIn("no_control_samples", report["coverage"]["limitations"])
+
+    def test_pose_discontinuity_is_not_travel(self):
+        self.write("pose", [(1, 1, {"x": 0, "y": 2, "z": 0}),
+                            (3, 1.1, {"x": 100, "y": 2, "z": 0,
+                                      "hasPoseInterval": True, "discontinuity": True})])
+        report = analyze(Recording(self.path))
+        self.assertIsNone(report["observedDistanceBlocks"])
+        self.assertEqual(report["coverage"]["poseIntervals"], 0)
+
+    def test_stationary_interval_is_measured_zero(self):
+        self.write("pose", [(1, 1, {"x": 0, "y": 2, "z": 0}),
+                            (3, 1.1, {"x": 0, "y": 2, "z": 0, "hasPoseInterval": True})])
+        report = analyze(Recording(self.path))
+        self.assertEqual(report["observedDistanceBlocks"], 0)
+        self.assertEqual(report["coverage"]["poseIntervals"], 1)
+        self.assertAlmostEqual(report["coverage"]["observedPoseSeconds"], 0.1)
+
     def test_truncated(self):
         with (self.path / "pose.jsonl").open("a") as f:
             f.write('{"flightId":')
