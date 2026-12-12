@@ -24,7 +24,7 @@ for n,suffixes in pairs(C.bearingGroups) do
  for _,suffix in ipairs(suffixes) do
   local normal=profile[suffix].axialMin>0 and 1 or -1
   local force=C.liftSign[n] and 10*C.rotorForcePerDegree[kind] or 0
-  rows['ship_propeller_bearing_'..suffix]={rotation=force/C.rotorForcePerDegree[kind],thrust=-normal*force}
+  rows['ship_propeller_bearing_'..suffix]={rotation=force/C.rotorForcePerDegree[kind],thrust=-normal*force,rotationStarted=1,rotationFinished=1,thrustStarted=1,thrustFinished=1}
  end
 end
 local pred=Mix.rotorForecast(rows,commands,20,nil,1,1.1)
@@ -35,14 +35,31 @@ assert(n==12)
 local pose={time=1.1,physics={time=1.1,center={C.radarOrigin[1]+.58,C.radarOrigin[2]+17.97,C.radarOrigin[3]+1}}}
 local budget={N={room=100000,motors={}}};for n,rpm in pairs(commands) do budget.N.motors[n]={prior=math.abs(rpm),cost=336} end
 local request=Mix.wrench(commands)
-local candidate,diag=Mix.allocate(request,{pose=pose,bearing={rows=rows,time=1},mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.1,predictive=true})
+local b={rows=rows,time=1,commands=commands,revisions={}}
+local journal,revisions={},{}
+local projected=Mix.rotorObservation(b,journal,revisions,1.1)
+assert(projected.quality=='MODEL')
+local suffix=C.bearingGroups.S1[1]
+local measured=projected.rows[suffix].measured
+near(projected.rows[suffix].actual,Mix.rotorResponse('lift',measured,48*C.bearingRotationPerRPM*C.rotorForcePerDegree.lift,2),1e-7)
+journal.S1={[1]={revision=1,prior=-48,target=-50,started=1.05,finished=1.10,ok=true,attempted=true}}
+revisions.S1=1
+local changed=Mix.rotorObservation(b,journal,revisions,1.15)
+assert(changed.quality=='MODEL' and changed.rows[suffix].upper>=changed.rows[suffix].lower and changed.rows[suffix].actual>projected.rows[suffix].actual)
+journal.S1[1].pending=true;assert(Mix.rotorObservation(b,journal,revisions,1.15).reason=='COMMAND_HISTORY_UNCERTAIN')
+journal.S1[1]=nil;assert(Mix.rotorObservation(b,journal,revisions,1.15).quality=='UNKNOWN')
+journal.S1=nil;revisions.S1=nil
+local row=rows['ship_propeller_bearing_'..suffix];row.thrustFinished=1.15
+assert(Mix.rotorObservation(b,journal,revisions,1.2).reason=='PAIR_TIME_SKEW')
+row.thrustFinished=1
+local candidate,diag=Mix.allocate(request,{pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,mainCap=256,sideCap=256,liftCap=56,kinetic=budget,now=1.1,predictive=true})
 assert(diag.version==2 and diag.model.mode=='MEASURED_ROTOR_PREDICTION' and diag.model.cost<=diag.model.baselineCost)
 assert(diag.model.applied,'fresh measured rotor lag changes the actual allocated command')
 assert(require('domination_kinetic').feasible(candidate,budget))
 for n,v in pairs(candidate) do if C.liftSign[n] then assert(v*C.liftSign[n]>=1 and math.abs(v)<=56) else assert(v==0,'prediction cannot create a new propulsion axis') end end
-local old,stale=Mix.allocate(request,{pose=pose,bearing={rows=rows,time=1},liftCap=56,kinetic=budget,now=3,predictive=true})
+local old,stale=Mix.allocate(request,{pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,liftCap=56,kinetic=budget,now=3,predictive=true})
 assert(stale.model.mode=='STEADY_MODEL' and not stale.model.applied)
-local blocked,disabled=Mix.allocate(Mix.demand(-128,80,40,0,0,48),{driveDisabled=true,kinetic=budget,predictive=true,pose=pose,bearing={rows=rows,time=1},now=1.1})
+local blocked,disabled=Mix.allocate(Mix.demand(-128,80,40,0,0,48),{driveDisabled=true,kinetic=budget,predictive=true,pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,now=1.1})
 assert(blocked.M1==0 and blocked.M2==0 and blocked.T1==0)
 rows.ship_propeller_bearing_fore_port_0.thrust=0
 assert(Mix.rotorForecast(rows,commands,20,nil,1,1.1).quality=='PARTIAL')

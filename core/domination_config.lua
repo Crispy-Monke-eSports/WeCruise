@@ -58,7 +58,7 @@ return {
  bodyStateMode='qualified',bodyStateMaxSkew=.10,bodyStateQualifyingSamples=3,
  capabilityMaxAge=1.0,capabilityJournalSize=64,
  radarCacheTicks=10,simulationTicksPerSecond=20,
- rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorPredictionMaxAge=.85,rotorSailPower={lift=84,main=56,side=8},
+ rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorPredictionMaxAge=.85,rotorPairMaxSkew=.10,rotorPredictionMaxUncertaintyRPM=4,rotorSailPower={lift=84,main=56,side=8},
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaHullOffset=18,

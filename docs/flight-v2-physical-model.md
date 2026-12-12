@@ -23,3 +23,7 @@ Ordinary translation/rotation/descent loses authority when the capability interv
 ## Remaining verification
 
 Automated tests cover signed force, constraints, timing/point qualification, source loss, resource expiry, route and safety transitions. Applied-force/airflow/drag calibration, full gas dynamics, real CFC coordinate/time validation, and closed-loop flight in Minecraft remain outstanding. Model agreement is not a guarantee of physical flight performance.
+
+### Time-qualified rotor prediction
+
+Each bearing's rotation and thrust reads now carry independent acquisition timestamps. Active prediction propagates the signed raw-force interval to the current allocation time using the acknowledged command journal; uncertain write timing and tick quantization enlarge the interval. Unknown history, overlapping acquisition/write, excessive time skew or interval width disable prediction, leaving the same steady V2 projection. The provisional uncertainty gate is 4 RPM-equivalent; this is a model qualification threshold, not a measured flight tolerance. Synthetic tests cover delayed observations, command changes, missing/pending writes and skew. Physical force calibration remains outstanding.

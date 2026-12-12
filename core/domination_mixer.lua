@@ -112,6 +112,83 @@ function M.rotorResponse(kind,initial,target,ticks)
  local retention=(1-.4/math.sqrt(sails))^ticks
  return target+(initial-target)*retention
 end
+-- Time-qualified raw rotor pair. The two API calls are independently
+-- acquired, so neither the outer worker timestamp nor a matching target
+-- revision alone establishes a simultaneous observation.
+function M.rotorPair(row,kind,now)
+ if not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
+ local a,b,c,d=row.rotationStarted,row.rotationFinished,row.thrustStarted,row.thrustFinished
+ if not A.finite(a) or not A.finite(b) or not A.finite(c) or not A.finite(d)
+  or a>b or c>d or math.max(b,d)>now then return nil,'PAIR_TIME_UNKNOWN' end
+ local first,last=math.min(a,c),math.max(b,d)
+ if last-first>C.rotorPairMaxSkew+1e-8 or now-first>C.rotorPredictionMaxAge then return nil,'PAIR_TIME_SKEW' end
+ local gain=C.rotorForcePerDegree[kind]
+ if math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02) then return nil,'FORCE_RATE_MISMATCH' end
+ return {first=first,last=last}
+end
+-- Propagate the observed force interval through every acknowledged command
+-- since acquisition. The exact write application tick is unknown, so use
+-- both old and new steady targets during the write window, never pretend
+-- that the most recent target held since the bearing was read.
+function M.rotorObservation(b,history,revisions,now)
+ local result={quality='UNKNOWN',reason='EVIDENCE_UNAVAILABLE',rows={},sourceAt=b and b.time}
+ if not b or not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge
+  or not b.commands or not b.revisions or not history or not revisions then return result end
+ local function reject(reason)result.reason=reason;return result end
+ for _,n in ipairs(names) do
+  local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
+  local gain=C.rotorForcePerDegree[kind];local sg=C.liftSign[n] or (kind=='main' and C.forwardSign or C.sideSign)
+  local per=sg*C.bearingRotationPerRPM*gain
+  local cap=C.liftSign[n] and C.liftMax or limitOf(n)
+  local function valid(v)return A.finite(v) and math.abs(v)<=cap and (not C.liftSign[n] or v*sg>=0) end
+  local startRev,rev=b.revisions[n] or 0,revisions[n] or 0
+  local command=b.commands[n]
+  if b.inFlight and b.inFlight[n] or not valid(command) or rev<startRev or rev-startRev>C.capabilityJournalSize then return reject('COMMAND_HISTORY_UNKNOWN') end
+  local changes={};local prev=command
+  for i=startRev+1,rev do
+   local e=history[n] and history[n][i%C.capabilityJournalSize]
+   if not e or e.revision~=i or e.pending or not A.finite(e.started) or not A.finite(e.finished) or e.finished<e.started or e.finished>now
+    or e.started<b.time or e.attempted~=false and (e.ok~=true or not valid(e.target) or e.prior~=prev) then return reject('COMMAND_HISTORY_UNCERTAIN') end
+   if e.attempted~=false then changes[#changes+1]=e;prev=e.target end
+  end
+  for _,suffix in ipairs(C.bearingGroups[n]) do
+   local spec=rotorProfile[suffix];local row=b.rows and b.rows['ship_propeller_bearing_'..suffix]
+   local pair,why=M.rotorPair(row,kind,now);if not pair then return reject(why) end
+   if pair.first<b.time-1e-8 then return reject('PAIR_BEFORE_BATCH') end
+   local normal=spec.axialMin>0 and 1 or -1;local actual=-normal*row.thrust
+   local low,high=actual,actual;local cursor=pair.last;local target=command*per
+   local function advance(to,lo,hi)
+    if to<cursor-1e-8 then return false end
+    -- Tick quantization: either adjacent tick count is possible. Include
+    -- both endpoints for every segment of the response interval.
+    local ticks=math.max(0,(to-cursor)*C.rotorTickHz)
+    local l,h=math.floor(ticks+1e-8),math.ceil(ticks-1e-8)
+    local a,b,c,d=M.rotorResponse(kind,low,lo,l),M.rotorResponse(kind,low,lo,h),M.rotorResponse(kind,high,hi,l),M.rotorResponse(kind,high,hi,h)
+    low,high=math.min(a,b),math.max(c,d);cursor=to;return true
+   end
+   local future={}
+   for _,e in ipairs(changes) do
+    if e.finished<=pair.first then target=e.target*per
+    elseif e.started<pair.last then return reject('WRITE_DURING_ROTOR_PAIR')
+    else future[#future+1]=e end
+   end
+   local early=M.rotorResponse(kind,actual,target,math.ceil((pair.last-pair.first)*C.rotorTickHz-1e-8))
+   low,high=math.min(actual,early),math.max(actual,early)
+   for _,e in ipairs(future) do
+    if not advance(e.started,target,target) then return reject('WRITE_ORDER') end
+    local nextTarget=e.target*per
+    if not advance(e.finished,math.min(target,nextTarget),math.max(target,nextTarget)) then return reject('WRITE_ORDER') end
+    target=nextTarget
+   end
+   if not advance(now,target,target) then return reject('PAIR_FUTURE') end
+   local width=(high-low)/math.abs(per)
+   if width>C.rotorPredictionMaxUncertaintyRPM then return reject('ROTOR_INTERVAL_WIDE') end
+   result.rows[suffix]={actual=(low+high)*.5,lower=low,upper=high,measured=actual,sourceAt=pair.first,uncertaintyRPM=width,group=n}
+  end
+ end
+ result.quality='MODEL';result.reason=nil;result.estimatedAt=now
+ return result
+end
 function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
  local result={version=C.rotorModelVersion,quality='UNKNOWN',usableForMotion=false,sourceAt=sourceAt,predictionTicks=ticks,rows={},missing={}}
  if not A.finite(sourceAt) or not A.finite(now) or now<sourceAt or now-sourceAt>=C.bearingMaxAge or not A.finite(ticks) or ticks<0 then return result end
@@ -330,9 +407,9 @@ local function predictive(d,op,out)
  if not op.predictive or not op.bearing or op.bearing.limited or not op.kinetic or not next(op.kinetic) or next(op.override) then return out,result end
  local b=op.bearing;local now=op.now or (op.pose and op.pose.time)
  if not A.finite(now) or not A.finite(b.time) or now<b.time or now-b.time>C.rotorPredictionMaxAge then return out,result end
- local forecast=M.rotorForecast(b.rows,out,0,nil,b.time,now)
+ local forecast=M.rotorObservation(b,op.rotorJournal,op.rotorRevisions,now)
  local com=localCOM(op.pose)
- if not com or forecast.quality~='MODEL' then return out,result end
+ if not com or forecast.quality~='MODEL' then result.reason=not com and 'COM_UNQUALIFIED' or forecast.reason;return out,result end
  local target=M.physicalWrench(out,op.pose);local baseline=M.wrench(out,false,op.yawSide)
  if not target then return out,result end
  local function vec(f,t)return {f[1],f[2],f[3],t[1],t[2],t[3]} end
@@ -394,6 +471,8 @@ local function predictive(d,op,out)
  end
  result.mode='MEASURED_ROTOR_PREDICTION';result.horizonTicks=C.rotorTickHz;result.sourceAt=b.time
  result.requestedWrench=goal;result.predictedWrench=v;result.baselineCost=initial;result.cost=best;result.applied=best<initial-1e-12
+ result.estimatedAt=forecast.estimatedAt;result.maxUncertaintyRPM=0
+ for _,row in pairs(forecast.rows) do result.maxUncertaintyRPM=math.max(result.maxUncertaintyRPM,row.uncertaintyRPM) end
  return candidate,result
 end
 function M.allocate(d,op)

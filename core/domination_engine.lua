@@ -371,7 +371,7 @@ function E.update(s,g,lease,decision,generation)
  -- Observe before issuing a new command, against the independently read
  local now=os.clock()
  local b=E.bearingState
- if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=Mix.physicalWrench(b.commands,s,b.rows,b.time);h.bearing=b;h.now=now end
+ if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=Mix.physicalWrench(b.commands,s,b.rows,b.time);h.bearing=b;h.now=now;h.rotorJournal=commandJournal;h.rotorRevisions=revisions end
  if not flightModel.checked or now-flightModel.checked>=.45 then
   local ready=not lease or lease()
   local observed={};for k,v in pairs(E.health) do observed[k]=v end
@@ -382,7 +382,7 @@ function E.update(s,g,lease,decision,generation)
  h.kinetic=K.forCommands(h.kinetic,E.cmd)
  local candidate=State.copy(E.controller)
  local out,diag=F.step(candidate,s,g,h)
- h.bearing=nil -- raw bearing rows are already recorded by the bearing worker
+ h.bearing=nil;h.rotorJournal=nil;h.rotorRevisions=nil -- independently recorded; never duplicate live journal in control rows
  diag.generation=generation
  -- Same existing command path and order: diagnostics never touch hardware.
  local leaseReason
@@ -452,7 +452,7 @@ end
 local pendingGas={}
 local chamberValidation={}
 function E.pollBearings()
- local started=os.clock();local commands=State.copy(E.cmd);local rev=State.copy(revisions)
+ local started=os.clock();local commands=State.copy(E.cmd);local rev=State.copy(revisions);local inFlight=State.copy(writing)
  local rows=H.bearingRows()
  local now=os.clock();local stalled,missing,groups={},{},{}
  for _,motor in ipairs(names) do
@@ -471,7 +471,7 @@ function E.pollBearings()
    else stallSince[bn]=nil end
   end
  end
- E.bearingState={time=started,publishedAt=now,rows=rows,commands=commands,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
+ E.bearingState={time=started,publishedAt=now,rows=rows,commands=commands,revisions=rev,inFlight=inFlight,stalled=stalled,missing=missing,groups=groups,limited=#stalled>0 or #missing>0}
  -- Forecast under a fixed hypothetical command. Do not equate the target
  E.bearingState.forecast=Mix.rotorForecast(rows,commands,C.rotorTickHz,nil,started,now)
  return E.bearingState

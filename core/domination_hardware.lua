@@ -51,9 +51,11 @@ function H.bearingRows()
  local jobs,rows={},{}
  for _,n in ipairs(peripheral.getNames()) do if n:match('^ship_propeller_bearing_') then
   local bn=n;jobs[#jobs+1]=function()
-   local b=peripheral.wrap(bn);local r={};rows[bn]=r
-   parallelJobs({function() r.rotation=optional(b,'getRotationSpeed') end,
-    function() r.thrust=optional(b,'getThrust') end,function() r.anchor=optional(b,'getSubnetworkAnchorId') end})
+   local b=peripheral.wrap(bn);local r={started=os.clock()};rows[bn]=r
+   parallelJobs({function() r.rotationStarted=os.clock();r.rotation=optional(b,'getRotationSpeed');r.rotationFinished=os.clock() end,
+    function() r.thrustStarted=os.clock();r.thrust=optional(b,'getThrust');r.thrustFinished=os.clock() end,
+    function() r.anchor=optional(b,'getSubnetworkAnchorId') end})
+   r.finished=os.clock()
   end
  end end
  parallelJobs(jobs)
