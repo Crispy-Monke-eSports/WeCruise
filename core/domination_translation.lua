@@ -37,6 +37,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    and not emergencyBrake and not hardFault and not health.degraded and not s.brakeUnavailable
   if coastTravel then
    physicalBrakeGoal=math.min(destinationSpeedLimit,g.radarSpeedLimit or math.huge,g.axisLimits and g.axisLimits.fore or math.huge)
+   hardSpeed=math.min(hardSpeed,physicalBrakeGoal);speedGoal=math.min(speedGoal,hardSpeed)
    if not g.curvedApproach then
     speedGoal=math.min(speedGoal,P.stopSpeed(pathDistance,math.min(aBrake,C.approachComfortDecel),C.brakeDelay))
    end
