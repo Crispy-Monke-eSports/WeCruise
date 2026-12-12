@@ -644,8 +644,11 @@ function G.navigate(M,m,s,gas)
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
    -- The curve is now planned at cruise speed, before any braking.
    local lowY=G.approachHeight(s,floor,ground)
+   local glideLift=P.lift(s)
+   local glideCap=glideLift and glideLift.headroom>=P.reserveRequired(s,false)+2 and P.departureSpeed(s) or C.approachDescentSpeed
+   local glideWindow=lowY and math.max(0,s.y-lowY)/C.transitSinkMax*math.min(glideCap,math.max(s.speed,C.approachDescentSpeed))+C.approachDescentDistance+P.stopDistance(s.speed,P.brake(s),C.brakeDelay) or 0
     local approachReady=not parked and not m.testFlight and not m.arrivalReposition and not m.avoid and not m.avoidBlocked and not m.liftHold
-     and lowY and (m.approachPrebrake or m.approachTransitY or dist<=P.approachWindow(s,s.y-lowY)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
+     and lowY and (m.approachPrebrake or m.approachTransitY or dist<=math.max(P.approachWindow(s,s.y-lowY),glideWindow)) and courseError<=5 and G.turnDuringClimb(s,math.huge)
    if not m.approachTransitY then
     m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
    end
@@ -669,9 +672,11 @@ function G.navigate(M,m,s,gas)
     local remaining=math.max(0,dist-C.approachDescentDistance)
     local a=math.min(P.brake(s),C.approachComfortDecel)
     g.speedLimit=math.max(C.approachDescentSpeed,math.sqrt(C.approachDescentSpeed^2+2*a*remaining)-a*C.brakeDelay)
-    if s.speed<=C.approachDescentSpeed+.1 then
+    local glide=glideCap>C.approachDescentSpeed and (s.y-lowY>3 or m.approachTransitY and s.speed>C.approachDescentSpeed+.1)
+    if glide or s.speed<=C.approachDescentSpeed+.1 then
      m.approachTransitY=m.approachTransitY or math.min(P.cruise(m),lowY)
-     g.y=m.approachTransitY;g.transitDescent=true;g.speedLimit=C.approachDescentSpeed
+     g.y=m.approachTransitY;g.transitDescent=true;g.transitGlide=glide or nil
+     g.speedLimit=glide and glideCap or C.approachDescentSpeed
      m.message='Cruise approach - descending within observed clearance'
     end
    elseif not m.approachTransitY or m.approachTransitSettled then m.approachPrebrake=nil end

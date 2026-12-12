@@ -41,3 +41,15 @@ local raisedGround=s.y+s.radar.lowest-25
 g=goal(.1,raisedGround)
 assert(not m.approachTransitSettled and g.y>146.18 and g.speedLimit==C.approachDescentSpeed,'higher terrain requires renewed qualification')
 print('PASS: settled transit speed, vertical hysteresis and terrain requalification')
+
+-- Clear, aligned high-reserve descent starts without the old 2 b/s stop.
+s.y=185;s.speed=5;s.vzWorld=5;s.vyWorld=0;s.time=50;H.scan(s,70);H.refresh(s)
+s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7.37}
+local glide=M.new();assert(M.start(glide,{x=0,z=300,heading=0,clearance=10},s))
+glide.phase='ALT_HOLD';glide.effectiveCruiseY=185;glide.approachCurveFailed=true
+local moving=G.navigate(M,glide,s,{ready=true,time=s.time})
+assert(moving.transitGlide and moving.transitDescent and moving.speedLimit>2,'start glide while moving')
+local protected=V.protect(s,moving);assert(not protected.radarHold and protected.transitDescent)
+s.liftReserve.headroom=1
+protected=V.protect(s,moving);assert(not protected.radarHold and not protected.transitDescent and protected.descentLimit==0,'loss of reserve pauses descent, not forward movement')
+s.radar.groups.up.ready=false;assert(V.protect(s,moving).radarHold,'missing radar still revokes glide')

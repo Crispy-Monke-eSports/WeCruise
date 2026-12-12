@@ -149,3 +149,10 @@ assert(f3.learnedCap>160 and f3.limit>140 and f3.limit<=C.mainMax,'qualified sta
 local reduced=f3.learnedCap;probe.liftReserve=nil
 Throttle.step(f3,probe,pg,{},.1,0,1);assert(f3.learnedCap==reduced,'unknown reserve cannot accelerate reprobe')
 print('PASS: reserve-qualified throttle recovery')
+
+-- Forward differential can turn at full power by slowing a main motor;
+-- neither motor must reverse to meet a normal heading correction.
+local Mix=require('domination_mixer')
+local cmd,allocation=Mix.allocate(Mix.demand(C.forwardSign*256,40,0,0,0,48),{mainCap=256,forwardOnly=true})
+assert(cmd.M1*C.forwardSign>=0 and cmd.M2*C.forwardSign>=0 and cmd.M1~=cmd.M2,'forward differential yaw')
+assert(math.max(math.abs(cmd.M1),math.abs(cmd.M2))>=250 and allocation.achieved.forward>0 and allocation.priority=='forward-differential','keep outer motor near full power')

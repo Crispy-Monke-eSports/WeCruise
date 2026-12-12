@@ -231,7 +231,7 @@ local function bounds(n,op,out)
  local reservation=K.reservation(op.kinetic,out,n)
  local cap=math.min(limit(n,op),reservation[n] or math.huge)
  if C.liftSign[n] then return C.liftSign[n]<0 and -cap or 0,C.liftSign[n]<0 and 0 or cap end
- if op.curveDrive and n~='T1' then return C.forwardSign<0 and -cap or 0,C.forwardSign<0 and 0 or cap end
+ if (op.curveDrive or op.forwardOnly) and n~='T1' then return C.forwardSign<0 and -cap or 0,C.forwardSign<0 and 0 or cap end
  return -cap,cap
 end
 local function feasible(out,op)return K.feasible(out,op.kinetic,op.override) end
@@ -489,6 +489,7 @@ function M.allocate(d,op)
  for _,n in ipairs(lift) do if fixed[n]~=nil then op.liftOverrides[n]=fixed[n] end end
  op.yawSide=M.sideYawCoefficient(op.pose)
  op.curveDrive=not not (op.curveDrive and not op.brakeFirst and not next(fixed) and d.forward>0 and available('M1',op) and available('M2',op))
+ op.forwardOnly=not not (op.forwardOnly and not op.brakeFirst and not next(fixed) and d.forward>0 and available('M1',op) and available('M2',op))
  local out,scale,limited=liftProjection(d,op,fixed)
  set(out,'T1',fromForce('T1',d.side*C.sideSign),op)
  local sideLimited=math.abs(out.T1)<math.min(limit('T1',op),math.abs(round(fromForce('T1',d.side*C.sideSign))))
@@ -529,7 +530,7 @@ function M.allocate(d,op)
  for _,n in ipairs(names) do if not available(n,op) then unavailable[#unavailable+1]=n end end
  local liftInfeasible=math.abs(residual.pitch)+math.abs(residual.roll)+math.abs(residual.collective)>1
  local use;use,scale=utilization(requested,op,scale,out)
- local diag={version=2,units='normalized-surveyed-wrench',priority=op.brakeFirst and 'emergency-braking-then-yaw' or op.curveDrive and 'qualified-curve-forward-reserve' or 'yaw-then-drive',
+ local diag={version=2,units='normalized-surveyed-wrench',priority=op.brakeFirst and 'emergency-braking-then-yaw' or op.curveDrive and 'qualified-curve-forward-reserve' or op.forwardOnly and 'forward-differential' or 'yaw-then-drive',
   requested=requested,achieved=actual,residual=residual,limits={main=op.mainCap,side=op.sideCap,kinetic=op.kinetic and (limited or mainLimited or sideLimited) or nil},
   infeasible=#unavailable>0 or liftInfeasible or math.abs(residual.forward)+math.abs(residual.side)+math.abs(residual.yaw)>.01,
   motors=copy(out),unavailable=unavailable,assistRPM=assistRPM,model=model,

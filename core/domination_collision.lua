@@ -193,7 +193,14 @@ function K.protect(s,g)
    if not A.finite(gaps[n]) or gaps[n]<(g.curvedApproach and turnMargins and turnMargins[n]+5 or radius+10) then concurrentBlocked=true end
   end
   if g.transitDescent then
-   concurrentBlocked=concurrentBlocked or (not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
+   local glide=g.transitGlide and not g.curvedApproach and g.travel and g.fullCruise and not g.alignTurn
+    and not g.avoidance and not g.arrivalAligned and not g.testStage and turnAngle<=C.alignExit
+   if glide then
+    local cap=departLift and departLift.headroom>=P.reserveRequired(s,false)+2 and P.departureSpeed(s)
+    safe.speedLimit=math.min(safe.speedLimit or math.huge,cap or C.approachDescentSpeed)
+    if not cap then safe.transitDescent=nil;safe.transitGlide=nil;safe.descentLimit=0;safe.y=math.max(s.y,safe.y) end
+   end
+   concurrentBlocked=concurrentBlocked or (not glide and not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   elseif g.climbTransit then
    concurrentBlocked=concurrentBlocked or (g.departureCurve and speed>C.approachDescentSpeed+.15) or turnAngle>(g.departureCurve and 25 or C.alignExit)
     or vy<-.10 or not (departLift and departLift.headroom>0 or departRetained)
