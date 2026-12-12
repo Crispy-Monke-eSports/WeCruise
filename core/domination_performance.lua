@@ -26,35 +26,46 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
  state.acceleration=acceleration
  state.last=s.hasPoseInterval and A.finite(s.vyWorld) and {time=s.time,vy=s.vyWorld,source=s.linearSource} or nil
  local result={quality='UNKNOWN',estimatedAt=now,observedAcceleration=acceleration,generation=generation}
+ local function reject(reason,motor,bearing)result.reason=reason;result.motor=motor;result.bearing=bearing;return result end
  -- Fail closed unless the complete snapshot below explicitly establishes
  local anchor=state.anchor;state.anchor=nil
- if diag and diag.testActuation then state.last=nil;state.acceleration=nil;result.observedAcceleration=nil;return result end
+ if diag and diag.testActuation then state.last=nil;state.acceleration=nil;result.observedAcceleration=nil;return reject('TEST_ACTUATION') end
  local p=P.physics(s,now)
  local up=P.upProjection(s)
- if not gas or not gas.ready or not A.finite(gas.time) or gas.time>now or now-gas.time>4 or not A.finite(gas.volume) then return result end
+ if not gas or not gas.ready or not A.finite(gas.time) or gas.time>now or now-gas.time>4 or not A.finite(gas.volume) then return reject('GAS_UNQUALIFIED') end
  result.gasVolume=gas.volume
  if not p or not A.finite(s.pressure) or s.pressure<C.pressureMin or not up or not health or health.gyroFault
-  or health.blockDrive or health.degraded or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return result end
+  or health.blockDrive or health.degraded or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return reject('PHYSICS_OR_HEALTH_UNQUALIFIED') end
  -- A fresh signed observation of all eight lift bearings is mandatory.
- if not bearings or not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge or not bearings.rows then return result end
- local identities={}
+ if not bearings or not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge or not bearings.rows then return reject('BEARING_BATCH_UNQUALIFIED') end
+ local identities,observedRPM={},{};local rotorSourceAt=bearings.time
  for n in pairs(C.liftSign) do
   local m=health.motors and health.motors[n]
   local topology=health.topology and health.topology[n]
   if not m or m.error or not m.connected or not m.commandable or m.overstress~=false or m.hasSource~=true
    or not A.finite(m.speed) or math.abs(m.speed)<.1 or not m.network or not m.anchor
    or not topology or topology.network~=m.network or topology.anchor~=m.anchor
-   or bearings.groups and bearings.groups[n] then return result end
-  identities[n]={network=m.network,anchor=m.anchor}
+   or bearings.groups and bearings.groups[n] then return reject('LIFT_SOURCE_UNQUALIFIED',n) end
+  identities[n]={network=m.network,anchor=m.anchor};observedRPM[n]=0
   for _,suffix in ipairs(C.bearingGroups[n]) do
    local row=bearings.rows['ship_propeller_bearing_'..suffix]
-   if not row or not A.finite(row.rotation) or math.abs(row.rotation)<C.bearingStopDegPerTick
-    or not A.finite(row.thrust) or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5
-    or math.abs(math.abs(row.thrust)-math.abs(row.rotation)*C.rotorForcePerDegree.lift)>math.max(.25,math.abs(row.thrust)*.02) then return result end
+   local pair,why=Mix.rotorPair(row,'lift',now,C.bearingMaxAge)
+   if not pair then return reject(why,n,suffix) end
+   if pair.first<bearings.time-1e-8 then return reject('PAIR_BEFORE_BATCH',n,suffix) end
+   if math.abs(row.rotation)<C.bearingStopDegPerTick or (rotors[suffix].axialMin>0 and -1 or 1)*row.thrust<C.bearingStopDegPerTick*C.rotorForcePerDegree.lift*.5 then
+    return reject('LIFT_FORCE_DIRECTION_OR_STOP',n,suffix)
+   end
+   -- The setpoint may have fallen while the rotor is still spinning.
+   -- Count the faster rotor in a pair, not the command alone, when
+   -- estimating how much additional force remains available.
+   observedRPM[n]=math.max(observedRPM[n],math.abs(row.rotation)/C.bearingRotationPerRPM)
+   rotorSourceAt=math.min(rotorSourceAt,pair.first)
   end
  end
  local cap=health.stressCaps and health.stressCaps.lift
  cap=A.finite(cap) and A.clamp(cap,0,C.liftHigh) or C.liftHigh
+ local factor=math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
+ result.observedRPM=observedRPM;result.rotorSourceAt=rotorSourceAt
  if interval and interval.quality=='INTERVAL_ESTIMATED' and A.finite(interval.validUntil) and now<=interval.validUntil
   and A.finite(interval.sourceAt) and now>=interval.sourceAt then
   local candidate,base={},{}
@@ -62,15 +73,15 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
    local bound=interval.intervals and interval.intervals[n]
    if not bound or not A.finite(bound.maxAbs) then return result end
    candidate[n]=bound.maxAbs
-   if C.liftSign[n] then candidate[n]=cap*C.liftSign[n];base[n]=bound.maxAbs end
+   if C.liftSign[n] then candidate[n]=cap*C.liftSign[n];base[n]=math.max(bound.maxAbs,observedRPM[n]) end
   end
   Kinetic.limit(candidate,interval.budgets,nil,true)
   local spare=0
   for n,target in pairs(base) do spare=spare+math.max(0,Mix.force(math.abs(candidate[n]))-Mix.force(target))/4 end
   result.quality='ESTIMATED';result.source='COMMAND_KINETIC_INTERVAL'
-  result.evidenceAt=math.min(interval.sourceAt,bearings.time);result.validUntil=math.min(interval.validUntil,bearings.time+C.bearingMaxAge)
+  result.evidenceAt=math.min(interval.sourceAt,rotorSourceAt);result.validUntil=math.min(interval.validUntil,rotorSourceAt+C.bearingMaxAge)
   result.rpmCap=cap;result.projection=up
-  result.headroom=spare*math.max(0,up)*A.clamp(s.pressure/C.pressureReference,0,1)*math.min(1,C.referenceMass/p.mass)
+  result.headroom=spare*factor
   state.anchor={time=result.evidenceAt,validUntil=result.validUntil,generation=generation,headroom=result.headroom,rows=identities,cap=cap}
   return result
  end
@@ -81,7 +92,9 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
   and anchor.generation==generation and now>=anchor.time and now<=anchor.validUntil and cap>=anchor.cap then
   for n,row in pairs(identities) do local old=anchor.rows[n];if not old or old.network~=row.network or old.anchor~=row.anchor then return result end end
   result.quality='RETAINED';result.source='COMMAND_KINETIC_INTERVAL';result.estimatedAt=anchor.time;result.evidenceAt=anchor.time
-  result.validUntil=anchor.validUntil;result.headroom=anchor.headroom*.5;state.anchor=anchor
+  local remaining=0
+  for _,rpm in pairs(observedRPM) do remaining=remaining+math.max(0,Mix.force(cap)-Mix.force(rpm))/4 end
+  result.validUntil=anchor.validUntil;result.headroom=math.min(anchor.headroom*.5,remaining*factor);state.anchor=anchor
  end
  result.reason=intervalReason or 'INTERVAL_UNAVAILABLE'
  return result

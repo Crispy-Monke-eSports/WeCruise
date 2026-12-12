@@ -15,6 +15,7 @@ for n in pairs(C.motors) do
 end
 local function sample(now,reason)
  s.time=now;s.observedAt=now;s.physics.time=now;gas.time=now;bearings.time=now
+ for _,row in pairs(bearings.rows) do row.rotationStarted=now;row.rotationFinished=now;row.thrustStarted=now;row.thrustFinished=now end
  local interval,why
  if not reason then
   health.time=now;health.meters.N.started=now;health.meters.N.finished=now

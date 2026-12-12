@@ -24,6 +24,7 @@ local gas={ready=true,time=1,volume=13500}
 local est={}
 local function observe()
  h.time=s.time;h.meters.N.started=s.time;h.meters.N.finished=s.time;bearings.time=s.time
+ for _,row in pairs(bearings.rows) do row.rotationStarted=s.time;row.rotationFinished=s.time;row.thrustStarted=s.time;row.thrustFinished=s.time end
  for _,m in pairs(h.motors) do m.started=s.time;m.finished=s.time end
  local interval,why=K.intervalBudget(h,{},{},s.time)
  return P.observeLift(est,s,gas,h,nil,s.time,bearings,1,interval,why)

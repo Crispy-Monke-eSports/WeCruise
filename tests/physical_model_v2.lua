@@ -82,7 +82,11 @@ local old,stale=Mix.allocate(request,{pose=pose,bearing=b,rotorJournal=journal,r
 assert(stale.model.mode=='STEADY_MODEL' and not stale.model.applied)
 local blocked,disabled=Mix.allocate(Mix.demand(-128,80,40,0,0,48),{driveDisabled=true,kinetic=budget,predictive=true,pose=pose,bearing=b,rotorJournal=journal,rotorRevisions=revisions,now=1.1})
 assert(blocked.M1==0 and blocked.M2==0 and blocked.T1==0)
+local measuredWrench=Mix.physicalWrench(commands,pose,rows,1,1.1)
+assert(measuredWrench.quality=='OBSERVED')
 rows.ship_propeller_bearing_fore_port_0.thrust=0
+local rejected=Mix.physicalWrench(commands,pose,rows,1,1.1)
+assert(rejected.quality=='PARTIAL' and rejected.rejected.fore_port_0=='FORCE_RATE_MISMATCH')
 assert(Mix.rotorForecast(rows,commands,20,nil,1,1.1).quality=='PARTIAL')
 assert(Mix.rotorForecast(rows,commands,20,nil,1,6).quality=='UNKNOWN')
 local s={time=2,x=3,y=4,z=5,q={w=1,x=0,y=0,z=0},physics={mass=13152.125,time=2}}

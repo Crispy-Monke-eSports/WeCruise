@@ -72,9 +72,9 @@ function M.sideYawCoefficient(s)
  local k=sideArm*C.rotorForcePerDegree.side*C.sideMax/(arm*C.rotorForcePerDegree.main*C.mainMax)
  return A.clamp(k,C.alignAssistYaw*.75,C.alignAssistYaw*1.25)
 end
-function M.physicalWrench(out,s,rows,observedAt)
+function M.physicalWrench(out,s,rows,observedAt,now)
  local com=localCOM(s);if not com then return nil end
- local result={quality=rows and 'OBSERVED' or 'MODEL',units='API-thrust, API-thrust*block',force={0,0,0},moment={0,0,0},center=com,time=observedAt or s.time,groups={},missing={}}
+ local result={quality=rows and 'OBSERVED' or 'MODEL',units='API-thrust, API-thrust*block',force={0,0,0},moment={0,0,0},center=com,time=observedAt or s.time,groups={},missing={},rejected={}}
  for _,n in ipairs(names) do
   local group={force={0,0,0},moment={0,0,0},count=0};result.groups[n]=group
   local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
@@ -83,11 +83,14 @@ function M.physicalWrench(out,s,rows,observedAt)
    local thrust
    if rows then
     local row=rows['ship_propeller_bearing_'..suffix]
-    if row and A.finite(row.thrust) and A.finite(row.rotation) then
+    local pair,why
+    if now~=nil then pair,why=M.rotorPair(row,kind,now,C.bearingMaxAge) end
+    if row and A.finite(row.thrust) and A.finite(row.rotation) and (now==nil or pair) then
      -- Native thrust is opposite the mounted bearing's outward normal.
      local normal=rotor.axialMin>0 and 1 or -1
      thrust=-normal*row.thrust
-    end
+     if pair then result.time=math.min(result.time,pair.first) end
+    else result.rejected[suffix]=why or 'MISSING_PAIR' end
    elseif A.finite(out and out[n]) then
     local signFor=kind=='lift' and C.liftSign[n] or kind=='main' and C.forwardSign or C.sideSign
     thrust=out[n]*signFor*C.bearingRotationPerRPM*C.rotorForcePerDegree[kind]
@@ -115,13 +118,13 @@ end
 -- Time-qualified raw rotor pair. The two API calls are independently
 -- acquired, so neither the outer worker timestamp nor a matching target
 -- revision alone establishes a simultaneous observation.
-function M.rotorPair(row,kind,now)
+function M.rotorPair(row,kind,now,maxAge)
  if not A.finite(now) or not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
  local a,b,c,d=row.rotationStarted,row.rotationFinished,row.thrustStarted,row.thrustFinished
  if not A.finite(a) or not A.finite(b) or not A.finite(c) or not A.finite(d)
   or a>b or c>d or math.max(b,d)>now then return nil,'PAIR_TIME_UNKNOWN' end
  local first,last=math.min(a,c),math.max(b,d)
- if last-first>C.rotorPairMaxSkew+1e-8 or now-first>C.rotorPredictionMaxAge then return nil,'PAIR_TIME_SKEW' end
+ if last-first>C.rotorPairMaxSkew+1e-8 or now-first>(maxAge or C.rotorPredictionMaxAge) then return nil,'PAIR_TIME_SKEW' end
  local gain=C.rotorForcePerDegree[kind]
  if math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02) then return nil,'FORCE_RATE_MISMATCH' end
  return {first=first,last=last}

@@ -392,7 +392,7 @@ function E.update(s,g,lease,decision,generation)
  -- Observe before issuing a new command, against the independently read
  local now=os.clock()
  local b=E.bearingState
- if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=Mix.physicalWrench(b.commands,s,b.rows,b.time);h.bearing=b;h.now=now;h.rotorJournal=commandJournal;h.rotorRevisions=revisions end
+ if b and now>=b.time and now-b.time<C.bearingMaxAge then h.propulsion=Mix.physicalWrench(b.commands,s,b.rows,b.time,now);h.bearing=b;h.now=now;h.rotorJournal=commandJournal;h.rotorRevisions=revisions end
  if not flightModel.checked or now-flightModel.checked>=.45 then
   local ready=not lease or lease()
   local observed={};for k,v in pairs(E.health) do observed[k]=v end

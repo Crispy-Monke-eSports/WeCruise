@@ -32,9 +32,25 @@ motor.readCoherent=nil;motor.target=-46
 local s=H.pose({time=10.05,y=185,poseRevision=1,hasPoseInterval=true,liftGeneration=1})
 local gas={ready=true,time=s.time,volume=10000}
 local bearing={time=10,rows={},groups={}}
-for n in pairs(C.liftSign) do for _,suffix in ipairs(C.bearingGroups[n]) do bearing.rows['ship_propeller_bearing_'..suffix]={rotation=13,thrust=(require('domination_rotor_profile').rotors[suffix].axialMin>0 and -1 or 1)*13*C.rotorForcePerDegree.lift} end end
+for n in pairs(C.liftSign) do for _,suffix in ipairs(C.bearingGroups[n]) do bearing.rows['ship_propeller_bearing_'..suffix]={rotation=13,thrust=(require('domination_rotor_profile').rotors[suffix].axialMin>0 and -1 or 1)*13*C.rotorForcePerDegree.lift,rotationStarted=10,rotationFinished=10,thrustStarted=10,thrustFinished=10} end end
 s.liftReserve=P.observeLift({},s,gas,h,{},s.time,bearing,1,interval)
 assert(s.liftReserve.source=='COMMAND_KINETIC_INTERVAL' and P.lift(s) and P.lift(s).headroom>2,'fresh independent evidence qualifies bounded reserve')
+-- Still-spinning rotors after a command decrease reduce force headroom
+-- even when the metered setpoint interval itself is unchanged.
+local good=s.liftReserve.headroom
+for _,row in pairs(bearing.rows) do
+ local sg=row.thrust<0 and -1 or 1
+ row.rotation=55*C.bearingRotationPerRPM;row.thrust=sg*row.rotation*C.rotorForcePerDegree.lift
+end
+local high=P.observeLift({},s,gas,h,{},s.time,bearing,1,interval)
+assert(high.quality=='ESTIMATED' and high.headroom<good and high.headroom<=1.01)
+local key=next(bearing.rows);local row=bearing.rows[key]
+local original=row.thrust
+row.thrust=-original
+assert(P.observeLift({},s,gas,h,{},s.time,bearing,1,interval).reason=='LIFT_FORCE_DIRECTION_OR_STOP')
+row.thrust=original;row.rotationStarted=9.8
+assert(P.observeLift({},s,gas,h,{},s.time,bearing,1,interval).reason=='PAIR_TIME_SKEW')
+row.rotationStarted=10
 -- Expiry is tied to original meter/source, not repeated evaluation.
 s.time=11.01;s.observedAt=11.01
 assert(not P.lift(s) and not K.intervalBudget(h,journal,revisions,s.time))
