@@ -120,7 +120,7 @@ end
 -- Select CFC only when current physical reference point, units and frame
 -- agree with a time-qualified pose history. No retained CFC authority
 -- across contradictions; the same estimator still has redundant inputs.
-function S.qualifyBody(state,b,s,linear,angular,valid)
+function S.qualifyBody(state,b,s,linear,angular,valid,selectedLinear,selectedAngular)
  state=state or {};local result={state=state}
  local function reset(reason)
   state.linearCount,state.angularCount,state.last=nil,nil,nil
@@ -146,22 +146,40 @@ function S.qualifyBody(state,b,s,linear,angular,valid)
  local w={math.deg(wx),math.deg(wy),math.deg(wz)}
  if state.last and (s.time<=state.last or s.time-state.last>.3 or state.frame~=frame) then state.linearCount,state.angularCount=nil,nil end
  state.last=s.time;state.frame=frame
- local function qualify(key,observed,reference,minimum,tolerance,fraction)
-  local mag=A.norm(reference[1],reference[2],reference[3])
-  local diff=A.norm(observed[1]-reference[1],observed[2]-reference[2],observed[3]-reference[3])
+ local function qualify(key,observed,reference,baseline,minimum,floor,fraction,cap)
+  local errors={pose={},selected={}}
   local count=state[key] or 0
-  if diff>math.max(tolerance,mag*fraction) then count=0
-  elseif mag>=minimum then count=math.min(C.bodyStateQualifyingSamples,count+1)
+  local agreement=true
+  -- Compare each component independently. A vector-magnitude tolerance
+  -- can admit a constant vertical bias even while true motion is smooth.
+  local function compare(ref,label)
+   if not ref then return end
+   for i=1,3 do
+    local x,y=observed[i],ref[i]
+    if not A.finite(x) or not A.finite(y) then agreement=false
+    else
+     local diff=x-y
+     local tolerance=math.min(cap,math.max(floor,math.abs(y)*fraction))
+     errors[label][i]=diff
+     if math.abs(diff)>tolerance then agreement=false end
+    end
+   end
+  end
+  compare(reference,'pose');compare(baseline,'selected')
+  if not agreement then count=0
+  elseif A.norm(reference[1],reference[2],reference[3])>=minimum then count=math.min(C.bodyStateQualifyingSamples,count+1)
   elseif A.norm(observed[1],observed[2],observed[3])>minimum then count=0 end
   state[key]=count
-  return count>=C.bodyStateQualifyingSamples
+  return count>=C.bodyStateQualifyingSamples,agreement,errors
  end
- local linearOK=qualify('linearCount',v,linear,.15,.15,.22)
- local angularOK=qualify('angularCount',w,angular,.4,.4,.22)
+ local linearOK,linearAgrees,linearErrors=qualify('linearCount',v,linear,selectedLinear,.15,C.bodyLinearAgreementFloor,C.bodyLinearAgreementFraction,C.bodyLinearAgreementCap)
+ local angularOK,angularAgrees,angularErrors=qualify('angularCount',w,angular,selectedAngular,.4,C.bodyAngularAgreementFloor,C.bodyAngularAgreementFraction,C.bodyAngularAgreementCap)
+ b.linearAgreement=linearAgrees;b.angularAgreement=angularAgrees
+ b.linearResidual=linearErrors;b.angularResidual=angularErrors
  b.referencePoint=frame;b.poseLinear=v;b.worldAngularDegrees=w;b.linearQualified=linearOK;b.angularQualified=angularOK
  b.usableForMotion=linearOK or angularOK
  b.quality=b.usableForMotion and 'QUALIFIED' or 'OBSERVED'
- if b.usableForMotion then b.reason=nil else b.reason='POSE_AGREEMENT_DWELL' end
+ if b.usableForMotion then b.reason=nil elseif not linearAgrees or not angularAgrees then b.reason='COMPONENT_DISAGREEMENT' else b.reason='POSE_AGREEMENT_DWELL' end
  if linearOK then result.linear=v end
  if angularOK then result.angular=w end
  return result
@@ -216,7 +234,7 @@ function S.sample()
  lr,s.linearSource,s.linearQuality=continuity('linear',C.nativeLinear,lr,s.linearSource,ln,vr,windowLinear,linearTime,poseTime,valid)
  s.physics=S.physics
  if acquisition.bodyStarted then s.bodyEvidence=S.bodyEvidence(body,s,acquisition.bodyStarted,acquisition.bodyFinished) end
- local selected=S.qualifyBody(S.bodyAgreement,s.bodyEvidence,s,windowLinear or vr,windowAngular or pr,valid)
+ local selected=S.qualifyBody(S.bodyAgreement,s.bodyEvidence,s,windowLinear or vr,windowAngular or pr,valid,lr,ar)
  S.bodyAgreement=selected.state
  if selected.linear then lr=selected.linear;s.linearSource='CFC_QUALIFIED';s.linearQuality='AGREEMENT' end
  if selected.angular then ar=selected.angular;s.angularSource='CFC_QUALIFIED';s.angularQuality='AGREEMENT' end

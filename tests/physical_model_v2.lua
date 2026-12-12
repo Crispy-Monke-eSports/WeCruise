@@ -118,6 +118,39 @@ for i=1,3 do
  local selected=S.qualifyBody(state,evidence,s,{1,2,3.1},{0,math.deg(.1),0},true);state=selected.state
  if i==3 then assert(selected.linear and math.abs(selected.linear[3]-3.1)<1e-8 and evidence.referencePoint=='COM_TO_POSE') end
 end
+-- Synthetic reproduction of the first V2 flight's approximate constant
+-- vertical bias. No private recording or coordinates are embedded.
+s.pivot=nil;s.physics.center=nil;body.position={x=3,y=4,z=5};body.wWorld={x=0,y=0,z=0}
+state=nil
+local function sample(v,reference,baseline)
+ s.time=s.time+.05;s.physics.time=s.time;body.vWorld={x=v[1],y=v[2],z=v[3]}
+ local evidence=S.bodyEvidence(body,s,s.time-.01,s.time+.01)
+ local out=S.qualifyBody(state,evidence,s,reference,{0,0,0},true,baseline,{0,0,0})
+ state=out.state;return out,evidence
+end
+for _,speed in ipairs({.18,.21,-.18,-.21}) do
+ for _=1,5 do
+  local out,evidence=sample({0,speed-.13,0},{0,speed,0},{0,speed,0})
+  assert(not out.linear and evidence.linearAgreement==false and evidence.reason=='COMPONENT_DISAGREEMENT')
+ end
+end
+-- High forward velocity cannot hide a low-speed vertical disagreement.
+for _=1,5 do
+ local out=sample({0,.07,8},{0,.2,8},{0,.2,8})
+ assert(not out.linear)
+end
+-- Qualify a genuinely agreeing source, then revoke immediately when the
+-- current independent estimate contradicts it even if the window agrees.
+for i=1,3 do
+ local out=sample({0,.2,0},{0,.2,0},{0,.2,0})
+ assert((out.linear~=nil)==(i==3))
+end
+local lost,evidence=sample({0,.2,0},{0,.2,0},{0,.33,0})
+assert(not lost.linear and evidence.linearResidual.selected[2]<-.12)
+for i=1,3 do
+ local out=sample({0,.2,0},{0,.2,0},{0,.2,0})
+ assert((out.linear~=nil)==(i==3))
+end
 body.mass=100
 assert(S.bodyEvidence(body,s,s.time-.01,s.time+.01).reason=='MASS_MISMATCH')
 print('PASS: independent body evidence and signed rotor dynamics')

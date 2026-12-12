@@ -56,6 +56,10 @@ return {
  nativeAngular='auto',nativeLinear='auto',
  -- CFC 0.8.5 physics observations qualify independently against pose/time.
  bodyStateMode='qualified',bodyStateMaxSkew=.10,bodyStateQualifyingSamples=3,
+ -- Independent component gates: a large horizontal speed must not hide a
+ -- persistent vertical bias. Absolute caps also bound source-switch steps.
+ bodyLinearAgreementFloor=.025,bodyLinearAgreementFraction=.05,bodyLinearAgreementCap=.08,
+ bodyAngularAgreementFloor=.10,bodyAngularAgreementFraction=.05,bodyAngularAgreementCap=.25,
  capabilityMaxAge=1.0,capabilityJournalSize=64,
  radarCacheTicks=10,simulationTicksPerSecond=20,
  rotorModelVersion='domination-aero-1.3.3-v2',rotorTickHz=20,rotorPredictionMaxAge=.85,rotorPairMaxSkew=.10,rotorPredictionMaxUncertaintyRPM=4,rotorSailPower={lift=84,main=56,side=8},
