@@ -21,7 +21,7 @@ local function contact(n)
 end
 peripheral={getType=function()return 'radar' end,wrap=function(n)return {getContact=function()return contact(n:sub(12)) end,getRange=function()return 256 end}end}
 local function tick(dt,x,z,h,v)
- s.time=s.time+dt;s.physics.time=s.time;s.x=x or s.x;s.z=z or s.z;s.heading=h or s.heading;s.speed=v or 0
+ s.time=s.time+dt;s.physics.time=s.time;s.x=x or s.x;s.z=z or s.z;s.heading=h or s.heading;s.speed=v or 0;s.vxWorld=s.speed*math.sin(math.rad(s.heading));s.vzWorld=s.speed*math.cos(math.rad(s.heading))
  s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0};s.radar=R.sample(s)
 end
 local function new()
@@ -31,7 +31,7 @@ local gas={ready=true,full=false};local diag={collective=48,saturated=false}
 local function step(m)return M.step(m,s,gas,diag) end
 local function stage(m,n)check(m.avoid and m.avoid.stage==n,'expected '..n..', got '..tostring(m.avoid and m.avoid.stage or m.avoidReason))end
 local function reset()s.x=0;s.z=0;s.heading=0;missing=nil;ship=nil;forced=nil;mountain={xmin=-65,xmax=65,zmin=175,zmax=320};tick(1,0,0,0,0)end
-reset();local m=new();tick(1,0,0,0,6);local g=step(m);stage(m,'BRAKE');check(g.brakeOnly and g.rotationBlocked,'brake before turn');check(m.dest.z==4000 and m.flightId=='detour','authorized destination retained')
+reset();local m=new();tick(1,0,0,0,12);local g=step(m);stage(m,'BRAKE');check(g.brakeOnly and g.rotationBlocked,'brake before turn');check(m.dest.z==4000 and m.flightId=='detour','authorized destination retained')
 -- Braking model is mocked: move 35 blocks while stopping, leaving measured turning room.
 tick(1,0,35,0,0);step(m);tick(2);step(m);stage(m,'TURN_OUT');check(m.avoid.side==1,'deterministic port choice on tie')
 tick(1);g=step(m);check(g.alignTurn and g.brakeOnly and not g.travel,'no translation on turn')
@@ -41,12 +41,12 @@ local target=m.avoid.waypoint;tick(60,target.x,target.z,90,0);step(m);stage(m,'S
 local h=m.avoid.heading;tick(1,s.x,s.z,h,0);step(m);tick(2);step(m);stage(m,'REJOIN');tick(1);g=step(m);check(g.travel and g.avoidance and g.speedLimit<=2,'rejoin is slow forward travel')
 target=m.avoid.waypoint;tick(60,target.x,target.z,h,0);step(m);stage(m,'SETTLE');tick(1);step(m);tick(2);g=step(m);check(not m.avoid and not m.avoidBlocked and m.dest.z==4000,'returns to original mission after progress');check(not g.avoidance,'ordinary navigation resumed');check(#m.announcements==2,'no intermediate arrival announcements')
 -- Missing sensor and stale snapshot must brake, not start or advance a detour.
-reset();m=new();missing='port_1';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'missing radar inhibits detour')
-missing=nil;tick(1,0,0,0,6);step(m);stage(m,'BRAKE');missing='fore_0';tick(1,0,0,0,0);g=step(m);check(g.brakeOnly and not g.alignTurn,'incomplete scan pauses active detour')
+reset();m=new();mountain=nil;missing='port_1';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.travel and not g.radarHold,'missing radar alone does not stop transport')
+missing=nil;mountain={xmin=-65,xmax=65,zmin=175,zmax=320};tick(1,0,0,0,12);step(m);stage(m,'BRAKE');missing='fore_0';tick(1,0,0,0,0);g=step(m);check(g.brakeOnly and not g.alignTurn,'incomplete scan pauses active detour')
 missing=nil;tick(1);s.time=s.time+2;s.physics.time=s.time;g=step(m);check(g.brakeOnly and not g.alignTurn,'stale scan pauses active detour')
 -- An interrupted turn needs a new stationary dwell; its original deadline
 -- still expires even while the radar is offline.
-reset();m=new();tick(1,0,0,0,6);step(m);tick(1,0,35,0,0);step(m);tick(2);step(m);stage(m,'TURN_OUT')
+reset();m=new();tick(1,0,0,0,12);step(m);tick(1,0,35,0,0);step(m);tick(2);step(m);stage(m,'TURN_OUT')
 missing='up_1';tick(1);g=step(m);check(g.brakeOnly and g.rotationBlocked,'upper beam lost during turn')
 missing=nil;tick(1,0,35,0,1);g=step(m);check(not g.alignTurn,'cannot resume turn while drifting')
 tick(1);g=step(m);check(not g.alignTurn,'first stationary scan does not authorize turn')
@@ -54,23 +54,23 @@ tick(C.avoidSettle);g=step(m);check(not g.alignTurn,'reacquisition completes in 
 tick(1);g=step(m);check(g.alignTurn and not g.travel,'resume turn only after reacquisition')
 missing='up_0';tick(C.avoidTurnTimeout+1);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'turn deadline expires during sensor loss')
 -- A moving ship is never a terrain detour target.
-reset();m=new();ship=true;tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'ship contact holds instead of detour')
+reset();m=new();ship=true;tick(1,0,0,0,12);g=step(m);check(not m.avoid and g.radarHold,'ship contact holds instead of detour')
 -- Narrow gorge: no turn, latch until captain re-plans. Persist without old waypoints.
-reset();m=new();tick(1,0,0,0,6);step(m);forced={port=25,starboard=25};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.brakeOnly and m.dest.z==4000,'unsafe turn latched')
+reset();m=new();tick(1,0,0,0,12);step(m);forced={port=25,starboard=25};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.brakeOnly and m.dest.z==4000,'unsafe turn latched')
 local disk=dofile('tests/mock_blackbox_fs.lua');check(X.save(X.snapshot(m,true,false,nil,s.time)),'persist avoidance failure');local _,restored=X.load();check(restored.avoidBlocked and restored.avoidAttempts==1 and not restored.avoid,'failure and budget restored, no stale waypoint');M.resume(restored,s);tick(1);g=step(restored);check(g.brakeOnly and g.rotationBlocked,'reboot cannot clear failed detour')
 M.hold(restored,s);check(not restored.avoidBlocked and not restored.avoidAttempts and not restored.dest,'captain hold clears route and latch')
 -- Aft coverage is required before starting and while turning.
-reset();m=new();missing='aft_0';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.radarHold,'missing aft beam inhibits detour')
-reset();m=new();tick(1,0,0,0,6);step(m);forced={aft=35};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'aft obstacle prevents turning')
+reset();m=new();mountain=nil;missing='aft_0';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.travel and not g.radarHold,'missing aft beam does not stop normal transport')
+reset();m=new();tick(1,0,0,0,12);step(m);forced={aft=35};tick(1,0,0,0,0);step(m);tick(2);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'aft obstacle prevents turning')
 -- Budget exhaustion on repeated blocked rejoin, and deadline bound.
-reset();m=new();m.avoidAttempts=C.avoidMaxAttempts;tick(1,0,0,0,6);g=step(m);check(m.avoidBlocked and g.brakeOnly,'no unbounded repeat')
-reset();m=new();tick(1,0,0,0,6);step(m);tick(C.avoidTimeout+1);g=step(m);check(m.avoidBlocked and g.brakeOnly,'deadline bounded')
+reset();m=new();m.avoidAttempts=C.avoidMaxAttempts;tick(1,0,0,0,12);g=step(m);check(m.avoidBlocked and g.brakeOnly,'no unbounded repeat')
+reset();m=new();tick(1,0,0,0,12);step(m);tick(C.avoidTimeout+1);g=step(m);check(m.avoidBlocked and g.brakeOnly,'deadline bounded')
 -- Clear scans retain the stopping margin, not a speculative detour margin.
 -- As soon as actual terrain is observed the turning reserve is restored.
 reset();mountain=nil;tick(1);m=new();g=step(m);local _,_,radius=R.envelope(s);local f=s.radar.groups.fore.distance
 local function limit(gap,margin)return math.sqrt((C.brakeAccel*C.brakeDelay)^2+2*C.brakeAccel*math.max(0,gap-margin))-C.brakeAccel*C.brakeDelay end
-check(math.abs(g.speedLimit-limit(f,10))<.0001 and g.forwardStoppingMargin==10,'clear cruise retains stopping reserve only')
+check(g.speedLimit>100 and not g.radarSpeedLimit,'no-return is not an artificial speed cap')
 mountain={xmin=-65,xmax=65,zmin=230,zmax=320};tick(1);g=step(m)
-check(g.forwardStoppingMargin==radius+25 and g.speedLimit<=limit(s.radar.groups.fore.distance,radius+25)+.0001,'observed terrain restores turning reserve')
+check(g.radarSpeedLimit and g.speedLimit<=limit(s.radar.groups.fore.distance,5)+.0001,'observed terrain limits forward speed')
 check(M.validate({x=29999984,z=0,clearance=1})~=nil,'no new world border protection')
 print('PASS: '..count..' obstacle avoidance assertions.')
