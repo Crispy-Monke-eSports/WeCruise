@@ -6,7 +6,6 @@ local latest=root..'/latest'
 local staging=root..'/staging'
 local previous=root..'/previous'
 local reserve=C.recorderStorageReserve
--- Keep enough room to stage the next recording before releasing this one.
 local captureReserve=reserve+C.recorderStartHeadroom
 local minAllocation=500 -- CC:Tweaked writable mounts charge at least this per file/directory.
 local maxNormal,maxCritical=C.recorderNormalQueue,C.recorderCriticalQueue
@@ -27,7 +26,6 @@ local streams={'pose','control','motors','motor_health','balloons','burners','ra
 local known={}
 for _,name in ipairs(streams) do known[name]=true end
 local function utc() return os.epoch and os.epoch('utc') or nil end
--- Locally selected commit, never the current remote main.
 local function commitHash(value)
  if type(value)=='string' and #value==40 and not value:find('[^0-9a-fA-F]') then return value:lower() end
  return 'unknown'
@@ -290,14 +288,24 @@ local function write(path,s)
  local ok,err=pcall(h.write,s);local closed,why=pcall(h.close)
  assert(ok,err);assert(closed,why)
 end
-local function json(v) return textutils.serializeJSON(v) end
+local function json(v)
+ local ok,result=pcall(textutils.serializeJSON,v)
+ if ok then return result end
+ if not tostring(result):find('repeated entries',1,true) then error(result) end
+ local function detach(x,stack)
+  if type(x)~='table' then return x end
+  assert(not stack[x],'Recorder data contains a cycle');stack[x]=true
+  local out={};for k,w in pairs(x) do out[k]=detach(w,stack) end
+  stack[x]=nil;return out
+ end
+ return textutils.serializeJSON(detach(v,{}))
+end
 persistManualStop=function(id)
  fs.makeDir(root)
  local free=fs.getFreeSpace(root)
  assert(free=='unlimited' or type(free)=='number' and free>=reserve+math.max(#id,minAllocation),'Recorder storage reserve reached')
  local tmp=stopMarker..'.tmp'
  write(tmp,id)
- -- The old marker belongs to a different, already stopped recording.
  if fs.exists(stopMarker) then fs.delete(stopMarker) end
  fs.move(tmp,stopMarker)
 end
@@ -383,7 +391,6 @@ end
 local function schema()
  return {version=1,replayContextVersion=1,exactAliasesVersion=3,revisionRefsVersion=1,format='jsonl',time='seconds since Core session boot',utc='Unix milliseconds',unknown='omitted',streams=streams,units={pose='blocks, degrees, seconds, blocks/s, degrees/s',motors='RPM',burners='m3',radar='blocks',physics='API native mass and inertia',timing='seconds'}}
 end
--- JSON object key order is not a property of the recorded values.
 local function sameMetadata(a,b)
  if type(a)~=type(b) then return false end
  if type(a)~='table' then return a==b end
@@ -422,7 +429,6 @@ local function appendSegment(a,m)
    bootUtc=bootUtc,computerId=os.getComputerID and os.getComputerID() or nil,
    previousRecordingFound=m~=nil}
   if old~='unknown' and a.gitCommit~='unknown' then restart.commitChanged=old~=a.gitCommit end
-  -- Keep metadata in the manifest even if event flushing fails.
   segment.restart=restart
   if a.restartRow then a.restartRow.data.details=snapshot(restart);a.restartRow=nil end
  end
@@ -498,7 +504,6 @@ local function hasSpace(a,stage,required)
   a.storage.pauseCount=(a.storage.pauseCount or 0)+1
   a.storage.pausedAt=utc()
   a.error='Recorder storage reserve reached; retrying'
-  -- Best effort once per pause, not a write on every low-space tick.
   pcall(saveManifest,a,latest)
  end
  return false
@@ -511,8 +516,11 @@ local function rotate(a)
  segments[#segments+1]=nextSegment
  local removed
  if #segments>segmentLimit then
-  local victim=1
-  for i=1,#segments-1 do if not segments[i].pinned then victim=i;break end end
+  local victim=1;local priority=math.huge
+  for i=1,#segments-1 do
+   local seg=segments[i];local rank=(seg.flight and 2 or 0)+(seg.pinned and 1 or 0)
+   if rank<priority then victim=i;priority=rank end
+  end
   removed=table.remove(segments,victim)
  end
  local oldWritten,oldEvicted,oldBytes,oldCount=a.written,a.evicted,a.evictedBytes,a.evictedSegments
@@ -552,7 +560,9 @@ local function flush(a)
    local seg=a.detailSegments[#a.detailSegments]
    if row.stream=='events' then
     local event=row.data.event or ''
-    if type(event)=='string' and (event:match('^safety%.') or event=='runtime.worker_failed' or event=='flight.no_progress') then
+    local details=row.data.details or {};local phase=details.phase
+    if event=='flight.motion_sample' and phase and phase~='HOLD' and phase~='ARRIVED' and phase~='FAULT' and phase~='STANDBY' then seg.flight=true end
+    if type(event)=='string' and (event:match('^safety%.') or event=='runtime.worker_failed' or event=='flight.no_progress' or event=='flight.phase_changed') then
      seg.pinned=true;seg.pinNext=true
      local prev=a.detailSegments[#a.detailSegments-1];if prev then prev.pinned=true end
     end

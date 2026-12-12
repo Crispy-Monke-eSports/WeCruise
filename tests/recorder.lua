@@ -306,3 +306,15 @@ assert(R.stopManual());R.tick();assert(manifest().completed)
 now=125;package.loaded.domination_recorder=nil;R=require('domination_recorder');R.configureManualRecovery({},{});R.tick()
 assert(R.status().status=='COMPLETED' and R.status().canStart and not R.status().canStop)
 print('Manual recorder lifecycle, durable stop, restart provenance and strict repeated-reference serialization passed')
+
+-- A prolonged HOLD must not evict the available flight detail first.
+C.recorderSegmentBytes=1;C.recorderSegmentLimit=3
+package.loaded.domination_recorder=nil;R=require('domination_recorder');now=200
+R.begin('flight-retention',{},{},{},false)
+for i=1,8 do
+ now=now+.25;R.event('flight.motion_sample',{phase=i<=2 and 'ALIGN' or 'HOLD'})
+ R.record('pose',{x=i,y=185,z=0,speed=0});R.tick()
+end
+local retained=manifest();local activeCount=0
+for _,seg in ipairs(retained.detailSegments) do if seg.flight then activeCount=activeCount+1 end end
+assert(activeCount==2,'parked recording preserves flight segments')

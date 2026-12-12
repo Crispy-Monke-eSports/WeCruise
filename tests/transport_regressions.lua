@@ -145,3 +145,15 @@ assert(limited.radarHold and limited.brakeOnly and not limited.emergencyBrake an
 h.radar.groups.up.ready=false
 local danger=V.protect(h,motion);assert(danger.emergencyBrake and danger.radarHold)
 print('PASS: departure reserve pause and independent vertical clearance')
+
+-- Long-trip terminal error was almost entirely lateral, not fore/aft.
+local F=require('domination_control')
+local q=H.pose({x=4999.3003,z=4999.8833,y=130,heading=180,time=50,dt=.1,poseValid=true,hasPoseInterval=true,pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vxWorld=0,vzWorld=0})
+H.scan(q,70)
+local correction={x=5000,z=5000,y=130,heading=180,arrivalX=5000,arrivalZ=5000,arrivalHeading=180,arrivalPrecision=true,arrivalCorrection=true,descentLimit=0,climbLimit=.35}
+local qualified=V.protect(q,correction)
+assert(qualified.arrivalSideRPM==128 and qualified.speedLimit<=C.arrivalPrecisionSpeed and not qualified.radarHold)
+local controller=F.new();local out,diag
+for i=1,40 do out,diag=F.step(controller,q,correction,{}) end
+assert(math.abs(out.T1)>24 and math.abs(out.T1)<=128,'lateral correction has independent sufficient authority')
+q.radar.groups.port.ready=false;assert(not V.protect(q,qualified).arrivalSideRPM,'lost evidence revokes side boost')

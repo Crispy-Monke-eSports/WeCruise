@@ -61,7 +61,7 @@ function K.protect(s,g)
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
- safe.turnSideAuthorized=nil;safe.axisLimits=nil;safe.safetyResult=nil;safe.sweepSpeedLimit=nil;safe.sweepSpeedLimited=nil
+ safe.turnSideAuthorized=nil;safe.arrivalSideRPM=nil;safe.axisLimits=nil;safe.safetyResult=nil;safe.sweepSpeedLimit=nil;safe.sweepSpeedLimited=nil
  if not g.radarHold then safe.radarHoldReason=nil end
  local brake=P.stopDistance
  local motion=s.motionBounds or {}
@@ -72,7 +72,6 @@ function K.protect(s,g)
  local turn=math.abs(A.angle(heading,s.heading))>2 or g.alignTurn or yaw>.5
  local radius=gaps.radius or 80
  local limit=10+brake(speed,P.brake(s,true),C.brakeDelay)
- -- A moving ship has unknown relative velocity: never use the more
  for n,hit in pairs(r and r.hits or {}) do
   if G.group(n)=='fore' and hit.kind=='ship' then limit=math.max(limit,radius+25+brake(speed,P.brake(s),C.brakeDelay)) end
  end
@@ -80,7 +79,6 @@ function K.protect(s,g)
  local upLimit=4+brake(upSpeed,C.climbBrake*P.factor(s),1)
  if f then
   local a=P.brake(s)
-  -- Detour preparation room is relevant to observed terrain, not the
   local allForeClear=r and r.readings~=nil
   if allForeClear then for n in pairs(G.layout) do if G.group(n)=='fore' then
    local row=r.readings[n];if not row or row.kind~='NO RETURN' then allForeClear=false;break end
@@ -123,6 +121,10 @@ function K.protect(s,g)
    and not turn and f and p and t and b and math.min(f,p,t,b)>=10+correctionDistance then
    safe.precisionDriveLimit=math.min(C.precisionMax,C.arrivalPrecisionRPM+math.ceil((correctionDistance-.5)*24))
   end
+  if g.arrivalCorrection and correctionDistance>.20 and low and low>=C.takeoffClearance and speed<C.arrivalPrecisionSpeed
+   and not turn and not s.brakeUnavailable and P.physics(s) and f and p and t and b and math.min(f,p,t,b)>=10+correctionDistance then
+   safe.arrivalSideRPM=128
+  end
   local along=P.body(s,g.arrivalX-s.x,g.arrivalZ-s.z)
   local dist=A.norm(g.arrivalX-s.x,g.arrivalZ-s.z)
   local matches=A.finite(g.x) and A.finite(g.z) and A.norm(g.x-g.arrivalX,g.z-g.arrivalZ)<.01
@@ -150,7 +152,6 @@ function K.protect(s,g)
    safe.sideManeuverSpeed=P.stopSpeed(math.min(math.abs(side),sideGap-10),P.brake(s,false,'side'),C.brakeDelay)
    safe.reverseAuthorized=true
    if not turn and forward<=0 then limit=10+brake(math.max(0,along),P.brake(s,true),C.brakeDelay) end
-   -- The signed axis speed caps above replace a forward-only cap.
    safe.speedLimit=math.min(g.speedLimit or math.huge,C.localManeuverSpeed)
    safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.localManeuverRPM,C.localManeuverRPM)
   end
@@ -167,7 +168,6 @@ function K.protect(s,g)
   else
    local dist=A.norm(s.x-o.x,s.z-o.z)
    local outward=dist>.01 and ((s.x-o.x)*vx+(s.z-o.z)*vz)/dist or speed
-   -- Do not permit a commanded search to coast past its authorized disk.
    if outward>0 and dist+brake(speed,P.brake(s),C.brakeDelay)>=r then searchBlocked=true end
    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.searchSpeed)
    safe.precisionDriveLimit=math.min(safe.precisionDriveLimit or C.searchRPM,C.searchRPM)
@@ -200,12 +200,15 @@ function K.protect(s,g)
     safe.speedLimit=math.min(safe.speedLimit or math.huge,cap or C.approachDescentSpeed)
     if not cap then safe.transitDescent=nil;safe.transitGlide=nil;safe.descentLimit=0;safe.y=math.max(s.y,safe.y) end
    end
-   concurrentBlocked=concurrentBlocked or (not glide and not g.curvedApproach and speed>C.approachDescentSpeed+.15) or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
+   local overspeed=not glide and not g.curvedApproach and speed>C.approachDescentSpeed+.15
+   if overspeed and g.travel and g.fullCruise and not g.alignTurn and not g.avoidance and turnAngle<=C.alignExit then
+    safe.speedLimit=math.min(safe.speedLimit or math.huge,C.approachDescentSpeed)
+    safe.transitDescent=nil;safe.descentLimit=0;safe.y=math.max(s.y,safe.y);overspeed=false
+   end
+   concurrentBlocked=concurrentBlocked or overspeed or low and low<math.max(0,s.y-g.y)+C.maneuverMinClearance
   elseif g.climbTransit then
    concurrentBlocked=concurrentBlocked or turnAngle>(g.departureCurve and 25 or C.alignExit)
     or vy<-.10 or not (departLift and departLift.headroom>0 or departRetained)
-   -- Straight climb's reserve-dependent speed is a soft reduction, not a
-   -- reason to emergency-stop. All signed physical margins still apply.
    if not departRetained then
     safe.speedLimit=math.min(safe.speedLimit or math.huge,g.departureCurve and C.approachDescentSpeed or P.departureSpeed(s))
    end
@@ -255,9 +258,6 @@ function K.protect(s,g)
    port=brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)+cross*mainStop,
    starboard=brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)+cross*mainStop}
   safe.sweepMargins={}
-  -- Invert the same live sweep constraints before they become a hard stop.
-  -- Keep the physical guard below unchanged. A five-block planning reserve
-  -- and comfort deceleration act on the reference, not the emergency cap.
   local comfort=math.min(C.approachComfortDecel,P.brake(s))
   local sweepCap=math.huge
   for _,n in ipairs({'fore','aft','port','starboard'}) do
@@ -282,7 +282,6 @@ function K.protect(s,g)
    safe.sweepSpeedLimited=sweepCap<requested-1e-6 or nil
    safe.approachSpeedTarget=math.min(requested,sweepCap)
   end
-  -- Revalidate vertical profile independently of the tangent.
   local terrainY=r and r.ready and r.kind=='terrain' and A.finite(r.surfaceRefY) and r.surfaceRefY+C.dynamicCruiseBuffer+C.approachTerrainMargin
   if terrainY and A.finite(safe.y) and terrainY>safe.y then safe.y=terrainY;safe.descentLimit=0 end
   if A.finite(safe.y) and safe.y>s.y+.5 then
@@ -346,9 +345,8 @@ function K.protect(s,g)
    or (serviceMarginLost or not f or f<limit) and 'FORWARD_STOPPING_MARGIN' or (not b or b<4+brake(rearward,P.brake(s,false,'aft'),C.brakeDelay)) and 'AFT_STOPPING_MARGIN'
    or (not p or p<4+brake(portSpeed,P.brake(s,false,'port'),C.brakeDelay)) and 'PORT_STOPPING_MARGIN'
    or (not t or t<4+brake(starboardSpeed,P.brake(s,false,'starboard'),C.brakeDelay)) and 'STARBOARD_STOPPING_MARGIN' or 'VERTICAL_OR_MANEUVER_CLEARANCE'
-  safe.precisionDriveLimit=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
+  safe.precisionDriveLimit=nil;safe.arrivalSideRPM=nil;safe.reverseAuthorized=false;safe.reverseCorrection=false;safe.overlapTurn=nil;safe.overlapBrake=nil;safe.curvedApproach=nil;safe.curveClimb=nil
   safe.x,safe.z,safe.heading=s.x,s.z,s.heading;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.brakeOnly=true;safe.radarHold=true;safe.rotationBlocked=true
-  -- A blocked planned sweep is not proof of an imminent collision.
   local replan=not evidenceLoss and not physicalRisk and speed<=.3 and yaw<=.25 and upSpeed<=.25 and downSpeed<=.25
    and (rotating or curveBlocked) and not (overlapBlocked or concurrentBlocked or localBlocked or searchBlocked or g.reverseCorrection)
   local verticalOnly=concurrentBlocked and (g.climbTransit or g.departureTurn) and not g.transitDescent
@@ -357,10 +355,6 @@ function K.protect(s,g)
   local serviceStop=curveResourceBlocked and not curveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
    and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)
-  -- A future planned sweep is not an imminent collision. Only a clear,
-  -- near-straight static corridor with a verified service stopping margin
-  -- may use ordinary braking; unknown evidence, actual yaw, dynamic contacts
-  -- and exhausted physical margins keep the original emergency protection.
   local sweepServiceStop=sweepBlocked and not otherCurveBlocked and not evidenceLoss and not physicalRisk and not rotating
    and not concurrentBlocked and not overlapBlocked and not localBlocked and not searchBlocked and not g.reverseCorrection
    and yaw<=.25 and turnAngle<=5 and f>=10+brake(forward,P.brake(s,false,'fore'),C.brakeDelay)

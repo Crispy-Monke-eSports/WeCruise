@@ -21,7 +21,6 @@ function G.localAltitude(s,d,heading)
  local y=math.max(s.y,s.radar.surfaceRefY+C.takeoffClearance+1,V.floorY(s))
  if y>=C.cruiseY or gaps.up<5+y-s.y then return nil end
  if headingChange>C.localManeuverHeading then
-  -- The local leg includes a final swept turn, so use the full turn
   if not gaps.radius then return nil end
   for _,n in ipairs({'fore','aft','port','starboard'}) do
    if gaps[n]<gaps.radius+10+distance then return nil end
@@ -135,7 +134,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  end
  local function abort(reason,soft,qualificationPause)
   Path.releaseLeg(m,'TERMINAL',reason);m.approachExecution=nil;m.approachCurveReadySince=nil
-  -- Pause altitude is independent of the planned transit height.
   if not qualificationPause then m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1 end
   local g=hold(reason,soft)
   if (m.approachCurveAttempts or 0)>=C.approachCurveRetries or dist<C.approachCurveMinDistance then
@@ -192,7 +190,9 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   local lead=math.min(dist*.35,math.max(30,P.stopDistance(s.speed,math.min(brake,C.approachComfortDecel),C.brakeDelay)))
   local plan=Path.choose(s,{x=d.x,z=d.z,heading=m.arrivalHeading},{radii={radius,48,64,96,128,preferred,preferred*1.25},
    maximum=maximum,yawRate=yaw,brake=brake,delay=C.brakeDelay,mainRPM=P.approachMainRPM(s),leads={0,lead*.5,lead},verticalSeconds=verticalSeconds,finalSeconds=finalSeconds,directSeconds=direct})
-  if not plan or plan.estimatedSeconds>direct+C.approachCurveTimeAllowance then return nil,plan and 'TIME_COST' or 'NO_FEASIBLE_PATH' end
+  if not plan then return nil,'NO_FEASIBLE_PATH' end
+  local rollingTurn=s.speed>1 and math.abs(A.angle(m.arrivalHeading,s.heading))>=45 and plan.entrySpeed>=s.speed*.7
+  if plan.estimatedSeconds>direct+C.approachCurveTimeAllowance+(rollingTurn and 90 or 0) then return nil,'TIME_COST' end
   return plan
  end
  if not active then
@@ -262,7 +262,6 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  end
  return checked
 end
--- REALIGN may be unable to turn even when the ship is stationary and
 local function realignEscape(m,s,g)
  if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.liftHold or m.localManeuver or m.siteSearch then
   m.realignBlockedSince=nil;m.realignEscape=nil;return nil
@@ -347,7 +346,6 @@ local function realignEscape(m,s,g)
  if protected.radarHold or protected.radarClimbBlocked then return stop('vertical escape rejected by live guard') end
  return escape
 end
--- Use the same path geometry and regulator as arrival, but join the
 local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  if m.localManeuver or m.testFlight or m.siteSearch or m.avoid or m.avoidBlocked or m.liftHold
   or m.departCurveComplete or dist<160 or s.poseValid~=true or s.hasPoseInterval~=true then return nil end
@@ -458,7 +456,6 @@ function G.navigate(M,m,s,gas)
   end
   if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
- -- Admission may precede the first fresh radar scan. Reconsider a
  if m.phase=='DEPART' and m.distanceTotal and m.distanceTotal<=1 and dist<=1
   and not m.testFlight and not m.departBraking and ground and R.clearances(s).ready
   and P.physics(s) and not s.brakeUnavailable and s.speed<=C.arrivalAlignSpeed then
@@ -549,14 +546,12 @@ function G.navigate(M,m,s,gas)
    return profile(s,g,false)
   end
  end
- -- REALIGN is departure/reacquisition, distinct from arrival ALIGN.
  local course=dist>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading
  local courseError=math.abs(A.angle(course,s.heading))
  if m.localManeuver and (m.phase=='ALT_HOLD' or m.phase=='CRUISE') then
   if dist<=1 and s.speed<.3 then
    m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil
   elseif dist>C.localManeuverDistance then
-   -- Drift outside the certified local maneuver: reacquire normally.
    m.localManeuver=nil;g.localManeuver=nil;m.routeMode=nil;m.effectiveCruiseY=C.cruiseY
    m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,math.max(s.y,C.cruiseY));m.departSettled=nil
    m.phase='DEPART';m.message='Local maneuver exceeded bounds - reacquiring route'
@@ -643,7 +638,6 @@ function G.navigate(M,m,s,gas)
    m.phase=approachingCeiling and 'ALT_HOLD' or 'CRUISE'
    m.message=approachingCeiling and 'Cruise with altitude control' or 'Adaptive cruise'
    g.y=approachY;g.travel=true;g.fullCruise=not m.arrivalReposition;g.cruiseAltitudeHold=not m.arrivalReposition;g.preferGas500=false
-   -- The curve is now planned at cruise speed, before any braking.
    local lowY=G.approachHeight(s,floor,ground)
    local glideLift=P.lift(s)
    local glideCap=glideLift and glideLift.headroom>=P.reserveRequired(s,false)+2 and P.departureSpeed(s) or C.approachDescentSpeed

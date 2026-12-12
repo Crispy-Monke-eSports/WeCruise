@@ -8,7 +8,6 @@ local State=require('domination_state')
 local Estimator=require('domination_estimator')
 local Test=require('domination_test_flight');local Mix=require('domination_mixer')
 local S={};S.__index=S
--- Never trust a marker on an incoming goal. Only Core's current authorized
 local function experimentalMode(g,ctx,h,now,intent)
  if g and ctx.movementAuthorized and not ctx.faultLatched and not ctx.bootResume
   and not ctx.holdPending and not ctx.recovery and not h.blockDrive and not h.gyroFault
@@ -23,7 +22,6 @@ local function experimental(g,ctx,h,now,intent)
  return g.testActuation
 end
 function S.liftRecovery(previous,pose,intent,ctx,now)
- -- A campaign label is not an actuator override. Only a live, authorized
  if experimentalMode(intent and intent.goal,ctx,ctx.health or {},now,intent) then return nil end
  return V.liftRecovery(previous,pose,intent,ctx,now)
 end
@@ -43,7 +41,6 @@ local function capabilityHold(pose,safe)
 end
 local function recoveryGoal(p,ctx)
  local y=ctx.recovery and ctx.recovery.y or ctx.resumeAltitude or p.y
- -- The first sample has no verified velocity; never command counterthrust
  if ctx.activeRoute and not ctx.faultLatched and not ctx.holdPending and p.hasPoseInterval~=false then
   return V.recoveryGoal(p,y)
  end
@@ -99,9 +96,6 @@ function S:evaluate(pose,intent,ctx,now)
  local safe=V.protect(pose,g)
  local mode=experimental(safe,ctx,h,now,usingIntent and intent or nil)
  if mode then reason('DESTRUCTIVE_TEST_'..mode) end
- -- An unavailable V2 interval removes ordinary movement authority. Keep
- -- the independent stabilization/recovery and braking path; this is not
- -- a switch to an older controller.
  if usingIntent and capabilityRestricted(safe,ctx) then
   reason('CAPABILITY_INTERVAL_UNAVAILABLE');safe=capabilityHold(pose,safe)
  end
@@ -146,7 +140,6 @@ function S:evaluate(pose,intent,ctx,now)
  return safe,d
 end
 function S:view() return self.last end
--- Recheck the lease at each actuator write. A newer radar scan can invalidate
 function S.valid(d,pose,generation,now,health,out)
  if not d or d.generation~=generation then return false,'GENERATION' end
  if not Estimator.fresh(pose,now) then return false,'POSE_INVALID_OR_STALE' end
@@ -154,7 +147,6 @@ function S.valid(d,pose,generation,now,health,out)
  if pose.poseRevision~=d.poseRevision then return false,'POSE_REVISION' end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
  if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and d.goal.testActuation) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
- -- Intentional crash pulses are not collision-limited. Pose freshness,
  if d.goal and d.goal.testActuation then return true end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
@@ -166,7 +158,6 @@ function S.valid(d,pose,generation,now,health,out)
      local demand=w and ({fore=w.forward,aft=-w.forward,port=w.side,starboard=-w.side})[n]
      local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
      local velocity=({fore=forward,aft=-forward,port=side,starboard=-side})[n]
-     -- Small changes far outside current motion cannot exhaust the
      if not demand or demand>1e-8 and math.max(0,velocity)+C.leaseSpeedReserve>=limit then return false,'AXIS_LIMIT_'..n end
     end
    end
@@ -183,6 +174,7 @@ function S.valid(d,pose,generation,now,health,out)
   if d.goal.arrivalAligned and A.finite(safe.arrivalApprovedY) and A.finite(d.goal.y) and safe.arrivalApprovedY>d.goal.y then return false,'ARRIVAL_FLOOR_RAISED' end
   if d.goal.arrivalAligned and not d.goal.arrivalBraking and safe.arrivalBraking then return false,'ARRIVAL_BRAKING' end
   if A.finite(safe.precisionDriveLimit) and safe.precisionDriveLimit<(d.goal.precisionDriveLimit or math.huge) then return false,'PRECISION_CAP' end
+  if d.goal.arrivalSideRPM and (safe.arrivalSideRPM or 0)<d.goal.arrivalSideRPM and (not out or math.abs(out.T1 or 0)>(safe.precisionDriveLimit or 0)) then return false,'ARRIVAL_SIDE_CAP' end
   if A.finite(safe.speedLimit) and safe.speedLimit<(d.goal.speedLimit or math.huge)-.01 then
    local w=out and Mix.wrench(out);local forward,side=P.body(pose,pose.vxWorld or 0,pose.vzWorld or 0)
    local function opposing(force,velocity) return math.abs(force)<1e-8 or math.abs(velocity)>.05 and force*velocity<0 end
@@ -197,7 +189,6 @@ end
 function S.gasGoal(pose,intent,ctx,now)
  if not Estimator.fresh(pose,now) or ctx.holdPending then return nil end
  if ctx.faultLatched or (ctx.movementAuthorized and ctx.liftRecovery and ctx.liftRecovery.generation==ctx.generation) then
-  -- Gas authority is isolated from propulsion and is fill-only. A failed
   if not pose.hasPoseInterval or pose.tilt>=4 then return nil end
   local g=ctx.faultLatched and faultRecoveryGoal(pose,ctx) or V.liftRecoveryGoal(pose,ctx.liftRecovery,intent and intent.generation==ctx.generation and now<=intent.validUntil and intent.goal or nil)
   local safe=V.protect(pose,g)
@@ -228,7 +219,6 @@ end
 function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if correcting then
   local safe=S.gasGoal(pose,latest,ctx,now)
-  -- Reconciliation itself cannot grant fill authority. Require a live
   if not safe or not increasing or safe.radarClimbBlocked or safe.testActuation
    or (not ctx.movementAuthorized and not safe.recoveryFillOnly) then return false end
   local radar=pose.radar;local gaps=R.clearances(pose)
@@ -239,7 +229,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   local safe=S.gasGoal(pose,g.transitArrest and latest or nil,ctx,now)
   return not not (increasing~=false and safe and safe.recoveryFillOnly)
  end
- -- Recovery gas has no navigation intent; Core's generation lease and
  if g and g.recoveryHold and (ctx.recovery or ctx.bootResume) then
   local safe=S.gasGoal(pose,nil,ctx,now)
   if not safe or not safe.recoveryHold then return false end
@@ -249,7 +238,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  end
  if not original or not latest or original.generation~=ctx.generation
   or not A.finite(original.validUntil) then return false end
- -- A yielding peripheral batch may cross an intent renewal. A NEW fresh
  if now>original.validUntil and (latest==original or not ctx.movementAuthorized
   or now>original.validUntil+C.gasInterval or not A.finite(latest.validUntil)
   or latest.validUntil<=original.validUntil or now>latest.validUntil
@@ -260,7 +248,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if g.testActuation then return true end
  if increasing==false and safe.motionConstraint=='CAPABILITY_INTERVAL' then return false end
  if increasing==false and V.liftDeficit(pose,safe,V.controlDiag(ctx.liftDiagnostic,pose,safe,ctx.generation,now)) then return false end
- -- Recheck after each yield: a fill plan from just before the threshold
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
  if increasing==true and safe.radarClimbBlocked then return false end
  if increasing==false and (safe.seaRecovery or safe.recoveryFillOnly
@@ -272,7 +259,6 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  end
  if increasing==true and pose.vyWorld<-.12 and not safe.radarClimbBlocked then
   local permitted=math.max(0,-V.goal(pose,safe))
-  -- Only actual arrest, not ordinary authorized sinking, can override
   if safe.arrivalBraking or safe.radarDescentBlocked or safe.seaRecovery or safe.recoveryFillOnly
    or -pose.vyWorld>math.max(.5,permitted+.15) then return true end
  end
@@ -281,15 +267,12 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   local old=V.protect(pose,g)
   if not old or old.radarDescentBlocked or not old.transitDescent then return false end
  end
- -- Revoke a materially changed vertical target before expiry as well.
  if increasing==true and A.finite(g.y) and A.finite(safe.y)
   and g.y-safe.y>C.gasGoalMatchTolerance and safe.y<pose.y then return false end
  if increasing==false and A.finite(g.y) and A.finite(safe.y)
   and safe.y-g.y>C.gasGoalMatchTolerance and safe.y>pose.y then return false end
  if increasing~=nil and not not g.recoveryFillOnly~=not not safe.recoveryFillOnly then return false end
- -- Do not keep descending toward a superseded lower target.
  if g.y and g.y<pose.y then
-  -- Compare the physical lower bound, not a slightly different buffered
   local bound=g.arrivalAligned and safe.arrivalApprovedY or safe.y
   if not A.finite(bound) or (g.arrivalAligned and bound>g.y) or (not g.arrivalAligned and bound>g.y+C.gasGoalMatchTolerance)
    or (safe.descentLimit==0 and g.descentLimit~=0)

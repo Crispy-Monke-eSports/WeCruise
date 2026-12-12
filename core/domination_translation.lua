@@ -5,7 +5,7 @@ local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,emergencyBrake,accelScale)
  local detail={};local m,t=0,0;local speedGoal,trackingGoal,destinationSpeedLimit;local cruiseBiasActive=false;local cruisePowerFraction=0;local emergencyBrakeFraction=0
- local appliedSideCap=0;local strongSide=false;local hardSpeed;local coastTravel,coastOnly,physicalBrakeGoal
+ local appliedSideCap=0;local strongSide,arrivalSide=false,false;local hardSpeed;local coastTravel,coastOnly,physicalBrakeGoal
  if g and not g.noTranslate and not health.blockDrive and not health.gyroFault and not severe then
   local ex,ez=g.x-s.x,g.z-s.z;local distance=A.norm(ex,ez)
   local model=health.flightModel
@@ -13,7 +13,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   detail.distance=distance;detail.brakeAccel=aBrake;detail.brakeDelay=C.brakeDelay;detail.brakeFactor=s.brakeFactor;detail.brakeUnavailable=s.brakeUnavailable
   detail.stoppingDistance=P.stopDistance(s.speed,aBrake,C.brakeDelay)
   local fullPowerCruise=cruise and not g.avoidance and not g.radarHold and A.finite(g.speedLimit)
-  -- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
   local pathDistance=distance
   if g.curvedApproach and A.finite(g.approachRemaining) then
    local moved=A.norm(s.x-g.approachSampleX,s.z-g.approachSampleZ)
@@ -25,11 +24,6 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   speedGoal=math.min(nominal,0.32*pathDistance,destinationSpeedLimit)
   speedGoal=math.min(speedGoal,g.speedLimit or C.referenceSpeed*math.sqrt(P.factor(s)))
   hardSpeed=speedGoal
-  -- A normal forward voyage uses drag/zero thrust for speed reductions.
-  -- Never replace the independently qualified stopping envelope with an
-  -- assumed passive deceleration. Explicit tests and precision modes keep
-  -- their original response. A conservative comfort target gives coasting
-  -- room before the hard destination/radar envelope is reached.
   coastTravel=g.travel and not g.brakeOnly and not g.radarHold and not g.avoidance
    and not g.testStage and not g.testActuation and not g.testBrakeMethod and not g.testAccelMethod
    and not g.reverseAuthorized and not g.reverseCorrection and not g.localTranslation
@@ -91,9 +85,10 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   local cap=math.min(driveCap,(g.travel or g.brakeOnly or g.localTranslation) and C.mainMax or 24)*turnScale
   local localSide=g.localTranslation and g.reverseAuthorized and not g.travel and not g.brakeOnly and not g.arrivalAligned and not g.arrivalPrecision and not g.searchMovement and not g.radarHold
   strongSide=localSide and not warning and not health.degraded and not hardFault and driveCap>0
-  local sideCap=strongSide and C.localSideRPM or math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
+  arrivalSide=g.arrivalSideRPM and not warning and not health.degraded and not hardFault and driveCap>0
+  local sideCap=strongSide and C.localSideRPM or arrivalSide and g.arrivalSideRPM or math.min(C.sideMax,(g.travel or g.brakeOnly) and 64 or 24,driveCap)
   appliedSideCap=sideCap
-  local sideGain=strongSide and C.localSideKp or (g.travel and 180 or 110)
+  local sideGain=(strongSide or arrivalSide) and C.localSideKp or (g.travel and 180 or 110)
   local precisionGain=g.arrivalPrecision and (g.precisionDriveLimit or 0)>C.arrivalPrecisionRPM and 120 or 45
   local demand=(g.travel and 120 or precisionGain)*forwardError
   if g.curvedApproach and not emergencyBrake then
@@ -130,11 +125,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
   detail.forwardDemandBeforeLimit=demand;f.previousForwardDemand=demand
   m=clamp(C.forwardSign*demand,-cap,cap)
-  -- A live speed limit is not merely a tuning target. Remove forward
   if g.travel and s.speed>=(g.curvedApproach and hardSpeed or speedGoal) then m=C.forwardSign*math.min(0,m*C.forwardSign) end
-  -- Normal speed changes use reduced forward power, then zero thrust.
-  -- Only use active service counter-thrust if the live physical stopping
-  -- envelope is being approached/exceeded, rather than a comfort target.
   local brakeGoal=coastTravel and physicalBrakeGoal or (g.curvedApproach and hardSpeed or speedGoal)
   local needsBrake=g.travel and along>0.3 and s.speed>brakeGoal+.15 and forwardError<0
   coastOnly=coastTravel and not needsBrake and along>=0
@@ -147,7 +138,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
    detail.longitudinalMode='SERVICE_BRAKE'
   end
   local sideFF=0
-  if strongSide and math.abs(sideTarget)>.001 then
+  if (strongSide or arrivalSide) and math.abs(sideTarget)>.001 then
    local gain=sideTarget>0 and C.localSideFFPositive or C.localSideFFNegative
    local dragGain=model and (sideTarget>0 and model.sidePositive or sideTarget<0 and model.sideNegative)
    if A.finite(dragGain) and not g.testStage and not emergencyBrake then
@@ -160,7 +151,7 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   end
   detail.forwardTarget=forwardTarget;detail.forwardVelocity=along;detail.sideTarget=sideTarget;detail.sideVelocity=sideVelocity;detail.sideFeedforward=sideFF
   t=clamp(C.sideSign*(sideGain*sideError+sideFF),-sideCap,sideCap)
-  if strongSide and math.abs(sideVelocity)>=math.abs(sideTarget) and t*C.sideSign*sideVelocity>0 then t=0 end
+  if (strongSide or arrivalSide) and math.abs(sideVelocity)>=math.abs(sideTarget) and t*C.sideSign*sideVelocity>0 then t=0 end
   if g.testBrakeMethod=='COAST' and g.brakeOnly then m=0;t=0 end
   if g.testBrakeMethod=='SERVICE' and g.brakeOnly and not emergencyBrake then
    m=-C.forwardSign*clamp(along*40,0,cap);t=clamp(C.sideSign*110*sideError,-sideCap,sideCap)
@@ -207,10 +198,10 @@ function M.step(f,s,g,health,dt,err,cruise,severe,hardFault,warning,driveCap,eme
   else
    f.main=slew(f.main,m,math.abs(m)<math.abs(f.main) and C.mainFall or C.mainSlew*accelScale,dt)
   end
-  if strongSide and t*f.side<=0 and math.abs(f.side)>0 and
+  if (strongSide or arrivalSide) and t*f.side<=0 and math.abs(f.side)>0 and
    math.abs(detail.sideVelocity or 0)>=math.abs(detail.sideTarget or 0) and
    f.side*C.sideSign*(detail.sideVelocity or 0)>0 then f.side=0 end
-  f.side=slew(f.side,t,strongSide and C.localSideSlew or C.sideSlew,dt)
+  f.side=slew(f.side,t,strongSide and C.localSideSlew or arrivalSide and 48 or C.sideSlew,dt)
   f.main=clamp(f.main,-driveCap,driveCap)
   f.side=clamp(f.side,-appliedSideCap,appliedSideCap)
  end

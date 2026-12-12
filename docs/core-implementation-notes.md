@@ -681,3 +681,88 @@ Validate exact mapped burner names and surveyed chamber capacities.
 **Original lines 610–610**
 
 Use the surveyed controller minimum for every path, including fill-only.
+
+## core/domination_sensors.lua (long-trip update)
+
+- Some Sable versions expose per-tick deltas, others physical rates.
+- Try the exact preflight pattern once, in this slow worker only.
+- A physics tick can be delivered late: one short derivative is low, the
+- next is high. Qualify an isolated high derivative only when the calibrated
+- native observation, the longer window AND the adjacent two-interval
+- displacement agree, with a recent independent agreement anchor. Keep raw
+- rates in telemetry; never discard an uncorroborated or sustained rate.
+- q_new * conj(q_old): world rotation, not Euler differences.
+- Independent safety envelope: take the outward component of every
+- Native pose and slow physics reads can finish on different ticks.
+
+## core/domination_collision.lua (long-trip update)
+
+- A moving ship has unknown relative velocity: never use the more
+- Detour preparation room is relevant to observed terrain, not the
+- The signed axis speed caps above replace a forward-only cap.
+- Do not permit a commanded search to coast past its authorized disk.
+- Straight climb's reserve-dependent speed is a soft reduction, not a
+- reason to emergency-stop. All signed physical margins still apply.
+- Invert the same live sweep constraints before they become a hard stop.
+- Keep the physical guard below unchanged. A five-block planning reserve
+- and comfort deceleration act on the reference, not the emergency cap.
+- Revalidate vertical profile independently of the tangent.
+- A blocked planned sweep is not proof of an imminent collision.
+- A future planned sweep is not an imminent collision. Only a clear,
+- near-straight static corridor with a verified service stopping margin
+- may use ordinary braking; unknown evidence, actual yaw, dynamic contacts
+- and exhausted physical margins keep the original emergency protection.
+
+## core/domination_translation.lua (long-trip update)
+
+- In normal cruise solve v*delay+v^2/(2*a)<=distance directly.
+- A normal forward voyage uses drag/zero thrust for speed reductions.
+- Never replace the independently qualified stopping envelope with an
+- assumed passive deceleration. Explicit tests and precision modes keep
+- their original response. A conservative comfort target gives coasting
+- room before the hard destination/radar envelope is reached.
+- A live speed limit is not merely a tuning target. Remove forward
+- Normal speed changes use reduced forward power, then zero thrust.
+- Only use active service counter-thrust if the live physical stopping
+- envelope is being approached/exceeded, rather than a comfort target.
+
+## core/domination_safety.lua (long-trip update)
+
+- Never trust a marker on an incoming goal. Only Core's current authorized
+- A campaign label is not an actuator override. Only a live, authorized
+- The first sample has no verified velocity; never command counterthrust
+- An unavailable V2 interval removes ordinary movement authority. Keep
+- the independent stabilization/recovery and braking path; this is not
+- a switch to an older controller.
+- Recheck the lease at each actuator write. A newer radar scan can invalidate
+- Intentional crash pulses are not collision-limited. Pose freshness,
+- Small changes far outside current motion cannot exhaust the
+- Gas authority is isolated from propulsion and is fill-only. A failed
+- Reconciliation itself cannot grant fill authority. Require a live
+- Recovery gas has no navigation intent; Core's generation lease and
+- A yielding peripheral batch may cross an intent renewal. A NEW fresh
+- Recheck after each yield: a fill plan from just before the threshold
+- Only actual arrest, not ordinary authorized sinking, can override
+- Revoke a materially changed vertical target before expiry as well.
+- Do not keep descending toward a superseded lower target.
+- Compare the physical lower bound, not a slightly different buffered
+
+## core/domination_recorder.lua (long-trip update)
+
+- Keep enough room to stage the next recording before releasing this one.
+- Locally selected commit, never the current remote main.
+- The old marker belongs to a different, already stopped recording.
+- JSON object key order is not a property of the recorded values.
+- Keep metadata in the manifest even if event flushing fails.
+- Best effort once per pause, not a write on every low-space tick.
+
+## core/domination_guidance.lua (long-trip update)
+
+- The local leg includes a final swept turn, so use the full turn
+- Pause altitude is independent of the planned transit height.
+- REALIGN may be unable to turn even when the ship is stationary and
+- Use the same path geometry and regulator as arrival, but join the
+- Admission may precede the first fresh radar scan. Reconsider a
+- REALIGN is departure/reacquisition, distinct from arrival ALIGN.
+- Drift outside the certified local maneuver: reacquire normally.
+- The curve is now planned at cruise speed, before any braking.

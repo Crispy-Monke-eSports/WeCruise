@@ -6,7 +6,6 @@ local function vectorCall(fn)
  local ok,x,y,z=pcall(function() return A.xyz(fn()) end)
  if ok then return x,y,z end
 end
--- Some Sable versions expose per-tick deltas, others physical rates.
 local function choose(key,mode,raw,reference,angular,valid)
  if mode=='pose' or not raw then return reference,'pose' end
  local state=S[key] or {};S[key]=state
@@ -43,7 +42,6 @@ function S.pollPressure(s)
  local ok,p=pcall(aero.getAirPressure,s.nativePosition)
  local measuredAt=s.time
  if not ok or not A.finite(p) or p<0 then
-  -- Try the exact preflight pattern once, in this slow worker only.
   ok,p=pcall(function()
    local pose=sublevel.getLogicalPose();measuredAt=os.clock()
    return aero.getAirPressure(pose.position)
@@ -85,16 +83,11 @@ local function continuity(key,mode,chosen,source,native,reference,window,stamp,p
  if agree then state.lastNative=native;state.agreementAt=stamp end
  return chosen,source,agree and 'AGREEMENT' or 'DISAGREEMENT'
 end
--- A physics tick can be delivered late: one short derivative is low, the
--- next is high. Qualify an isolated high derivative only when the calibrated
--- native observation, the longer window AND the adjacent two-interval
--- displacement agree, with a recent independent agreement anchor. Keep raw
--- rates in telemetry; never discard an uncorroborated or sustained rate.
 local function pairedLinearSpike(native,reference,window,paired,stamp,poseTime,dt,valid)
  local state=S.linear
  if not state then return false end
  if not valid or not native or not stamp or math.abs(stamp-poseTime)>.10 then
-  state.qualifiedNative=nil;state.qualifiedAt=nil;return false
+  state.qualifiedNative=nil;state.qualifiedAt=nil;state.lastRawLow=nil;return false
  end
  local mag=A.norm(native[1],native[2],native[3]);local raw=A.norm(reference[1],reference[2],reference[3])
  local function agrees(v,tolerance)
@@ -105,16 +98,17 @@ local function pairedLinearSpike(native,reference,window,paired,stamp,poseTime,d
  local old=state.qualifiedNative;local elapsed=state.qualifiedAt and stamp-state.qualifiedAt
  local stable=old and elapsed and elapsed>=0 and elapsed<=.35+1e-8 and agrees(old,math.max(.06,mag*.15))
  local dot=native[1]*reference[1]+native[2]*reference[2]+native[3]*reference[3]
- local isolated=mag>.15 and raw>=1.45*mag and raw<=3*mag and dot>=.97*mag*raw
-  and dt<=.11 and stable and windowOK and pairOK and not state.lastHighSpike
+ local isolated=mag>.15 and raw>=1.45*mag and raw<=4.2*mag and dot>=.97*mag*raw
+  and dt<=.11 and stable and windowOK and (pairOK or dt<=.055 and state.lastRawLow) and not state.lastHighSpike
  if agrees(reference,math.max(.06,mag*.18)) or (windowOK and pairOK and raw<1.45*mag) then
   state.qualifiedNative=native;state.qualifiedAt=stamp;state.lastHighSpike=false
  elseif raw>=1.45*mag then state.lastHighSpike=true end
- return not not isolated
+ state.lastRawLow=mag>.15 and raw<.75*mag
+ return not not isolated, pairOK
 end
 function S.resetPose()
  S.previous=nil;S.poseWindow=nil;S.bodyAgreement=nil
- for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil;S[key].qualifiedNative=nil;S[key].qualifiedAt=nil;S[key].lastHighSpike=nil end end
+ for _,key in ipairs({'angular','linear'}) do if S[key] then S[key].lastNative=nil;S[key].agreementAt=nil;S[key].qualifiedNative=nil;S[key].qualifiedAt=nil;S[key].lastHighSpike=nil;S[key].lastRawLow=nil end end
 end
 function S.bodyEvidence(row,s,started,finished)
  local result={quality='UNKNOWN',source='CFC_BODY_STATE',started=started,finished=finished,usableForMotion=false}
@@ -219,7 +213,6 @@ function S.sample()
  local dt=valid and s.dt or 0.05
  local pr,vr={0,0,0},{0,0,0}
  if valid then
-  -- q_new * conj(q_old): world rotation, not Euler differences.
   local x,y,z=A.rotation(A.mul(s.q,A.conj(prev.q)))
   pr={x/dt,y/dt,z/dt};vr={(s.x-prev.x)/dt,(s.y-prev.y)/dt,(s.z-prev.z)/dt}
  end
@@ -248,7 +241,7 @@ function S.sample()
  lr,s.linearSource,ln=choose('linear',C.nativeLinear,vx and {vx,vy,vz},vr,false,valid)
  ar,s.angularSource,s.angularQuality=continuity('angular',C.nativeAngular,ar,s.angularSource,an,pr,windowAngular,angularTime,poseTime,valid)
  lr,s.linearSource,s.linearQuality=continuity('linear',C.nativeLinear,lr,s.linearSource,ln,vr,windowLinear,linearTime,poseTime,valid)
- local timingSpike=pairedLinearSpike(ln,vr,windowLinear,pairedLinear,linearTime,poseTime,dt,valid)
+ local timingSpike,pairOK=pairedLinearSpike(ln,vr,windowLinear,pairedLinear,linearTime,poseTime,dt,valid)
  if timingSpike then
   lr=ln;s.linearSource='native (paired pose timing)';s.linearQuality='TIMING_SPIKE';s.pairedLinear=pairedLinear
  end
@@ -259,7 +252,6 @@ function S.sample()
  S.bodyAgreement=selected.state
  if selected.linear then lr=selected.linear;s.linearSource='CFC_QUALIFIED';s.linearQuality='AGREEMENT' end
  if selected.angular then ar=selected.angular;s.angularSource='CFC_QUALIFIED';s.angularQuality='AGREEMENT' end
- -- Independent safety envelope: take the outward component of every
  local bounds={speed=0,fore=0,aft=0,port=0,starboard=0,up=0,down=0,yaw=0,rate=0}
  local h=math.rad(s.heading);local sh,ch=math.sin(h),math.cos(h)
  local function motion(v)
@@ -279,7 +271,7 @@ function S.sample()
  if valid then
   if not timingSpike then motion(vr) end
   rotation(pr);motion(ln);rotation(an);motion(windowLinear);rotation(windowAngular)
-  if timingSpike then motion(pairedLinear) end
+  if timingSpike and pairOK then motion(pairedLinear) end
  end
  s.motionBounds=bounds
  s.pitchRate,s.yawRate,s.rollRate=A.rot(A.conj(s.q),ar[1],ar[2],ar[3])
@@ -289,7 +281,6 @@ function S.sample()
  s.discontinuity=prev~=nil and not valid
  s.pressureAge=S.pressureTime and math.max(0,os.clock()-S.pressureTime) or nil
  s.pressure=s.pressureAge and s.pressureAge<3 and S.pressure or nil
- -- Native pose and slow physics reads can finish on different ticks.
  s.observedAt=os.clock()
  S.previous=s;return s
 end

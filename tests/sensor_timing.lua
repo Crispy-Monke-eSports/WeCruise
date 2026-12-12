@@ -46,3 +46,13 @@ step(.25,native*.6);g=step(.1,native*2)
 assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and g.motionBounds.speed<7 and g.poseLinearZ>13,'350 ms paired timing signature from return flight')
 g=step(.1,native*2);assert(g.motionBounds.speed>13,'persistent high derivative remains authoritative')
 print('PASS: inclusive paired timing boundary')
+
+-- Long-trip physics batches: three or four ticks arrive in one 50 ms read.
+for _,n in ipairs({3,4}) do
+ S.resetPose();native=7.56;step(.1,0)
+ for i=1,6 do step(.05,native) end
+ for i=1,n-1 do step(.05,0) end
+ g=step(.05,native*n)
+ assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and g.motionBounds.speed<8,'corroborated '..n..'-tick batch')
+ g=step(.05,native*n);assert(g.motionBounds.speed>native*n-.001,'persistent high derivative remains conservative')
+end
