@@ -36,3 +36,13 @@ native=12.99;g=step(.05,12.99);assert(g.motionBounds.speed>12.9)
 -- Missing independent native evidence: keep the raw derivative.
 sublevel.getLinearVelocity=nil;g=step(.05,20);assert(g.motionBounds.speed>19.9)
 print('PASS: paired timing spikes, persistent disagreement and genuine acceleration')
+
+-- Return-flight signature at 406.70: one 250 ms sample followed by 100 ms.
+-- Exact decimal thresholds must be inclusive despite binary floating point.
+sublevel.getLinearVelocity=function()return {x=0,y=0,z=native} end
+S.resetPose();now=405.75;z=0;native=6.55;S.sample()
+for i=1,6 do step(.1,native) end
+step(.25,native*.6);g=step(.1,native*2)
+assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and g.motionBounds.speed<7 and g.poseLinearZ>13,'350 ms paired timing signature from return flight')
+g=step(.1,native*2);assert(g.motionBounds.speed>13,'persistent high derivative remains authoritative')
+print('PASS: inclusive paired timing boundary')

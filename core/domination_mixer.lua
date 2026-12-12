@@ -330,6 +330,7 @@ end
 local function solveMainPolygon(d,op,out)
  local side=signedForce('T1',out.T1 or 0)
  local yaw=(op.initialYaw or d.yaw)-side*op.yawSide
+ if op.forwardOnly then yaw=clamp(yaw,-d.forward,d.forward) end
  local common=d.forward*C.forwardSign;local diff=yaw*C.yawSign
  local l1,h1=bounds('M1',op,out);local l2,h2=bounds('M2',op,out)
  local best,bestScore,seen=nil,nil,{}
@@ -489,7 +490,7 @@ function M.allocate(d,op)
  for _,n in ipairs(lift) do if fixed[n]~=nil then op.liftOverrides[n]=fixed[n] end end
  op.yawSide=M.sideYawCoefficient(op.pose)
  op.curveDrive=not not (op.curveDrive and not op.brakeFirst and not next(fixed) and d.forward>0 and available('M1',op) and available('M2',op))
- op.forwardOnly=not not (op.forwardOnly and not op.brakeFirst and not next(fixed) and d.forward>0 and available('M1',op) and available('M2',op))
+ op.forwardOnly=not not (op.forwardOnly and not op.brakeFirst and not next(fixed) and d.forward>=0 and available('M1',op) and available('M2',op))
  local out,scale,limited=liftProjection(d,op,fixed)
  set(out,'T1',fromForce('T1',d.side*C.sideSign),op)
  local sideLimited=math.abs(out.T1)<math.min(limit('T1',op),math.abs(round(fromForce('T1',d.side*C.sideSign))))

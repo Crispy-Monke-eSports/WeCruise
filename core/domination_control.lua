@@ -46,7 +46,10 @@ function F.step(f,s,g,health)
  end
  local mainCap=math.max(0,math.floor(math.min(C.mainMax,caps.main or C.mainMax,room)))
  local sideCap=math.max(0,math.floor(math.min(C.sideMax,caps.side or C.sideMax)))
- local request=Mix.demand(f.main,f.yaw,f.side,p,r,collective)
+ local mode=translationDetail.longitudinalMode
+ local forwardOnly=(mode=='COAST' or mode=='FORWARD_THRUST') and f.main*C.forwardSign>=0
+  and g and g.travel and not g.radarHold and not g.rotationBlocked and not hard and not health.degraded and math.abs(err)<=20 and s.tilt<2
+ local request=Mix.demand(f.main,forwardOnly and clamp(f.yaw,-math.abs(f.main),math.abs(f.main)) or f.yaw,f.side,p,r,collective)
  local initialYaw=request.yaw
  if assist then
   -- T1 may cover the protected yaw-rate loop's outstanding demand while
@@ -60,9 +63,6 @@ function F.step(f,s,g,health)
  local curveDrive=g and g.curvedApproach and not g.radarHold and not g.rotationBlocked and not g.brakeOnly
   and not emergencyBrake and not hard and not severe and not health.degraded and not health.blockDrive
   and math.abs(err)<=20 and s.tilt<2 and f.main*C.forwardSign>0
- local forwardOnly=translationDetail.longitudinalMode=='FORWARD_THRUST' and f.main*C.forwardSign>0
-  and g and g.travel and not g.radarHold and not g.rotationBlocked and not warning and not hard
-  and not health.degraded and math.abs(err)<=20 and s.tilt<2
  local allocation
  out,allocation=Mix.allocate(request,{mainCap=mainCap,sideCap=sideCap,liftCap=caps.lift,available=health.availability,
   kinetic=health.kinetic,driveDisabled=health.blockDrive or health.gyroFault,bearing=health.bearing,now=health.now,rotorJournal=health.rotorJournal,rotorRevisions=health.rotorRevisions,rotorState=health.rotorState,

@@ -156,3 +156,15 @@ local Mix=require('domination_mixer')
 local cmd,allocation=Mix.allocate(Mix.demand(C.forwardSign*256,40,0,0,0,48),{mainCap=256,forwardOnly=true})
 assert(cmd.M1*C.forwardSign>=0 and cmd.M2*C.forwardSign>=0 and cmd.M1~=cmd.M2,'forward differential yaw')
 assert(math.max(math.abs(cmd.M1),math.abs(cmd.M2))>=250 and allocation.achieved.forward>0 and allocation.priority=='forward-differential','keep outer motor near full power')
+
+-- With no remaining forward power, do not manufacture a reverse/forward
+-- motor pair merely to maintain yaw while coasting.
+local idle,coast=Mix.allocate(Mix.demand(0,100,0,0,0,48),{mainCap=256,forwardOnly=true})
+assert(idle.M1==0 and idle.M2==0 and coast.priority=='forward-differential','coast must not reverse or add thrust for yaw')
+for rpm=180,0,-10 do
+ local out=Mix.allocate(Mix.demand(C.forwardSign*rpm,90,0,0,0,48),{mainCap=256,forwardOnly=true})
+ assert(out.M1*C.forwardSign>=0 and out.M2*C.forwardSign>=0,'no reversal during differential coast')
+end
+local braking=Mix.allocate(Mix.demand(-C.forwardSign*256,0,0,0,0,48),{mainCap=256,forwardOnly=true,brakeFirst=true})
+assert(braking.M1*C.forwardSign<0 and braking.M2*C.forwardSign<0,'emergency counter-thrust unchanged')
+print('PASS: no differential reversal during ordinary coast')
