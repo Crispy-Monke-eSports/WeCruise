@@ -62,7 +62,7 @@ local function valid(d)
   if d.dynamicCruise~=nil and type(d.dynamicCruise)~='boolean' then return nil,'Invalid dynamic cruise state' end
   m.dynamicCruise=d.dynamicCruise
    if d.approachTransitY~=nil then
-    if not A.finite(d.approachTransitY) or d.approachTransitY<C.minY or d.approachTransitY>C.guardY or d.approachTransitY>(m.effectiveCruiseY or C.cruiseY) then return nil,'Invalid transit approach altitude' end
+    if not A.finite(d.approachTransitY) or d.approachTransitY<C.minY or d.approachTransitY>C.guardY then return nil,'Invalid transit approach altitude' end
     m.approachTransitY=d.approachTransitY
    end
   if d.testFlight~=nil then

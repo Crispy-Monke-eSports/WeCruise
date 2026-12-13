@@ -407,7 +407,8 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  elseif s.y>=m.departY-2.5 and math.abs(s.vyWorld)<=.5 and m.reserveAvailable and lift then m.departCurveLevel=true end
  local cap=math.min(m.departCurveLevel and C.approachCurveMaxSpeed or C.approachDescentSpeed,P.approachSpeed(s))
  local corridor,why=G.turnDuringClimb(s,m.departCurveStarted and math.huge or cap+.1,q.heading)
- local qualified=(m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=(m.departCurveLevel and -.35 or -.10) and corridor
+ local levelTracking=m.departCurveLevel and m.departCurveStarted and s.tilt<2 and math.abs(s.vyWorld)<=.35 and gas and gas.ready and not gas.fault
+ local qualified=levelTracking or (m.reserveAvailable and lift or retained) and radarOK and canDepart and gas and gas.ready and s.vyWorld>=(m.departCurveLevel and -.35 or -.10) and corridor
  if not qualified then
   return pause(not radarOK and 'WAIT_RADAR' or not canDepart and 'WAIT_TAKEOFF_CLEARANCE'
    or not (gas and gas.ready) and 'WAIT_GAS' or not (m.reserveAvailable and lift or retained) and 'WAIT_LIFT_RESERVE'
@@ -420,7 +421,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
    rotationBlocked=true,departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
   g.climbLimit=math.min(g.climbLimit,.65);g.vlimit=g.climbLimit;g.descentLimit=0;return g
  end
- local reference=Path.reference(plan,q,s,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
+ local reference=Path.reference(plan,q,s,cap,P.approachYawRate(s),m.departCurveLevel and P.navigationBrake(s) or P.brake(s),C.brakeDelay,P.approachMainRPM(s))
  local speed=reference.speed
  if retained then speed=math.min(speed,s.speed) end
  local goal=profile(s,{x=q.x,z=q.z,y=retained and math.max(s.y,m.departY) or m.departY,heading=q.heading,travel=true,alignTurn=true,curvedApproach=true,
@@ -432,6 +433,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  goal.descentLimit=m.departCurveLevel and not retained and math.min(.35,goal.descentLimit) or 0
  local checked=V.protect(s,goal)
  if checked.radarHold then
+  if m.departCurveLevel then return checked end
   return V.protect(s,pause(checked.radarHoldReason or 'LIVE_GUARD'))
  end
  m.departCurveStarted=true;m.departCurvePausedAt=nil;m.departCruising=true;m.departTurnHeading=s.heading;m.departCurveStatus=retained and 'RETAINED' or 'TRACKING'

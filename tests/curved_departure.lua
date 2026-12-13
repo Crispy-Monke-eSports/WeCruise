@@ -27,6 +27,11 @@ for _,heading in ipairs({90,180,-90}) do
  s.y=190;s.vyWorld=.03
  local overshoot=step(.1)
  assert(overshoot.travel and overshoot.y==185 and not overshoot.climbTransit and overshoot.descentLimit>0,'overshoot returns to fixed cruise altitude without resetting climb cap')
+ -- Once level and tracking, a transient loss of brake prediction or
+ -- an incomplete lateral scan must not reset the departure curve.
+ s.y=185;s.vyWorld=0;s.brakeUnavailable=true;s.braking={main=0,side=0,quality='UNAVAILABLE'};s.radar.groups.port.ready=false
+ local running=step(.1,'UNKNOWN');assert(running.travel and running.departureCurve and not running.emergencyBrake and not running.radarHold,'level departure keeps rolling on unknown estimate')
+ s.brakeUnavailable=nil;s.braking=nil;H.refresh(s)
  -- Reset to a climbing state for the independent loss/recovery test.
  s.y=130;s.vyWorld=.5
  goal=step(.1,'UNKNOWN');assert(not goal.travel and m.departCurve and goal.y>=s.y,'retain geometry but revoke translation')
