@@ -145,7 +145,7 @@ function M.resume(m,s)
    m.message='Saved cruise corridor revalidated';return
   end
   m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading};m.departY=math.min(C.guardY,routeY);m.departBraking=(s.speed or 0)>.3 or nil
-  m.phase='DEPART';m.message='Reacquiring saved route - climb before rotation'
+  m.phase='DEPART';if m.balloonCruise then m.balloonCruise='FILL';m.departY=C.guardY;m.effectiveCruiseY=C.guardY end;m.message='Reacquiring saved route - climb before rotation'
  end
 end
 function M.step(m,s,gas,diag,now,searchClock)
@@ -197,10 +197,10 @@ function M.step(m,s,gas,diag,now,searchClock)
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if m.avoid or m.avoidBlocked then m.approachCurve=nil end
  if m.balloonCruise=='CRUISE' and g then
-  if m.approachTransitY or g.transitDescent or g.arrivalAligned or m.phase=='ALIGN' or m.phase=='DESCEND' or m.phase=='ARRIVED' then m.balloonCruise=nil
+  if m.approachTransitY or g.transitDescent or g.arrivalAligned or g.reverseCorrection or g.localTranslation or g.arrivalPrecision or m.approachCapture or m.phase=='ALIGN' or m.phase=='DESCEND' or m.phase=='ARRIVED' then m.balloonCruise=nil
   elseif not (g.avoidance or g.searchMovement or g.recovery or g.seaRecovery or g.radarHold) then
    g.balloonFill=true;g.descentLimit=0
-   if not g.curvedApproach then g.y=math.min(C.guardY,s.y+math.max(0,s.vyWorld)*2) end
+   if not g.curvedApproach and (g.travel or g.alignTurn) then g.y=math.min(C.guardY,s.y+math.max(0,s.vyWorld)*2) end
   end
  end
  if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then

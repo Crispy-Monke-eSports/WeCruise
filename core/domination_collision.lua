@@ -144,7 +144,7 @@ function K.protect(s,g)
  if g.balloonFill and not g.seaRecovery and not g.recovery and not g.arrivalAligned then
   local safe=advisory(s,g);local gaps=E.clearances(s);local room=4+P.stopDistance(math.max(0,s.vyWorld or 0),C.climbBrake*P.factor(s),C.ceilingBrake)
   safe.balloonFillBlocked=not A.finite(gaps.up) or gaps.up<=room or C.guardY-s.y<=room or safe.radarClimbBlocked or safe.emergencyBrake or nil
-  if safe.balloonFillBlocked then safe.climbLimit=0;safe.y=math.min(safe.y or s.y,s.y) end
+  if safe.balloonFillBlocked then safe.radarClimbBlocked=true;safe.climbLimit=0;safe.y=math.min(safe.y or s.y,s.y) end
   return safe
  end
  if g.measurementStage and (g.measurementRetry or s.brakeUnavailable or not P.physics(s) or not E.clearances(s).ready) then
