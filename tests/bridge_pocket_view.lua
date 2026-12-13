@@ -39,7 +39,7 @@ local display=screen(26,20);V.draw(display,m)
 local copy=table.concat(display.lines,'\n');assert(not copy:find('Core #',1,true) and not copy:find('KAPTEN',1,true),'normal header excludes technical labels')
 m.fresh=false;V.draw(display,m);copy=table.concat(display.lines,'\n');assert(not copy:find('185.0',1,true),'stale pose is not displayed as live')
 m.fresh=true;s.phase='FAULT';s.faultReason='motor failure';s.returning=true;s.testFlight={stage='SPEED'}
-V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('Systemfel',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
+V.draw(display,m);copy=table.concat(display.lines,'\n');assert(copy:find('N'..string.char(246)..'dstoppat',1,true) and not copy:find('Testflygning',1,true),'fault outranks secondary states')
 s.faultAckReady=false;assert(not has(V.draw(display,m),'ack_fault'),'active fault disables acknowledge')
 s.faultAckReady=true;assert(has(V.draw(display,m),'ack_fault') and not has(V.draw(display,m),'plan'),'healthy fault exposes separate acknowledgement')
 m.notice='Avvisad: Lång felorsak från Core';local b=V.draw(display,m)
@@ -71,3 +71,7 @@ for _,id in ipairs({5,6}) do
  assert(not contents:find('128',1,true) and not contents:find('27.0',1,true),'stale diagnostics localized to unknown')
 end
 print('PASS: Pocket bounds, bottom tabs, equivalent Bridges, stale plan and direct approval')
+
+m.dialog=nil;m.page='nav';m.fresh=true;m.offset=999;s.phase='HOLD';s.resumeAvailable=true;s.faultLatched=false
+local actions=V.draw(display,m);verify(26,20,actions);assert(has(actions,'resume_fault') and has(actions,'hold') and not has(actions,'plan'),'choice remains visible on every tab')
+m.fresh=false;assert(not has(V.draw(display,m),'resume_fault'))

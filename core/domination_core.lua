@@ -79,6 +79,7 @@ local function audioStatus(st)
  st.audioSilent=recovery~=nil or flight.bootResume or flight:view().returning==true
  st.announcementSchedule=Events.audioSchedule(audioSchedule,st)
  st.returning=flight:view().returning==true
+ st.emergencyStopped=flight.faultLatched;st.resumeAvailable=not flight.faultLatched and flight:view().suspended~=nil;st.interruptedDestination=flight:view().suspended and (flight:view().suspended.destination or flight:view().suspended.pending)
  return st
 end
 local restoreHold=restored and not restored.dest and restored.hold~=nil
@@ -280,6 +281,7 @@ local function stabilize()
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    recordMotionEvidence(s,g,decision,h)
+   if not stale and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -445,9 +447,10 @@ local function receive()
   end
  end
 end
-local function approveDirect(cmd)
+local function approveDirect(cmd,restoring)
  if flight.holdPending then return false,'HOLD pending' end
- local draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id)
+ local draft,msg
+ if restoring then draft,msg=flight:prepareFaultResume() else draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id) end
  if not draft then return false,msg end
  -- Revoke existing leases and fence motion/navigation while durable
  flight:clearIntent();local generation=flight.generation
@@ -467,11 +470,11 @@ local function approveDirect(cmd)
   persist()
   return false,'Direct departure superseded; holding'
  end
- if not flight:commitDirect(draft,generation) then
+ if not flight:commitDirect(draft,generation,restoring) then
   flight:hold(poseFresh(sample) and sample or nil,'Direct departure superseded',false);persist()
   return false,'Direct departure superseded; holding'
  end
- return true,'Flight planned and departure cleared'
+ return true,restoring and 'Tidigare uppdrag återställt - validerar färd' or 'Flight planned and departure cleared'
 end
 local function executeCommand(cmd)
  local ok,msg,ackReason
@@ -515,6 +518,10 @@ local function executeCommand(cmd)
   end
  elseif checkpointError then ok,msg=false,'Blackbox unavailable; repair file and restart'
  elseif flight.faultLatched then ok,msg=false,'Kvittera systemfelet först'
+ elseif cmd.command=='resume_fault' then
+  ok,msg=faultHealthReady()
+  if ok then ok,msg=approveDirect(cmd,true) end
+ elseif flight:view().suspended then ok,msg=false,'Välj fortsätt eller HOLD först'
  elseif cmd.command=='arrival.authorize_search' then
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:authorizeSearch(cmd.data,require('domination_site_search').clock()) end
  elseif cmd.command=='arrival.change_height' then

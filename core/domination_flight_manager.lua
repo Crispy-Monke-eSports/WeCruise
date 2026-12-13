@@ -3,7 +3,7 @@ local M=require('domination_mission')
 local S=require('domination_state')
 local C=require('domination_config')
 local A=require('domination_math')
-local V=require('domination_vertical')
+local V=require('domination_vertical');local X=require('domination_blackbox')
 local F={};F.__index=F
 local phases={STANDBY='STANDBY',WAIT_CLEARANCE='PLANNED',DEPART='DEPARTURE',
  REALIGN='CRUISE',CRUISE='CRUISE',ALT_HOLD='CRUISE',ALIGN='APPROACH',
@@ -20,7 +20,6 @@ function F.new(restored,loadError,savedFault)
  f.store:publish(m)
  return f
 end
--- Read-only published view; callers must not mutate it or nested tables.
 function F:view() local v=self.store:view();return v end
 function F:snapshot() return self.store:snapshot() end
 function F:contract()
@@ -59,7 +58,6 @@ function F:plan(data,pose,id)
  if ok then m.planRevision=1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
--- Recording authority is durable, distinct from accepting a flight plan.
 function F:markRecordingStarted()
  local m=self.store:snapshot()
  if not m.dest or not self:contract().movementAuthorized or m.recordingStarted~=false then return false end
@@ -95,7 +93,6 @@ function F:abortTest(pose,reason)
  local m=self.store:snapshot();if not m.testFlight or m.testFlight.stage=='ABORT' or m.testFlight.stage=='RETURN' then return false end
  require('domination_test_flight').abort(m,pose,reason);self:clearIntent();self.store:publish(m);return true
 end
--- Prepare on a private copy. Core persists this draft before publication.
 function F:prepareDirect(data,pose,id)
  if self.bootResume or self.holdPending or self.faultLatched then return nil,'Flight authority unavailable' end
  local m=self.store:snapshot()
@@ -106,9 +103,9 @@ function F:prepareDirect(data,pose,id)
  m.planRevision=1;m.departureMode='direct'
  return m
 end
-function F:commitDirect(m,generation)
+function F:commitDirect(m,generation,restoring)
  if self.generation~=generation or self.holdPending or self.bootResume or self.faultLatched then return false end
- self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.store:publish(m)
+ self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.bootResume=restoring and m.dest~=nil or false;self.store:publish(m)
  return true
 end
 function F:matches(data)
@@ -140,18 +137,26 @@ end
 function F:hold(pose,reason,clearFault)
  self.progressWatch=nil;self:clearIntent();self.bootResume=false;self.holdPending=false
  if clearFault then self.faultLatched=false;self.faultReason=nil end
- local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil
+ local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil;m.suspended=nil
  if self.faultLatched then m.phase='FAULT';m.message=self.faultReason end
  self.store:publish(m)
 end
 function F:ackFault(pose)
  if not self.faultLatched or self.holdPending then return false,'Inget aktuellt fel att kvittera' end
+ local saved=self:view().suspended
  self:hold(pose,'Fel kvitterat - håller position',true)
+ local m=self.store:snapshot();m.suspended=saved;self.store:publish(m)
  return true,'Fel kvitterat'
 end
 function F:fault(pose,reason)
  if self.faultLatched then return false end
- self.faultLatched=true;self.faultReason=reason;self:hold(pose,reason,false);return true
+ local old=self:view();local saved=old.suspended or ((old.dest or old.pending) and X.snapshot(old,true,false,nil,pose and pose.time or os.clock()))
+ self.faultLatched=true;self.faultReason=reason;self:hold(pose,reason,false)
+ local m=self.store:snapshot();m.suspended=saved or nil;self.store:publish(m);return true
+end
+function F:prepareFaultResume()
+ if self.faultLatched or self.holdPending or self.bootResume or not self:view().suspended then return nil,'No acknowledged interrupted flight' end
+ return X.restore(self:view().suspended)
 end
 function F:checkpointFailed(reason)
  self.faultReason=reason;self:setMessage(reason)
@@ -198,7 +203,6 @@ function F:arrivalLost()
  else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end
  self.store:publish(m)
 end
--- Watch meaningful progress toward the authorized target, not time in a
 local function watchProgress(self,m,s,g)
  local phase=m.phase
  local arrival=phase=='ALIGN' or phase=='DESCEND' or m.arrivalReposition or m.arrivalRecoveryY
@@ -261,9 +265,7 @@ function F:step(pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
  local stalled=watchProgress(self,m,pose,goal)
  if stalled then
-  M.hold(m,pose,'Färden pausad: ingen framgång ('..stalled.reason..')')
-  m.planRevision=nil;self.progressWatch=nil;self:clearIntent()
-  self.store:publish(m)
+  self.store:publish(m);self:fault(pose,'Ingen framgång: '..stalled.reason)
   return V.recoveryGoal(pose,pose.y),stalled
  end
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()

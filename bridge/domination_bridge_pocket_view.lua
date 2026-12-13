@@ -47,8 +47,8 @@ function V.draw(t,m)
  local s=m.status or {};local d=m.dialog;local page=m.page or 'home';local rows={}
  local compatible=m.session~=nil and s.commandVersion==commandVersion
  local allow=not not (compatible and m.fresh and not m.busy and not s.orderBusy)
- local faulted=s.phase=='FAULT' or s.faultLatched==true
- local plan=allow and not faulted and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
+ local faulted=s.phase=='FAULT' or s.phase=='ESTOP' or s.faultLatched==true;local choose=s.resumeAvailable==true and not faulted
+ local plan=allow and not faulted and not choose and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=compatible and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
  local width=w-2
@@ -97,7 +97,7 @@ function V.draw(t,m)
   elseif s.siteSearch and s.siteSearch.stage=='EXHAUSTED' then heading='Sökning avslutad'
   elseif s.testFlight and s.testFlight.stage then heading='Testflygning' end
  end
- if critical and s.phase~='ESTOP' then heading='Systemfel' end
+ if critical then heading='Nödstoppat' elseif choose then heading='Nödstopp kvitterat' end
  local phaseColor=critical and C.red or (not m.fresh or s.recovering or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.white
  -- The selected bottom tab already identifies the page. Only subviews need
  -- a distinct title. Exceptional status is visible from every page.
@@ -106,13 +106,14 @@ function V.draw(t,m)
  paint(1,1,w,1,' '..header,C.white,C.head)
  local linkText,linkColor
  if not m.fresh then linkText=m.age and 'Gamla data' or 'Ingen anslutning';linkColor=C.amber
- elseif critical and (d or (page~='home' and page~='plan')) then linkText='Systemfel';linkColor=C.red
+ elseif critical then linkText='Nödstoppat';linkColor=C.red
+ elseif choose then linkText='Välj fortsättning';linkColor=C.amber
  elseif s.recovering and (d or (page~='home' and page~='plan')) then linkText='Sensoråterhämtning';linkColor=C.amber
  elseif s.poseValid==false then linkText='Position saknas';linkColor=C.amber
  elseif not compatible then linkText='Inkompatibel version';linkColor=C.amber
  elseif s.orderBusy then linkText='Behandlar order';linkColor=C.muted end
  if linkText then paint(1,2,w,1,' '..linkText,linkColor,C.navy) end
- if d then
+ if d and not faulted and not choose then
   if d.kind=='input' or d.kind=='height' then
    wrap((d.prompt or 'Ange värde')..(d.index and ' ('..d.index..'/5)' or ''))
    local value=native(d.value or '');local cursor=#native((d.value or ''):sub(1,d.cursor or 0))
@@ -156,7 +157,7 @@ function V.draw(t,m)
  elseif page=='home' then
   row(heading,phaseColor)
   if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen färd planerad',C.muted) end
-  if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true)
+  if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true)
   elseif not s.armed and plan then action('Planera färd','plan',true,true) end
@@ -169,7 +170,7 @@ function V.draw(t,m)
  elseif page=='plan' then
   row(heading,phaseColor)
   if s.armed or s.departurePending then action('Avbryt färd / håll','hold',hold) end
-  if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true)
+  if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
   if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and s.phase~='WAIT_CAPTAIN_DECISION') end
@@ -210,7 +211,7 @@ function V.draw(t,m)
     line('Köade poster',r.queued)
     if type(r.dropped)=='table' then title('Tappade poster');local keys={};for k in pairs(r.dropped) do keys[#keys+1]=k end;table.sort(keys);for _,k in ipairs(keys) do line(k,r.dropped[k]) end end
    elseif m.detail=='diagnostic' then
-    if faulted then action('Kvittera','ack_fault',allow and s.faultAckReady==true,true);if s.faultAckBlocker then wrap(s.faultAckBlocker,C.muted) end end
+    if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted);if s.faultAckBlocker then wrap(s.faultAckBlocker,C.muted) end end
     wrap(diagnostic or 'Inget aktivt fel',warning and C.amber or C.white);line('Fas',s.phase);line('Säkerhetsläge',s.safetyMode);line('Systemläge',s.systemMode)
     local p=type(s.performance)=='table' and s.performance or {};local caps=m.fresh and p.caps
     line('Begränsning',m.fresh and limits[p.reason] or 'Okänt')
@@ -241,7 +242,8 @@ function V.draw(t,m)
  -- Reserve action rows so important confirmations never disappear below
  -- scrolling content. Only the current tab and main action receive a fill.
  local bodyTop=linkText and 3 or 2
- local bodyBottom=confirm and h-6 or h-4
+ local decisionRows=faulted and 1 or choose and 2 or 0
+ local bodyBottom=(confirm and h-6 or h-4)-decisionRows
  local capacity=math.max(1,bodyBottom-bodyTop+1)
  local offset=math.max(0,math.min(m.offset or 0,math.max(0,#rows-capacity)))
  for i=1,capacity do local r=rows[offset+i];if r then paint(2,bodyTop+i-1,w-2,1,r.text,r.fg,r.bg,r.id) end end
@@ -258,6 +260,11 @@ function V.draw(t,m)
   local half=math.floor(w/2)
   if secondary then paint(1,h-3,half,1,secondary=='editplan' and 'Redigera' or 'Föregående',C.white,C.navy,secondary,true) end
   paint(half+1,h-3,w-half,1,'Avbryt',C.white,C.navy,'cancel',true)
+ end
+ if faulted then paint(2,h-3,width,1,'Kvittera',allow and s.faultAckReady==true and C.navy or C.muted,allow and s.faultAckReady==true and C.accent or C.navy,allow and s.faultAckReady==true and 'ack_fault' or nil,true)
+ elseif choose then
+  paint(2,h-4,width,1,'Fortsätt / återgå',allow and C.navy or C.muted,allow and C.accent or C.navy,allow and 'resume_fault' or nil,true)
+  paint(2,h-3,width,1,'Stanna här (HOLD)',C.white,C.panel,hold and 'hold' or nil,true)
  end
  local msg,fg=noticeText(m.notice,m.busy)
  if msg~='' then paint(1,h-2,w,1,' '..native(msg):sub(1,w-3)..' >',fg or C.muted,C.navy,'detail:notice') end

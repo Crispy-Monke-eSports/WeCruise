@@ -6,8 +6,6 @@ G.origin=C.radarOrigin
 G.hullBounds=C.hullBounds
 G.layout=C.radarLayout
 G.bearings=C.bearingLayout
--- Retain surveyed global hull bounds. Add the confirmed static underside
--- footprint and measured full-block cylinders; never infer interior or mass.
 G.bounds={{table.unpack(G.hullBounds[1])},{table.unpack(G.hullBounds[2])}}
 for z,row in pairs(H.lowerRows) do
  for i=1,#row do
@@ -42,7 +40,6 @@ function G.offset(s,x,y,z)
  return A.rot(s.q,x+G.origin[1]-s.pivot[1],y+G.origin[2]-s.pivot[2],z+G.origin[3]-s.pivot[3])
 end
 -- Geometry is independent of route authority and time. Cache only the
--- pure numerical envelope, keyed by every mutable input, even in replay.
 local lastEnvelope
 function G.envelope(s)
  if not G.validPose(s) then return nil end
@@ -58,8 +55,6 @@ function G.envelope(s)
  return low,high,radius
 end
 -- Extra support of the surveyed hull+rotor enclosing box over a signed
--- world-yaw interval, in each current body radar direction. The continuous
--- sinusoidal extrema are evaluated analytically, not just at endpoints.
 -- The result is a conservative swept extension, not a certificate that
 -- unobserved volume is free.
 local sweepCache;local sweepHits,sweepMisses=0,0
@@ -110,7 +105,6 @@ function G.centerReference(s)
  return G.worldPoint(s,.5,0,.5)
 end
 -- Transform the observed terrain point into the intended level hull.
--- Separate static column evidence from measured moving rotor envelopes.
 local mounts={}
 for _,p in pairs(G.layout) do
  local key=p[1]..':'..p[3];mounts[key]=math.min(mounts[key] or math.huge,p[2])
@@ -166,8 +160,6 @@ function G.terrainLocal(s,hit,x,z,heading)
   local exact=rotorLow(b,lx,lz,0)
   if exact then exactRotor=math.min(exactRotor or math.huge,exact) end
  end
- -- An empty static column is not unknown if the rotor alone occupies it.
- -- A point outside both modeled surfaces still uses conservative fallback.
  local fallback=not static and not rotor
  local sweep=math.min(static or math.huge,rotor or math.huge)
  if fallback then sweep=G.bounds[1][2] end

@@ -12,9 +12,6 @@ local function pose(p)
  if type(p)~='table' or not A.finite(p.x) or not A.finite(p.y) or not A.finite(p.z) or not A.finite(p.heading) or math.abs(p.x)>30000000 or math.abs(p.z)>30000000 then return nil end
  return {x=p.x,y=p.y,z=p.z,heading=p.heading}
 end
--- The old format accumulated optional fields while still reporting schema 1.
--- Validate the migrated copy; the disk is not changed until an ordinary
--- durable save. Preserve existing authority only, never infer a new clearance.
 function X.migrate(raw)
  if type(raw)~='table' then return nil,'Invalid checkpoint object' end
  if raw.schema~=1 and raw.schema~=X.version then return nil,'Unsupported checkpoint schema '..tostring(raw.schema) end
@@ -75,7 +72,6 @@ local function valid(d)
     if not A.finite(d.testElapsed) or d.testElapsed<0 then return nil,'Invalid test elapsed time' end
     m.savedTestElapsed=d.testElapsed
    else
-    -- Older checkpoints contain old-boot monotonic stage timestamps only.
     m.savedTestElapsed=math.max(0,d.testFlight.stageSince-d.testFlight.started)
    end
   end
@@ -114,8 +110,14 @@ local function valid(d)
  end
  if p=='FAULT' and type(d.faultReason)~='string' then return nil,'Missing fault reason' end
  if p~='FAULT' and d.faultReason~=nil then return nil,'Fault reason outside fault phase' end
+ if d.suspended~=nil then
+  if (p~='FAULT' and p~='HOLD') or type(d.suspended)~='table' or d.suspended.suspended~=nil then return nil,'Invalid interrupted flight' end
+  local prior=valid(d.suspended);if not prior or not (prior.dest or prior.pending) then return nil,'Invalid interrupted flight' end
+  m.suspended=d.suspended
+ end
  return m
 end
+X.restore=valid
 function X.snapshot(m,enabled,recovering,fault,now)
  local elapsed=m.savedElapsed or (m.started and math.max(0,(m.arrivedAt or now)-m.started)) or 0
  local events={};for i,e in ipairs(m.announcements or {}) do events[i]=e end
@@ -127,11 +129,11 @@ function X.snapshot(m,enabled,recovering,fault,now)
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
   localManeuver=m.dest and m.localManeuver or nil,dynamicCruise=m.dest and m.dynamicCruise or nil,approachTransitY=m.dest and m.approachTransitY or nil,effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
   hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
-  updatedUtc=os.epoch and os.epoch('utc') or nil}
+  suspended=m.suspended,updatedUtc=os.epoch and os.epoch('utc') or nil}
 end
 function X.key(d)
  -- No writes for changing coordinates, clock or message alone.
- return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index..':'..tostring(d.testFlight.journalRevision or 0)) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.dynamicCruise),tostring(d.approachTransitY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index..':'..tostring(d.testFlight.journalRevision or 0)) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',d.suspended and X.key(d.suspended) or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.dynamicCruise),tostring(d.approachTransitY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()
@@ -148,8 +150,6 @@ function X.load()
  if not ok then return nil,nil,tostring(d) end
  return d,m,nil
 end
--- CraftOS rejects repeated table identities even when there is no cycle.
--- Checkpoints represent values, not identity. Expand harmless aliases into
 -- independent values, but reject cycles and unsupported table keys.
 local function serializable(v,ancestors)
  if type(v)~='table' then return v end
@@ -178,15 +178,11 @@ function X.save(d,confirm)
   if fs.exists(X.path) then fs.move(X.path,bak) end
   fs.move(tmp,X.path)
   if fs.exists(bak) then fs.delete(bak) end
-  -- A newer HOLD can arrive while a peripheral/filesystem operation yields.
-  -- Leave the existing transaction marker until that revoked state is saved.
   if confirm and not confirm() then return false end
   fs.delete(X.path..'.pending')
   return true
  end)
  if not ok then
-  -- A full/read-only disk might prevent creating a marker. If possible, invalidate the old
-  -- checkpoint rather than allowing a stale clearance to be restored after a reboot.
   pcall(function()
    if not fs.exists(X.path..'.pending') and fs.exists(X.path) then
     if fs.exists(X.path..'.invalid') then fs.delete(X.path..'.invalid') end

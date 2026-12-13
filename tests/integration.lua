@@ -111,7 +111,8 @@ local function command(id,cmd,data)
  return awaitAck(id).ok
 end
 local function flight(id,data)
- if status.phase=='FAULT' and not command(id..'-ack','ack_fault') then return false end
+ if status.phase=='FAULT' then if not command(id..'-ack','ack_fault') then return false end;run(1) end
+ if status.resumeAvailable then if not command(id..'-hold','hold') then return false end;run(1) end
  if not command(id,'plan',data) then return false end
  return command(id..'-clear','depart',{planId=id})
 end

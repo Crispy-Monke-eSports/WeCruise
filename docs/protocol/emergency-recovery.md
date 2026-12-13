@@ -1,0 +1,3 @@
+# Emergency recovery
+
+Core retains the validated interrupted route or pending plan in the durable checkpoint, without active authorization. Confirmed contact emergency, persistent hardware fault or no-progress timeout latches FAULT (Bridge: Nödstoppat). Transient advisory radar uncertainty is not an emergency. `ack_fault` requires healthy systems and moves to HOLD, retaining the interrupted plan. `resume_fault` explicitly restores it using a durable approval and fresh boot-style route validation. A pending plan still requires departure clearance. `hold` discards the interrupted plan; no automatic restart. Existing order-revision/session fences apply. Stabilization remains active when possible. Recorder controls remain independent.
