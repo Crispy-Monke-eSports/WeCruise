@@ -281,7 +281,7 @@ local function stabilize()
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    recordMotionEvidence(s,g,decision,h)
-   if not stale and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end
+   if ran and good and not stale and motorGen==flight.generation and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
@@ -372,7 +372,7 @@ local function navigate()
       end
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if stalled then
-       Rec.event('flight.no_progress',stalled,true)
+       Rec.event('flight.no_progress',stalled,true);Rec.event('safety.fault',{reason=flight.faultReason,generation=flight.generation})
       elseif arrivedStable and lastRecordedArrival~=flight:view().flightId then
         lastRecordedArrival=flight:view().flightId
         local outcome=test and test.stage=='RETURN' and {status=test.reason=='COMPLETE' and 'COMPLETED' or 'INTERRUPTED_RETURNED',reason=test.reason,campaign=test.campaign} or nil
@@ -450,7 +450,7 @@ end
 local function approveDirect(cmd,restoring)
  if flight.holdPending then return false,'HOLD pending' end
  local draft,msg
- if restoring then draft,msg=flight:prepareFaultResume() else draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id) end
+ if restoring then draft,msg=flight:prepareFaultResume(sample) else draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id) end
  if not draft then return false,msg end
  -- Revoke existing leases and fence motion/navigation while durable
  flight:clearIntent();local generation=flight.generation
@@ -470,11 +470,11 @@ local function approveDirect(cmd,restoring)
   persist()
   return false,'Direct departure superseded; holding'
  end
- if not flight:commitDirect(draft,generation,restoring) then
+ if not flight:commitDirect(draft,generation) then
   flight:hold(poseFresh(sample) and sample or nil,'Direct departure superseded',false);persist()
   return false,'Direct departure superseded; holding'
  end
- return true,restoring and 'Tidigare uppdrag återställt - validerar färd' or 'Flight planned and departure cleared'
+ return true,restoring and 'Tidigare uppdrag återställt och avgång godkänd' or 'Flight planned and departure cleared'
 end
 local function executeCommand(cmd)
  local ok,msg,ackReason

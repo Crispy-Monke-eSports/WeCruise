@@ -103,9 +103,9 @@ function F:prepareDirect(data,pose,id)
  m.planRevision=1;m.departureMode='direct'
  return m
 end
-function F:commitDirect(m,generation,restoring)
+function F:commitDirect(m,generation)
  if self.generation~=generation or self.holdPending or self.bootResume or self.faultLatched then return false end
- self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.bootResume=restoring and m.dest~=nil or false;self.store:publish(m)
+ self:clearIntent();self.faultLatched=false;self.faultReason=nil;self.bootResume=false;self.store:publish(m)
  return true
 end
 function F:matches(data)
@@ -154,9 +154,19 @@ function F:fault(pose,reason)
  self.faultLatched=true;self.faultReason=reason;self:hold(pose,reason,false)
  local m=self.store:snapshot();m.suspended=saved or nil;self.store:publish(m);return true
 end
-function F:prepareFaultResume()
+function F:prepareFaultResume(pose)
  if self.faultLatched or self.holdPending or self.bootResume or not self:view().suspended then return nil,'No acknowledged interrupted flight' end
- return X.restore(self:view().suspended)
+ local m,why=X.restore(self:view().suspended)
+ if not m then return nil,why end
+ if m.pending then
+  local ok,msg=M.clearance(m,m.flightId,pose);if not ok then return nil,msg end
+  m.departureMode='direct'
+ else
+  m.avoidBlocked=nil;m.avoidAttempts=nil
+  if m.siteSearch and m.siteSearch.stage=='EXHAUSTED' then m.siteSearch=nil;m.phase='ALIGN' end
+  M.resume(m,pose)
+ end
+ return m
 end
 function F:checkpointFailed(reason)
  self.faultReason=reason;self:setMessage(reason)
@@ -258,14 +268,17 @@ local function watchProgress(self,m,s,g)
   reason=settling and 'ARRIVAL_NOT_SETTLED' or m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
 end
 function F:step(pose,gas,diag,now,searchClock)
- if self.bootResume or self.holdPending then pauseProgress(self);return nil end
+ if self.bootResume or self.holdPending or self.faultLatched then pauseProgress(self);return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal,proposal=M.step(m,pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
  local stalled=watchProgress(self,m,pose,goal)
+ if m.dest and (m.avoidBlocked or m.siteSearch and m.siteSearch.stage=='EXHAUSTED') then
+  stalled={flightId=m.flightId,phase=m.phase,reason=m.avoidReason or m.siteSearch and m.siteSearch.reason or 'DETOUR_BLOCKED'}
+ end
  if stalled then
-  self.store:publish(m);self:fault(pose,'Ingen framgång: '..stalled.reason)
+  self.store:publish(m);self:fault(pose,'Nödstopp: '..stalled.reason)
   return V.recoveryGoal(pose,pose.y),stalled
  end
  if previous and m.dest and (previous.x~=m.dest.x or previous.z~=m.dest.z) then m.planRevision=m.planRevision+1;self:clearIntent()

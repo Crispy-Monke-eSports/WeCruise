@@ -132,7 +132,6 @@ function X.snapshot(m,enabled,recovering,fault,now)
   suspended=m.suspended,updatedUtc=os.epoch and os.epoch('utc') or nil}
 end
 function X.key(d)
- -- No writes for changing coordinates, clock or message alone.
  return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index..':'..tostring(d.testFlight.journalRevision or 0)) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',d.suspended and X.key(d.suspended) or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.dynamicCruise),tostring(d.approachTransitY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
@@ -150,7 +149,6 @@ function X.load()
  if not ok then return nil,nil,tostring(d) end
  return d,m,nil
 end
--- independent values, but reject cycles and unsupported table keys.
 local function serializable(v,ancestors)
  if type(v)~='table' then return v end
  ancestors=ancestors or {}

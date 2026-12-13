@@ -48,7 +48,7 @@ end
 s.time=121
 local stop,stalled=blocked:step(s,nil,nil,s.time)
 assert(stalled and stalled.flightId=='stuck' and stalled.reason=='POSITION_CORRECTION')
-assert(not blocked:contract().movementAuthorized and blocked.generation>gen and blocked:view().phase=='HOLD')
+assert(not blocked:contract().movementAuthorized and blocked.generation>gen and blocked:view().phase=='FAULT' and blocked.faultLatched and blocked:view().suspended)
 assert(stop.brakeOnly and stop.rotationBlocked and stop.descentLimit==0)
 s.time=1;s.x=438
 local creeping=testFlight('slow-but-moving')

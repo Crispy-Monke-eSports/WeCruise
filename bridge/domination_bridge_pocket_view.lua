@@ -156,7 +156,7 @@ function V.draw(t,m)
   else action('Tillbaka','cancel') end
  elseif page=='home' then
   row(heading,phaseColor)
-  if s.destination then wrap(s.destination.label or 'Destination') else row('Ingen färd planerad',C.muted) end
+  if s.destination or s.interruptedDestination then wrap((s.destination or s.interruptedDestination).label or 'Destination') else row('Ingen färd planerad',C.muted) end
   if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true)
@@ -174,7 +174,7 @@ function V.draw(t,m)
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
   if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and s.phase~='WAIT_CAPTAIN_DECISION') end
-  if s.destination then row('');target(nil,s.destination) end
+  if s.destination or s.interruptedDestination then row('');target(nil,s.destination or s.interruptedDestination) end
   if s.siteSearch then
    line('Försök',val(s.siteSearch.index)..'/'..val(s.siteSearch.attempts))
    target('Ursprung',s.originalTarget);target('Effektivt mål',s.effectiveTarget);target('Kandidat',s.candidateTarget)

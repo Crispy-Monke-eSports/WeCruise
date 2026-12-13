@@ -264,7 +264,7 @@ badPressure=true;run(6);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD
 -- Stable persistent wrong target is a real control failure, not a transient RPM warning.
 readOffset=12;run(5);check(status.phase=='FAULT' and noDrive(),'persistent target mismatch faults after dwell: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' '..tostring(require('domination_engine').health.kineticStatus))
 readOffset=0;run(3);check(status.phase=='FAULT' and status.leveling,'mismatch recovery does not resume route')
-pose.position.y=C.cruiseY;check(flight('go-mismatch',d),'route rearmed');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
+pose.position.y=C.cruiseY;check(command('ack-mismatch','ack_fault'),'acknowledge mismatch');run(1);check(status.resumeAvailable and noDrive(),'acknowledgement holds with prior route saved');check(command('continue-mismatch','resume_fault'),'continue grants all movement authority');run(45);check((status.phase=='CRUISE' or status.phase=='ALT_HOLD') and targets.M1==-256,'cruise restored')
 sourceLost=true;run(4);check(status.phase=='FAULT' and noDrive(),'sustained loss of kinetic source faults: '..tostring(status.phase)..' '..targets.M1..'/'..targets.M2..' '..tostring(require('domination_engine').health.kineticStatus))
 check(not command('ack-active-fault','ack_fault'),'active fault cannot be acknowledged')
 check(command('hold-active-fault','hold'),'HOLD still accepted during fault');run(1)
@@ -341,7 +341,7 @@ check(status.sensorStats.interruptions==3 and status.sensorStats.recoveries==2,'
 local seenRecovery,seenFault=false,false;for _,snap in ipairs(disk.history) do seenRecovery=seenRecovery or snap.phase=='SENSOR_RECOVERY';seenFault=seenFault or (snap.phase=='FAULT' and (snap.faultReason or ''):find('Sensor recovery timeout',1,true)~=nil) end;check(seenRecovery and seenFault,'blackbox contains recovery and timeout checkpoints')
 check(flight('go3',d),'re-arm');run(1);badMotor='S1';run(2);check(status.phase=='FAULT' and noDrive() and not status.leveling,'missing gyro controller');badMotor=nil;run(2);check(status.leveling,'gyro recovers')
 check(flight('go4',d),'re-arm');run(1);badGas=true;run(2);check(status.phase=='FAULT' and noDrive(),'burner failure faults route');badGas=false;run(2)
-check(command('ack-gas','ack_fault'),'recovered burner fault acknowledged');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination,'ack retains attitude')
+check(command('ack-gas','ack_fault'),'recovered burner fault acknowledged');run(1);check(status.phase=='HOLD' and status.leveling and not status.destination and status.resumeAvailable,'ack retains attitude and previous mission');check(command('hold-after-gas','hold'),'captain elects to remain');run(1);check(not status.resumeAvailable and not status.destination,'HOLD discards saved mission')
 connected=41;run(2);check(not flight('reject',d),'missing burner prevents new flight');connected=42;run(2)
 -- Pending route never becomes cleared automatically; HÅLL can cancel recovery safely.
 check(command('pending-recovery','plan',d),'pending route before recovery');run(.6);badPose=true;run(.9);check(status.phase=='SENSOR_RECOVERY' and status.departurePending,'pending plan retained');check(not command('recover-depart','depart',{planId='pending-recovery'}),'clearance refused during recovery');badPose=false;run(4);check(status.phase=='WAIT_CLEARANCE' and status.departurePending and noDrive(),'restored pending plan does not auto-depart')
