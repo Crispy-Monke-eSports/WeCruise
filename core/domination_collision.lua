@@ -582,7 +582,7 @@ function K.protect(s,g)
  if g.arrivalAligned and safe.emergencyBrake and not g.emergencyBrake then
   local contact=maneuverCoast(s,g,safe.radarHoldReason)
   if contact.emergencyBrake then return contact end
-  safe.emergencyBrake=false;safe.noTranslate=true;safe.coastHold=true
+  safe.emergencyBrake=false;safe.noTranslate=true;safe.coastHold=true;safe.descentLimit=0
   safe.safetyResult.level='LIMITED';safe.safetyResult.action='COAST_REVALIDATE'
  end
  return safe

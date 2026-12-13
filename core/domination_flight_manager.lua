@@ -224,7 +224,7 @@ local function watchProgress(self,m,s,g)
  if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
   watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
  end
- if g and g.maneuverCoast and (s.brakeUnavailable or g.radarHoldReason=='RADAR_INCOMPLETE' or g.radarHoldReason=='PHYSICS_UNAVAILABLE') then pauseProgress(self);return end
+ if g and g.coastHold and (s.brakeUnavailable or g.radarHoldReason=='RADAR_INCOMPLETE' or g.radarHoldReason=='PHYSICS_UNAVAILABLE') then pauseProgress(self);return end
  if not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
   pauseProgress(self);return
  end
