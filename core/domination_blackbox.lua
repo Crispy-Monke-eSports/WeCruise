@@ -59,6 +59,8 @@ local function valid(d)
   end
   if d.localManeuver~=nil and type(d.localManeuver)~='boolean' then return nil,'Invalid local maneuver state' end
   m.localManeuver=d.localManeuver
+  if d.balloonCruise~=nil and d.balloonCruise~='FILL' and d.balloonCruise~='CRUISE' then return nil,'Invalid balloon cruise state' end
+  m.balloonCruise=d.balloonCruise
   if d.dynamicCruise~=nil and type(d.dynamicCruise)~='boolean' then return nil,'Invalid dynamic cruise state' end
   m.dynamicCruise=d.dynamicCruise
    if d.approachTransitY~=nil then
@@ -127,12 +129,12 @@ function X.snapshot(m,enabled,recovering,fault,now)
   recordingStarted=m.dest and m.recordingStarted==true or nil,recordingPending=m.dest~=nil and m.recordingStarted==false or nil,
   departureMode=m.dest and m.departureMode or nil,destination=m.dest,pending=m.pending,authorized=m.dest~=nil,flightId=m.flightId,planRevision=m.flightId and (m.planRevision or 1) or nil,depart=m.dest and m.depart or nil,departY=m.dest and m.departY or nil,
   avoidAttempts=m.dest and m.avoidAttempts or nil,avoidBlocked=m.dest and m.avoidBlocked or nil,
-  localManeuver=m.dest and m.localManeuver or nil,dynamicCruise=m.dest and m.dynamicCruise or nil,approachTransitY=m.dest and m.approachTransitY or nil,effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
+  balloonCruise=m.dest and m.balloonCruise or nil,localManeuver=m.dest and m.localManeuver or nil,dynamicCruise=m.dest and m.dynamicCruise or nil,approachTransitY=m.dest and m.approachTransitY or nil,effectiveCruiseY=m.dest and m.effectiveCruiseY or nil,arrivalHeading=m.dest and m.arrivalHeading or nil,arrivalY=m.dest and m.arrivalY or nil,distanceTotal=m.dest and m.distanceTotal or nil,
   hold=m.hold,elapsed=elapsed,arrived=m.savedArrived or m.arrivedAt~=nil,returning=m.returning==true,announcements=events,announcementsEnabled=enabled,faultReason=fault,
   suspended=m.suspended,updatedUtc=os.epoch and os.epoch('utc') or nil}
 end
 function X.key(d)
- return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index..':'..tostring(d.testFlight.journalRevision or 0)) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',d.suspended and X.key(d.suspended) or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.dynamicCruise),tostring(d.approachTransitY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
+ return table.concat({tostring(d.schema),d.phase,d.resumePhase,d.testFlight and (d.testFlight.stage..':'..d.testFlight.index..':'..tostring(d.testFlight.journalRevision or 0)) or '',d.siteSearch and table.concat({d.siteSearch.stage,d.siteSearch.index,tostring(d.siteSearch.y),d.siteSearch.deadline},':') or '',d.flightId or '',d.arrivalDecisionId or '',tostring(d.arrivalDecisionSerial),tostring(d.planRevision or (d.flightId and 1)),tostring(d.authorized),tostring(d.departureMode),tostring(d.recordingStarted),tostring(d.recordingPending),tostring(d.announcementsEnabled),table.concat(d.announcements,','),d.faultReason or '',d.suspended and X.key(d.suspended) or '',tostring(d.returning),tostring(d.effectiveCruiseY),tostring(d.localManeuver),tostring(d.balloonCruise),tostring(d.dynamicCruise),tostring(d.approachTransitY),tostring(d.departY),tostring(d.avoidAttempts),tostring(d.avoidBlocked),d.hold and table.concat({d.hold.x,d.hold.y,d.hold.z,d.hold.heading},',') or ''},'|')
 end
 local function read(path)
  local f=assert(fs.open(path,'r'),'Cannot open '..path);local raw=f.readAll();f.close()

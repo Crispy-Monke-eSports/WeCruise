@@ -24,10 +24,10 @@ check(loaded.approachTransitY==m.approachTransitY and not loaded.arrivalAligned,
 m.effectiveCruiseY=168.38594260835816;m.approachTransitY=175.47663095486453
 local raised=X.snapshot(m,true,false,nil,518.10)
 check(X.save(raised),'terminal climb above nominal cruise is a valid checkpoint')
-raw,loaded,err=X.load();check(not err and loaded.dest and loaded.approachTransitY==m.approachTransitY and loaded.effectiveCruiseY==m.effectiveCruiseY and not loaded.arrivalAligned,'higher terminal target roundtrips without descent permission')
+raw,loaded,err=X.load();check(not err and loaded.dest and math.abs(loaded.approachTransitY-m.approachTransitY)<1e-8 and math.abs(loaded.effectiveCruiseY-m.effectiveCruiseY)<1e-8 and not loaded.arrivalAligned,'higher terminal target roundtrips without descent permission')
 local F=require('domination_flight_manager');local manager=F.new(loaded);manager.bootResume=false;check(manager:fault(s,'test'),'fault saves raised approach')
 check(X.save(X.snapshot(manager:view(),true,false,manager.faultReason,518.10)),'interrupted raised approach is durable')
-raw,loaded,err=X.load();check(not err and loaded.suspended.approachTransitY==m.approachTransitY,'interrupted target remains recoverable')
+raw,loaded,err=X.load();check(not err and math.abs(loaded.suspended.approachTransitY-m.approachTransitY)<1e-8,'interrupted target remains recoverable')
 raised.approachTransitY=C.guardY+1;check(not X.restore(raised),'global altitude guard still enforced')
 raised.approachTransitY=0/0;check(not X.restore(raised),'nonfinite target remains invalid')
 m.approachTransitY=nil

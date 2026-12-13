@@ -33,14 +33,11 @@ local function protected(s,g)
   local cap,braking=V.arrivalSinkLimit(s,safe.y)
   safe.descentLimit=math.min(safe.descentLimit or safe.vlimit or C.descentNear,cap)
   safe.arrivalBraking=braking
-  -- The live approved height covers both the requested center clearance
   safe.arrivalClearanceRecovery=A.finite(safe.arrivalApprovedY) and s.y<safe.arrivalApprovedY or nil
   if safe.arrivalClearanceRecovery then safe.descentLimit=0 end
-  -- If a fresh safe bound is above us, allow a slow corrective climb,
   if safe.y>s.y and not safe.radarClimbBlocked then safe.climbLimit=math.max(safe.climbLimit or 0,C.descentNear) end
  elseif safe and (safe.arrivalRecovery or safe.arrivalCorrection) and safe.descentLimit==0
    and A.finite(safe.y) and safe.y>s.y then
-  -- Alignment/repositioning can need the exact same clearance restoration
   safe.arrivalClearanceRecovery=true
  end
  return safe
@@ -61,7 +58,6 @@ function V.protect(s,g)
  end
  return protected(s,safe)
 end
--- One fill guard for the planner, per-burner write path and live lease.
 function V.arrivalGasHold(s,g)
  return not not (g and (g.arrivalClearanceRecovery or (g.arrivalAligned and (g.arrivalBraking
   or (g.descentLimit==0 and A.finite(g.y) and g.y>s.y)))))
@@ -70,7 +66,6 @@ function V.clearance(s)
  local r=s.radar
  if r and r.ready and s.tilt<8 then
   if r.kind=='terrain' and A.finite(r.clearance) then return math.max(0,r.clearance) end
-  -- A no-return is only a lower bound if the radar's range is known.
   if r.kind=='NO RETURN' and A.finite(r.range) then return math.max(0,r.range*math.cos(math.rad(s.tilt))) end
  end
 end
@@ -86,7 +81,6 @@ function V.limits(s,y,arrival)
   local gaps=R.clearances(s)
   if radar and A.finite(radar.time) and s.time>=radar.time and s.time-radar.time<=1
    and gaps.ready and A.finite(gaps.up) and gaps.up>15 and s.tilt<2 then
-   -- Keep the documented cruise-independent hard cap. Use measured ascent
    local lift=A.clamp(reserve.headroom/4,0,1)
    if A.finite(reserve.observedAcceleration) and reserve.observedAcceleration>0 and s.vyWorld>.25
     and A.finite(reserve.gasVolume) and reserve.gasVolume>=10000 then
@@ -105,13 +99,11 @@ function V.limits(s,y,arrival)
  else local _,_,_,braking=V.stopping(s,gap,false,0);sink=math.min(sink,braking) end
  if not agl then sink=math.min(sink,C.descentNear) end
  local angular=math.max(math.abs(s.pitchRate or 0),math.abs(s.rollRate or 0))
- -- A brief rate excursion with near-level attitude and abundant observed
  local gaps=R.clearances(s);local _,_,stop=V.stopping(s,math.huge,false,C.seaBrakeDelay+C.gasInterval)
  local clear=not arrival and s.tilt<1 and angular<3 and gaps.ready and A.finite(gaps.down) and gaps.down>C.maneuverMinClearance+stop and s.y-V.floorY(s)>stop+C.descentCushion
  if s.tilt>2 or angular>1 and not clear then climb=math.min(climb,C.climbSpeed);sink=math.min(sink,C.descentNear) end
  return climb,math.min(sink,V.seaSinkLimit(s))
 end
--- Use the ordinary regulator for reacquisition, not a second controller.
 function V.recoveryGoal(s,y,verticalOnly)
  local target=math.max(A.finite(y) and y or s.y,V.floorY(s))
  local up=V.limits(s,target,false)
@@ -123,9 +115,7 @@ function V.recoveryGoal(s,y,verticalOnly)
   rotationBlocked=true,recoveryHold=true,alignmentHold=true,climbLimit=up,descentLimit=0,
   noTranslate=verticalOnly or nil,recoveryFillOnly=verticalOnly or nil}
 end
--- A mild overspeed well clear of the landing surface needs braking, not
 function V.liftRecoveryGoal(s,recovery,intentGoal)
- -- Mild transit overspeed is a vertical brake, not a new destination or
  if recovery.transit and intentGoal and (intentGoal.transitDescent or P.advisoryTransit(intentGoal)) then
   local g={};for k,v in pairs(intentGoal) do g[k]=v end
   g.climbLimit=0;g.descentLimit=0;g.recoveryArrestOnly=true;g.recoveryFillOnly=true;g.transitArrest=true
@@ -147,7 +137,6 @@ function V.liftRecovery(previous,s,intent,ctx,now)
  if previous and previous.generation~=ctx.generation then previous=nil end
  local overspeed=s.vyWorld<-math.max(.55,permitted+.25)
  if not previous and not overspeed then return nil end
- -- Only use the gentler response during a still-authorized descent with
  local protectedY=g.arrivalApprovedY
  local live=V.protect(s,g);local gaps=R.clearances(s)
  local transit=(g.transitDescent or P.advisoryTransit(g)) and live and not live.radarHold and not live.radarDescentBlocked
@@ -184,7 +173,6 @@ function V.arrivalSafe(s,g)
  if not g or not g.arrivalAligned then return true end
  local r=s.radar
  if not r or not r.ready or r.kind~='terrain' or not A.finite(r.time) or s.time<r.time or s.time-r.time>1 then return false end
- -- A radar hold may rewrite the actuator target to the present position.
  return math.abs(A.angle(g.arrivalHeading or g.heading,s.heading))<=C.arrivalHeadingTolerance and math.max(math.abs(s.yawRate),s.motionBounds and s.motionBounds.yaw or 0)<=C.arrivalYawRate
   and A.norm((g.arrivalX or g.x)-s.x,(g.arrivalZ or g.z)-s.z)<=1 and math.max(s.speed,s.motionBounds and s.motionBounds.speed or 0)<=C.arrivalAlignSpeed and s.tilt<=2
 end
@@ -197,7 +185,6 @@ function V.goal(s,g)
  local up,down=g.climbLimit or g.vlimit or C.climbSpeed,g.descentLimit or g.vlimit or C.descentNear
  if g.arrivalAligned then local _,liveDown=V.limits(s,g.y,true);down=math.min(down,liveDown) end
  if g.transitDescent then
-  -- Slow smoothly toward the buffered transit altitude. The fourth return
   local _,_,_,cap=V.stopping(s,s.y-g.y,false,C.seaBrakeDelay+C.gasInterval)
   down=math.min(down,C.transitSinkMax,cap)
  end
@@ -235,7 +222,6 @@ function V.ramp(old,target,dt)
  if math.abs(target)<=math.abs(old) then return target end
  return A.slew(old,target,C.verticalAccel,dt)
 end
--- A single committed fast-loop reference. Jerk-limited acceleration away
 function V.reference(old,oldAccel,target,dt,transit)
  old=old or 0;oldAccel=oldAccel or 0
  if not transit then local v=V.ramp(old,target,dt);return v,(v-old)/math.max(dt,.001) end

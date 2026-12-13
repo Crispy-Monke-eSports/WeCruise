@@ -7,14 +7,7 @@ return {
  motors={M1=6,M2=3,T1=5,S1=10,S2=2,S3=7,S4=4},
  liftSign={S1=-1,S2=-1,S3=-1,S4=-1},
  forwardSign=-1, sideSign=-1, yawSign=1,
- -- Signed motor effectiveness multipliers. Keep the unmeasured directions
- -- at the symmetric baseline until repeatable +/- RPM trials identify them.
  motorEffect={M1={positive=1,negative=1},M2={positive=1,negative=1},T1={positive=1,negative=1}},
- -- Optional surveyed stressometers keyed by the exact read-back network ID.
- -- A row needs name and measured impact (stress units/target RPM) per motor.
- -- The RSC alone does not provide verified stress/capacity numbers.
- -- Surveyed main network. Live meter identity/values are required; provisional
- -- impact bounds can only restrict existing caps, never grant new power.
  kineticMeters={['4e21019389419076']={name='ship_Create_Stressometer_1',impact={S1=336,S2=336,S3=336,S4=336,M1=224,M2=224,T1=64},idle={T1=true},provisional=true}},kineticHeadroom=.10,
  burnerPrefix='^ship_hot_air_burner_',burnerCount=42,
  burnerZoneOrder={'FORE','MID_A','MID_B','AFT'},burnerCapacity=13500,
@@ -87,7 +80,7 @@ return {
  sensorTimeout=0.6,sensorRecoveryStable=3,sensorRecoveryTimeout=10,goalTimeout=0.8,healthInterval=0.5,healthTimeout=3,
  gasInterval=0.75,pressureInterval=1,physicsMaxAge=4,
  arrivalTilt=0.8,arrivalRate=0.6,arrivalMargin=0.0,
- cruiseY=185,
+ cruiseY=185,fullBalloonDeparture=true,
  cruiseAltitudeEvidence=false,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
  arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks

@@ -7,7 +7,6 @@ local function group(key,cap,suffixes)
 end
 for _,key in ipairs(Z.order) do local spec=assert(C.burnerZones[key],'Missing burner zone '..key);group(key,spec.capacity,spec.suffixes) end
 Z.capacity=C.burnerCapacity
--- Geometry and effective buoyancy calibration are different quantities.
 local centers=C.balloonCentroids
 local endLever=centers.FORE[3]-centers.AFT[3]
 Z.geometricLever=(centers.MID_A[3]-centers.MID_B[3])/endLever
@@ -130,6 +129,10 @@ function Z.plan(state,s,g,diag,previous,dt)
   end
   return targets,{testActuation=g.testActuation,total=total,allocatedTotal=total}
  end -- never integrate a stale target below the sea floor
+ if g and g.balloonFill and not g.balloonFillBlocked and not g.radarClimbBlocked and not g.arrivalAligned and not g.transitDescent and not state.fault and not state.degraded then
+  local targets={};for _,key in ipairs(Z.order) do for n,value in pairs(Z.targets(key,Z.zones[key].capacity)) do targets[n]=value end end
+  return targets,{fullBalloon=true,total=Z.capacity,allocatedTotal=Z.capacity}
+ end
  local p=previous or {};local total=state.totalTarget
  local independent=C.gasIndependentZones==true
  local lever,leverQuality=Z.effectiveLever(state,p,dt)
@@ -168,15 +171,12 @@ function Z.plan(state,s,g,diag,previous,dt)
   and math.abs(g.y-s.y)<=C.gasFineAltitudeBand+(p.fineSettling and p.fineMode==mode and .25 or 0)
   and math.abs(s.vyWorld)<=C.gasFineSpeedBand+(p.fineSettling and p.fineMode==mode and .05 or 0)
  if fineSettling then
-  -- The fast lift motors control velocity. Avoid pumping hundreds of
   local effort=diag.collective-C.liftNeutral
-  -- Average collective only in the fine regime; reset on entry from a
   local filtered=p.fineSettling and p.fineMode==mode and A.finite(p.fineEffort) and p.fineEffort
    or g.verticalCoordinated and A.finite(p.offloadEffort) and p.offloadEffort or effort
   filtered=filtered+(effort-filtered)*dt/(4+dt)
   step=A.clamp(C.gasFineCollectiveGain*filtered,-C.gasFineRate,C.gasFineRate)
   if math.abs(filtered)<.5 then step=0 end
-  -- Limit fine-hover target lead while the measured buoyancy catches up.
   local measured=0
   for _,key in ipairs(Z.order) do
    local zone=state.zones[key];local vol=zone and zone.volume
@@ -200,7 +200,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local verticalBrake=sink>.12 and (g.recoveryFillOnly or (g.arrivalAligned and stopping) or sink>math.max(.5,permitted+.15) or g.radarDescentBlocked or g.arrivalBraking or V.seaSinkLimit(s)==0 or (g.arrivalAligned and projected<=g.y))
  if waitFastRamp or verticalBrake or g.recoveryFillOnly or arrivalGasHold then step=math.max(0,step) end
  if g.radarClimbBlocked then step=math.min(0,step) end
- -- Reinflate before the altitude target is reached. A high collective or
  if verticalBrake and not g.radarClimbBlocked then
   step=math.max(step,C.gasBrakeMinStep, C.gasKp*math.max(0,sink-permitted)/pressure)
   if diag and diag.collective and diag.collective>=C.gasBrakeCollective then
@@ -211,7 +210,6 @@ function Z.plan(state,s,g,diag,previous,dt)
  local restoringClearance=g.arrivalClearanceRecovery and s.vyWorld<=0 and not g.radarClimbBlocked
  if restoringClearance then step=math.max(step,C.gasBrakeMinStep) end
  local rise=verticalBrake and C.gasBrakeRise or C.gasRise
- -- The observed volume follows the target slowly. During final descent
  local volume
  local landing=g.arrivalAligned and g.arrivalRequestedY and desired<0
  if (landing or g.recoveryArrestOnly) and not state.degraded then
@@ -228,11 +226,9 @@ function Z.plan(state,s,g,diag,previous,dt)
   if -step*dt>headroom then step=-headroom/dt;descentLagLimited=true end
  elseif g.recoveryArrestOnly and step>0 and volume and recentArrival
   and A.finite(diag.collective) and diag.collective<C.gasBrakeCollective and not diag.saturated and not diag.severe then
-  -- With measured fast lift in reserve, arresting a mild sink can cancel
   local headroom=math.max(0,volume-total)
   if step*dt>headroom then step=headroom/dt;arrestFillLimited=true end
  end
- -- Fast lift motors own velocity. Gas is slow collective offload during
  local coordinated=(g.verticalCoordinated or g.transitDescent or g.cruiseAltitudeHold or g.alignmentHold or g.arrivalAligned)
   and not g.departureSettling and not g.testStage and not g.recoveryHold and not g.seaRecovery and not g.recovery
  local offload=p.offloadEffort
@@ -245,13 +241,11 @@ function Z.plan(state,s,g,diag,previous,dt)
    offload=offload+(effort-offload)*dt/(C.gasOffloadTau+dt)
    step=A.clamp(C.gasFineCollectiveGain*offload,-C.gasOffloadRate,C.gasOffloadRate)
    if math.abs(offload)<.5 then step=0 end
-   -- Do not unload lift when already sinking faster than the shared
    if s.vyWorld<desired-.10 then step=math.max(0,step) end
    if s.vyWorld>desired+.10 then step=math.min(0,step) end
   end
  elseif not coordinated then offload=nil end
  if protectLift then
-  -- Cancel negative offload and pending vent demand; support unmet lift.
   offload=math.max(0,offload or 0)
   local measured=0
   for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
@@ -269,7 +263,6 @@ function Z.plan(state,s,g,diag,previous,dt)
    if step<0 then step=math.max(step,-math.max(0,total-measured+lead)/dt)
    elseif step>0 and not restoringClearance and not (verticalBrake and not g.recoveryArrestOnly
     and (sink>=C.liftRecoverySink or g.arrivalBraking or g.radarDescentBlocked or g.seaRecovery)) then
-    -- Mild arrest cancels outstanding venting first. Add new buoyancy
     local liftNeeded=diag and A.finite(diag.collective) and diag.collective>=C.gasBrakeCollective
     if g.recoveryArrestOnly and not liftNeeded then lead=0 end
     step=math.min(step,math.max(0,measured+lead-total)/dt)

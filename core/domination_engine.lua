@@ -310,7 +310,6 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
   end
   for id,prior in pairs(observed.kinetic or {}) do
    local current=h.kinetic and h.kinetic[id]
-   -- Missing budget is a loss of prediction, not observed overload.
    local status=h.kineticNetworkStatus and h.kineticNetworkStatus[id] or h.kineticStatus
     if not current and (status=='CAPACITY_CHANGED_OR_LOW' or status=='TOPOLOGY_OR_HEALTH_CHANGED') then return reject('KINETIC_CONTRADICTION') end
    if current then
@@ -321,7 +320,6 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
    end
   end
   local interval=E.capabilityObservation(os.clock())
-  -- A newly published V2 budget may restrict an in-flight batch even
   if not K.transitionFeasible(before,out,h.kinetic) or not K.transitionFeasible(before,out,interval and interval.budgets or nil) then return reject('KINETIC_CAPACITY') end
   observed=h
   return true
@@ -339,7 +337,6 @@ function E.brakingEnvelope(now)
  local sideCoefficient=math.min(flightModel.sideBrakePositiveCeiling or math.huge,flightModel.sideBrakeNegativeCeiling or math.huge)
  if sideCoefficient==math.huge then sideCoefficient=nil end
  local interval,why=E.capabilityObservation(now)
- -- Real health publications always have a meter collection (possibly
  local live=h.meters~=nil
  local expired=h.kinetic and (not A.finite(h.kineticMeasuredAt) or now<h.kineticMeasuredAt or now-h.kineticMeasuredAt>C.capabilityMaxAge)
  local p=publishedBrake
@@ -353,7 +350,6 @@ function E.brakingEnvelope(now)
   elseif expired then input.kinetic=nil;input.capabilityQuality='UNAVAILABLE' end
   local env=P.brakingEnvelope(input,coefficient,stale,degraded,sideCoefficient,bearing)
   if live and not interval then env.capabilityReason=why end
-  -- A new epoch can preserve exactly the same projected capability.
   if p and p.health==h then
    local prior=p.env;local equal=true
    for k,v in pairs(env) do if k~='directions' and prior[k]~=v then equal=false end end

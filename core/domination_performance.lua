@@ -411,6 +411,11 @@ function P.admission(previous,now,reason,pauseEligible,required)
  return {since=since,paused=paused,last=now,seconds=seconds,ready=ready,
   reason=pause and 'LIFT_RESERVE_RACE_PAUSED' or reason or (ready and 'READY' or 'DWELL')}
 end
+function P.fullBalloons(gas,now)
+ if not gas or not gas.ready or gas.fault or gas.degraded or not gas.zones or not A.finite(gas.time) or now<gas.time or now-gas.time>4 then return false end
+ for key,spec in pairs(C.burnerZones) do local z=gas.zones[key];if not z or not A.finite(z.volume) or z.volume<spec.capacity-1 then return false end end
+ return true
+end
 function P.update(m,s,gas,diag,floor,now)
  if not m.dest then return end
  local observed=now or s.observedAt or s.time
@@ -439,6 +444,7 @@ function P.update(m,s,gas,diag,floor,now)
  local admission=P.admission({since=m.reserveSince,paused=m.reservePauseAt,last=m.reserveLastAt},s.time,reason,pause,C.liftReserveDwell)
  m.reserveSince,m.reservePauseAt,m.reserveLastAt=admission.since,admission.paused,admission.last
  m.reserveSeconds,m.reserveReady,m.reserveReason=admission.seconds,admission.ready,admission.reason
+ if m.balloonCruise then m.plateauSince=nil;m.liftHold=nil;m.performance='FULL_BALLOON';return end
  local plateau=gasFresh and gas.full and diag and A.finite(diag.collective) and (diag.saturated or diag.collective>=C.liftReserveCollective) and math.abs(s.vyWorld)<=.08 and s.tilt<2 and s.speed<=.3
  if plateau then m.plateauSince=m.plateauSince or s.time else m.plateauSince=nil end
  if m.plateauSince and s.time-m.plateauSince>=C.liftPlateauDwell then

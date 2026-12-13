@@ -256,6 +256,8 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  if increasing==false and safe.motionConstraint=='CAPABILITY_INTERVAL' then return false end
  if increasing==false and V.liftDeficit(pose,safe,V.controlDiag(ctx.liftDiagnostic,pose,safe,ctx.generation,now)) then return false end
  if increasing==false and (V.arrivalGasHold(pose,safe) or V.arrivalGasHold(pose,g)) then return false end
+ if increasing==true and g.balloonFill and not g.balloonFillBlocked and (not safe.balloonFill or safe.balloonFillBlocked) then return false end
+ if increasing==false and safe.balloonFill and not safe.balloonFillBlocked then return false end
  if increasing==true and safe.radarClimbBlocked then return false end
  if increasing==false and (safe.seaRecovery or safe.recoveryFillOnly
   or safe.radarDescentBlocked and not (safe.radarClimbBlocked and pose.vyWorld>.12)) then return false end

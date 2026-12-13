@@ -12,14 +12,11 @@ local function stability(f,g)
 end
 function M.step(f,s,g,health,dt,use,scale)
  local policy=stability(f,g)
- -- Cruise envelope: one learning update per incident, not per recovery tick.
  local tiltRate=A.norm(s.pitchRate,s.rollRate)
  local pitchSoft=C.softTilt
  if g and g.fullCruise and not health.degraded and not health.gyroFault and use<C.pitchReserveUse and scale>=1 and tiltRate<1 and math.abs(s.roll)<C.softTilt then
   pitchSoft=C.softTilt+(C.pitchSoftMax-C.softTilt)*clamp(1-use/C.pitchReserveUse,0,1)
  end
- -- Only a protected alignment maneuver receives relaxed transient attitude
- -- thresholds. Cruise and precision/arrival hold retain their existing limits.
  local maneuver=policy=='alignment'
  local rollSoft=maneuver and C.maneuverSoftTilt or C.softTilt
  local rateSoft=maneuver and C.maneuverSoftRate or C.softRate
@@ -42,12 +39,10 @@ function M.step(f,s,g,health,dt,use,scale)
   f.stressTime=f.stressTime+dt
   if attitudeWarning then ep.attitudeTime=ep.attitudeTime+dt else ep.attitudeTime=0 end
   f.stable=0
-  -- Immediately stop increasing thrust, even if the envelope was well ahead of actual RPM.
   f.limit=math.min(f.limit,ep.at)
   local reducing=severe or escalate or f.stressTime>=C.throttleHoldDwell
   if reducing then
    stage='REDUCE'
-   -- Capture the loaded command at the start; never learn from the decelerating command.
    if not ep.learned and ep.eligible and not health.degraded and ep.at>48 and attitudeWarning and (escalate or severe or ep.attitudeTime>=C.throttleHoldDwell) then
     f.learnedCap=math.min(f.learnedCap,math.max(32,ep.at-math.max(C.throttleLearnMin,ep.at*C.throttleLearnFraction)))
     ep.learned=true;f.learningEvents=(f.learningEvents or 0)+1
@@ -80,7 +75,6 @@ function M.step(f,s,g,health,dt,use,scale)
  end
  f.limit=math.min(max,f.limit)
  local accelScale=clamp(1-0.65*math.max(math.abs(s.pitch)/pitchSoft,math.abs(s.roll)/rollSoft,tiltRate/rateSoft),C.throttleMinSlewFraction,1)
- -- Precision and braking do not inherit cruise learning. Hard faults still win.
  if hardFault or severe then f.precisionLimit=0
  elseif warning then f.precisionLimit=math.max(4,f.precisionLimit-C.precisionFall*dt)
  else f.precisionLimit=math.min(C.precisionMax,f.precisionLimit+C.precisionRise*dt) end

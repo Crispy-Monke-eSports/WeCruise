@@ -42,7 +42,7 @@ function M.start(m,d,s)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
  m.arrivalNotSettled=nil;m.departCruising=nil;m.departCurve=nil;m.departCurveStatus=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveRetryAt=nil;m.departCurveComplete=nil;m.departCurveLevel=nil;m.departConcurrentSince=nil;m.departTurnSince=nil;m.departTurnInterrupted=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachCurveCommitted=nil;m.approachExecution=nil;m.approachCurveRecoveryPending=nil;m.realignEscape=nil;m.realignEscapeAttempts=nil;m.realignBlockedSince=nil;m.approachCurveComplete=nil;m.approachPauseHard=nil;m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil;m.approachHeightTime=nil;m.approachCurvePause=nil;m.approachPauseY=nil;m.approachCurveReadySince=nil;m.approachCurveAttempts=nil;m.approachCurveAbortReason=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil
- m.effectiveCruiseY=C.cruiseY;m.cruiseRiseTarget=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil
+ m.effectiveCruiseY=C.cruiseY;m.balloonCruise=nil;m.cruiseRiseTarget=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil
  m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
  local localY=Guidance.localAltitude(s,dest,m.arrivalHeading)
@@ -64,7 +64,7 @@ function M.hold(m,s,reason)
  D.reset(m,true)
  m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
  m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.effectiveCruiseY=nil;m.cruiseRiseTarget=nil;m.localManeuver=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.departBraking=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil;m.performance=nil
+ m.effectiveCruiseY=nil;m.balloonCruise=nil;m.cruiseRiseTarget=nil;m.localManeuver=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.departBraking=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil;m.performance=nil
  m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
  m.siteSearch=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.departureMode=nil;m.recordingStarted=nil;m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
@@ -86,7 +86,6 @@ function M.authorizeSearch(m,data,utc)
  m.localManeuver=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.message='Alternative site search authorized'
  return true,'Alternative search and arrival authorized'
 end
--- Reacquire an already authorized route with a fresh pose and radar.
 function M.resume(m,s)
  if not m.dest then return end
  m.routeV2=nil;Path.route(m,s)
@@ -128,7 +127,6 @@ function M.resume(m,s)
   if m.dynamicCruise and not localY and not Guidance.dynamicAltitude(s,m.dest) then m.effectiveCruiseY=C.cruiseY;m.dynamicCruise=nil end
   local routeY=P.cruise(m)
   local course=dist>.1 and math.deg(math.atan2(m.dest.x-s.x,m.dest.z-s.z)) or s.heading
-  -- Restore a buffered transit approach only after fresh geometry proves
   if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
    and finite(savedApproach) and Guidance.terrain(s) and s.speed<=C.approachDescentSpeed+.1
    and Guidance.resumeCorridor(s,m.dest,course) then
@@ -139,7 +137,6 @@ function M.resume(m,s)
     m.message='Saved buffered approach revalidated';return
    end
   end
-  -- A verified en-route restart need not repeat takeoff. Lost evidence
   if not m.testFlight and not localY and (prior=='CRUISE' or prior=='ALT_HOLD' or prior=='REALIGN')
    and not m.avoidBlocked and math.abs(s.y-routeY)<=P.departTolerance()
    and math.abs(s.vyWorld or 0)<=.25 and s.tilt<2 and math.abs(s.yawRate or 0)<=.5
@@ -157,7 +154,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  if completed then
   m.phase='ARRIVED';m.arrivalDecisionId=nil
   if m.avoid or m.avoidBlocked then D.reset(m,true) end
-  -- Same existing one-block reapproach threshold, not a new flight.
   local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
   if (dist>1 or dist>C.arrivalCorrectionEnter and s.speed<=C.arrivalCorrectionSettleSpeed) and Guidance.terrain(s) and P.physics(s,now) and not s.brakeUnavailable then
    local gaps=R.clearances(s)
@@ -175,8 +171,12 @@ function M.step(m,s,gas,diag,now,searchClock)
  if Test.measuring(test) and test.stage~='TRANSIT' and test.stage~='RETURN' and test.stage~='REVALIDATE' then
   m.effectiveCruiseY=test.y
  end
+ if C.fullBalloonDeparture and m.dest and not m.testFlight and not m.localManeuver and not m.arrivalReposition and m.distanceTotal>C.localManeuverDistance and m.phase=='DEPART' and gas and gas.zones and not m.balloonCruise then
+  m.balloonCruise='FILL';m.dynamicCruise=nil;m.effectiveCruiseY=C.guardY;m.departY=C.guardY
+ end
+ if m.balloonCruise=='CRUISE' and not m.approachTransitY then m.effectiveCruiseY=math.min(C.guardY,math.max(m.effectiveCruiseY,math.ceil((s.y+math.max(0,s.vyWorld)*2)/2)*2)) end
+ m.balloonReady=P.fullBalloons(gas,now or s.time)
  P.update(m,s,gas,diag,V.floorY(s),now)
- -- A low-route candidate is not a map. If live forward terrain blocks
  if m.dynamicCruise and not m.approachCurve and not m.approachCurvePause and not m.testFlight and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then
   local gaps=R.clearances(s);local terrain=false
   for n,h in pairs(s.radar and s.radar.hits or {}) do if n:match('^fore_') and h.kind=='terrain' then terrain=true end end
@@ -196,6 +196,13 @@ function M.step(m,s,gas,diag,now,searchClock)
  if not g and not m.siteSearch and m.phase~='WAIT_CAPTAIN_DECISION' and (m.avoid or m.avoidBlocked) then g=D.step(m,s) end
  if not g then g=Guidance.navigate(M,m,s,gas);if not m.siteSearch and not m.localManeuver and not m.arrivalReposition and m.phase~='WAIT_CAPTAIN_DECISION' then g=D.step(m,s,g) or g end end
  if m.avoid or m.avoidBlocked then m.approachCurve=nil end
+ if m.balloonCruise=='CRUISE' and g then
+  if m.approachTransitY or g.transitDescent or g.arrivalAligned or m.phase=='ALIGN' or m.phase=='DESCEND' or m.phase=='ARRIVED' then m.balloonCruise=nil
+  elseif not (g.avoidance or g.searchMovement or g.recovery or g.seaRecovery or g.radarHold) then
+   g.balloonFill=true;g.descentLimit=0
+   if not g.curvedApproach then g.y=math.min(C.guardY,s.y+math.max(0,s.vyWorld)*2) end
+  end
+ end
  if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   m.message=m.performance or 'Lift reserve unavailable'
@@ -214,7 +221,6 @@ function M.step(m,s,gas,diag,now,searchClock)
  if g and m.siteSearch and m.siteSearch.stage~='COMPLETE' and m.siteSearch.stage~='EXHAUSTED' then
   g.searchOrigin=m.siteSearch.origin;g.searchRadius=m.siteSearch.radius;g.searchValidUntil=s.time+math.max(0,m.siteSearch.deadline-(searchUtc or m.siteSearch.deadline))
  end
- -- Ordinary flight always shares one fast vertical reference and slow
  if g and m.dest and not m.testFlight and not m.siteSearch and not g.recovery and not g.seaRecovery
   and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN' or m.phase=='ALIGN' or m.phase=='DESCEND') then
   g.verticalCoordinated=true
@@ -230,7 +236,6 @@ function M.step(m,s,gas,diag,now,searchClock)
   m.arrivalBlocker='RADAR_HOLD';m.message='Arrival verification waiting for radar clearance'
  end
  if completed then
-  -- Keep mission completion separate from current station-keeping health.
   local settled=m.phase=='ARRIVED' and g and g.arrivalAligned and not g.radarDescentBlocked and not g.seaRecovery
   m.parkedStatus=settled and 'HOLDING' or 'REVALIDATING'
   m.phase='ARRIVED';m.returning=nil;m.arrivalY=m.arrivalY or verifiedY
@@ -238,7 +243,6 @@ function M.step(m,s,gas,diag,now,searchClock)
   m.parkedStatus='HOLDING'
  elseif m.returning then m.parkedStatus='CORRECTING'
  end
- -- A verified arrival at the test base is an intermediate waypoint.
  if m.phase=='ARRIVED' and m.testFlight and m.testFlight.stage=='TRANSIT' then
   if Test.atBase(s) and not m.siteSearch then
    local started,recordingStarted=m.started,m.recordingStarted
@@ -248,11 +252,9 @@ function M.step(m,s,gas,diag,now,searchClock)
     m.started=started;m.recordingStarted=recordingStarted
     m.testFlight=Test.measuring(prior) and Test.newMeasurement(s) or Test.new(s,prior.remainingOnly,prior.campaignPlan);m.localManeuver=nil;m.effectiveCruiseY=C.cruiseY
     m.departY=math.max(s.y,C.cruiseY);m.message='Testbas nådd - startar test'
-    -- The prior arrival goal belongs to the old generation. Publish only
     g=V.protect(s,Test.step(m,s,gas,diag,now))
    else m.testFlight.stage='RETURN';m.testFlight.reason='BASE_START_FAILED' end
   else
-   -- An alternate site or nonstandard arrival is not the fixed test area.
    m.testFlight.stage='RETURN';m.testFlight.reason='BASE_UNAVAILABLE'
   end
  end

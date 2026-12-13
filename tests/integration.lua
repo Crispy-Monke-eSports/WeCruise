@@ -3,7 +3,7 @@ package.path='core/?.lua;'..package.path;table.unpack=table.unpack or unpack;mat
 local multi=arg and arg[1]=='multi';local direct=arg and arg[1]=='direct';local fixedSuite=arg and arg[1]=='fixed';local C=require('domination_config')
 -- This fault/recovery matrix drives the mock pose to a fixed high cruise altitude.
 -- Rolling low-altitude selection and departure are exercised separately in transport_regressions.
-C.dynamicCruiseRolling=false
+C.dynamicCruiseRolling=false;C.fullBalloonDeparture=false
 local yielding=arg and (arg[1]=='yield' or arg[2]=='yield');local clock=0;local pose={position={x=0,y=80,z=0},orientation={w=1,x=0,y=0,z=0}}
 local devices,targets,gas,connected,stress={},{},{},42,false
 local badPose,badMotor,badGas,modem=false,nil,false,false

@@ -510,6 +510,16 @@ function G.navigate(M,m,s,gas)
   if not C.requireRadarDeparture and s.y-m.depart.y>=C.takeoffRise then canDepart=true end
   local radarOK=not C.requireRadarDeparture or (radar and radar.ready and (ground or radar.kind=='NO RETURN'))
   if radarOK then m.departRadarHold=nil end
+  if m.balloonCruise=='FILL' then
+   if m.balloonReady and canDepart and s.tilt<2 then
+    m.balloonCruise='CRUISE';m.effectiveCruiseY=math.min(C.guardY,math.ceil((s.y+math.max(0,s.vyWorld)*2)/2)*2);m.departY=m.effectiveCruiseY
+    m.phase='CRUISE';m.liftHold=nil;m.departBraking=nil;m.aligned=true
+   else
+    m.departBlocker=m.balloonReady and 'CLEARANCE_OR_ATTITUDE' or 'BALLOON_FILL';m.message='Filling all balloons to capacity'
+    local fill=profile(s,{x=s.x,z=s.z,y=C.guardY,heading=s.heading,balloonFill=true,brakeOnly=true,noTranslate=true,rotationBlocked=true},false)
+    fill.descentLimit=0;return fill
+   end
+  else
   local blocker
   if not radarOK then blocker='RADAR'
   elseif not canDepart then blocker='CLEARANCE'
@@ -581,6 +591,7 @@ function G.navigate(M,m,s,gas)
     g=profile(s,g,false);g.descentLimit=0;return g
    end
    return profile(s,g,false)
+  end
   end
  end
  local course=dist>0.1 and math.deg(math.atan2(d.x-s.x,d.z-s.z)) or s.heading

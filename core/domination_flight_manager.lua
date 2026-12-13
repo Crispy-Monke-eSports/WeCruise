@@ -14,7 +14,6 @@ function F.new(restored,loadError,savedFault)
   bootResume=restored and restored.dest~=nil or false,
   faultLatched=loadError~=nil or m.phase=='FAULT',
   faultReason=loadError and ('Blackbox unreadable: '..loadError) or savedFault},F)
- -- A durable accepted route remains authorized; boot recovery fences
  if m.flightId then m.planRevision=m.planRevision or 1 end
  if loadError then m.phase='FAULT';m.message=f.faultReason end
  f.store:publish(m)
@@ -224,13 +223,13 @@ local function watchProgress(self,m,s,g)
  if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
   watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
  end
+ if m.balloonCruise=='FILL' then pauseProgress(self);return end
  if g and g.coastHold and (s.brakeUnavailable or g.radarHoldReason=='RADAR_INCOMPLETE' or g.radarHoldReason=='PHYSICS_UNAVAILABLE') then pauseProgress(self);return end
  if not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
   pauseProgress(self);return
  end
  local leg=arrival and 'arrival' or 'travel'
  local dt=watch.lastTime and s.time-watch.lastTime or 0
- -- Only contiguous observations count. Time in another leg, sensor
  local elapsed=watch.leg==leg and dt>0 and dt<=C.goalTimeout and dt or 0
  watch.leg=leg;watch.lastTime=s.time
  local q=watch[leg]
@@ -253,7 +252,6 @@ local function watchProgress(self,m,s,g)
   q.altitude=altitude;q.targetY=g.y
  elseif q.altitude and altitude<=q.altitude-.60 then q.altitude=altitude;progress=true end
  q.elapsed=progress and 0 or q.elapsed+elapsed
- -- Near a verified arrival, position/heading/height cannot improve by
  local a=m.arrivalAssessment
  local settling=phase=='DESCEND' and g.arrivalAligned and not g.radarHold
   and not g.radarDescentBlocked and not g.seaRecovery and a and a.assessmentStatus=='SAFE'
