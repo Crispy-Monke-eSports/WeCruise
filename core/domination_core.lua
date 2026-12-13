@@ -207,7 +207,7 @@ local liftRecovery
 local function safetyContext(s,g)
  local contract=flight:contract();local m=flight:view()
  return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=m.dest~=nil,
-  faultHoldY=m.hold and m.hold.y,liftRecovery=liftRecovery and liftRecovery.generation==contract.generation and liftRecovery or nil,
+  faultHoldY=m.hold and m.hold.y,faultContact=flight.faultReason and flight.faultReason:match('^CONFIRMED_CONTACT_'),liftRecovery=liftRecovery and liftRecovery.generation==contract.generation and liftRecovery or nil,
   bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,resumeAltitude=resumeAltitude,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
 local function freshBrakePose(s)
@@ -509,7 +509,7 @@ local function executeCommand(cmd)
  elseif cmd.command=='hold' then
   journalTest(sample,'HOLD')
   E.controller.holdHeading=sample and sample.heading or nil;flight:hold(poseFresh(sample) and sample or nil,'HOLD - braking and holding',false)
-  ok,msg=true,'Flight cancelled; stabilization remains active'
+  ok,msg=true,'Håller position (HOLD)'
  elseif cmd.command=='ack_fault' then
   ok,msg=faultAckReady()
   if ok then

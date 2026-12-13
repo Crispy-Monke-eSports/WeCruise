@@ -69,7 +69,7 @@ function M.hold(m,s,reason)
  m.siteSearch=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
  m.departureMode=nil;m.recordingStarted=nil;m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
- m.phase,m.message='HOLD',reason or 'Flight cancelled - holding position'
+ m.phase,m.message='HOLD',reason or 'Håller position (HOLD)'
 end
 function M.changeArrivalHeight(m,data)
  if m.phase~='WAIT_CAPTAIN_DECISION' or not m.dest or not m.arrivalDecisionId or data.arrivalDecisionId~=m.arrivalDecisionId then return false,'Stale arrival decision' end

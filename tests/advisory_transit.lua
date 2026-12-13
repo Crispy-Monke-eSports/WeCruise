@@ -32,9 +32,15 @@ for n,row in pairs(s.radar.readings) do readings[n]={kind=row.kind,raw=row.raw,r
 readings.fore_0={kind='terrain',raw=30,range=256}
 s.radar=require('domination_radar').project(s,readings)
 local danger=V.protect(s,g);assert(danger.radarHold and danger.emergencyBrake and danger.safetyResult.source=='OBSERVED_CONTACT','real obstacle in stopping corridor')
+local Safety=require('domination_safety');local supervisor=Safety.new()
+local ctx={generation=1,faultLatched=true,faultContact=true,health={}}
+local latched,decision=supervisor:evaluate(s,nil,ctx,s.time)
+assert(latched.emergencyBrake and decision.permissions.brake and not decision.permissions.translate,'contact braking continues while emergency stop is latched')
 s.speed=0;s.vzWorld=0;readings.fore_0={kind='ship',raw=15,range=256};s.radar=require('domination_radar').project(s,readings)
 local close=V.protect(s,g);assert(close.radarHold and not close.emergencyBrake,'close stationary contact inhibits thrust without braking')
 s.speed=7.5;s.vzWorld=7.5;H.scan(s,70);clear(g)
+latched,decision=supervisor:evaluate(s,nil,ctx,s.time)
+assert(latched.noTranslate and not decision.permissions.translate,'cleared contact does not restore movement authority')
 -- Destination regulation coasts rather than requesting reverse motors.
 g.z=20;out,diag=F.step(ctl,s,V.protect(s,g),{})
 assert(out.M1*C.forwardSign>=0 and out.M2*C.forwardSign>=0 and not diag.emergencyBrake)

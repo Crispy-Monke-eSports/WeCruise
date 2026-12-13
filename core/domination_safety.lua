@@ -47,6 +47,10 @@ local function recoveryGoal(p,ctx)
  return {x=p.x,y=math.max(y,p.y),z=p.z,heading=p.heading,climbLimit=0,descentLimit=0,noTranslate=true,recovery=true}
 end
 local function faultRecoveryGoal(p,ctx)
+ if ctx.faultContact then
+  local g=V.protect(p,{x=p.x,y=p.y,z=p.z,heading=p.heading,travel=true,radarAdvisory=true,climbLimit=0,descentLimit=0})
+  if g.emergencyBrake then return g end
+ end
  local y=A.finite(ctx.faultHoldY) and ctx.faultHoldY or p.y
  if not p.hasPoseInterval then
   local g=stopGoal(p);g.noTranslate=true;return g

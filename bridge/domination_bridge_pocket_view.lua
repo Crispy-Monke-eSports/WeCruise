@@ -169,7 +169,7 @@ function V.draw(t,m)
   if poseOK and s.armed and type(s.progress)=='number' and s.progress==s.progress then line('Färd',num(math.max(0,math.min(1,s.progress))*100,0)..'%') end
  elseif page=='plan' then
   row(heading,phaseColor)
-  if s.armed or s.departurePending then action('Avbryt färd / håll','hold',hold) end
+  if s.armed or s.departurePending then action('Håll position (HOLD)','hold',hold) end
   if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
@@ -186,7 +186,7 @@ function V.draw(t,m)
   coord('Kvar (b)',s.distanceRemaining,0);line('Färdtid',duration(s.elapsed))
  elseif page=='more' then
   if not m.detail then
-   action('Avbryt färd / håll','hold',hold)
+   action('Håll position (HOLD)','hold',hold)
    action('Utrop '..(s.announcementsEnabled==true and 'på' or s.announcementsEnabled==false and 'av' or '--'),'audio',allow and type(s.announcementsEnabled)=='boolean')
    action('Motorer & system','detail:system');action('Ballonger & radar','detail:hardware');action('Färdregistrering','detail:recorder');action('Diagnostik','detail:diagnostic');action('Anslutning','detail:link')
    action('Testflygning','test',plan and not s.departurePending and s.testFlightAvailable==true)

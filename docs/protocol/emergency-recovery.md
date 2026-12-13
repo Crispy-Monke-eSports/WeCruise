@@ -6,3 +6,6 @@ Core retains the validated interrupted route or pending plan in the durable chec
 
  -- No writes for changing coordinates, clock or message alone.
 -- independent values, but reject cycles and unsupported table keys.
+
+Confirmed-contact emergency counterthrust stays active only while the live advisory contact check still confirms danger. Clearing the contact never restores route authority. HOLD is the deliberate captain choice, not an automatic terminal flight state.
+
