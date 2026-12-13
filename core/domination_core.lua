@@ -200,7 +200,6 @@ local function recoveryGood(s)
  if not flight.faultLatched and not recovery.timedOut then sensorStats.recoveries=sensorStats.recoveries+1 end
  resumeAltitude=flight.bootResume and recovery.y or nil
  Rec.event('safety.recovery_ended',{duration=duration});recovery=nil;flight:recover(s)
- -- Keep the live regulator's accumulated state; recovery has already
  E.controller.holdHeading=s.heading
  persist()
 end
@@ -453,7 +452,6 @@ local function approveDirect(cmd,restoring)
  local draft,msg
  if restoring then draft,msg=flight:prepareFaultResume(sample) else draft,msg=flight:prepareDirect(cmd.data,sample,cmd.id) end
  if not draft then return false,msg end
- -- Revoke existing leases and fence motion/navigation while durable
  flight:clearIntent();local generation=flight.generation
  directPending=true
  local called,ok,why=pcall(checkpoint,draft)

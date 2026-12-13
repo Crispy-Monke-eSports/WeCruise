@@ -128,6 +128,11 @@ local function advisory(s,g)
 end
 function K.protect(s,g)
  if not g then return g end
+ if g.measurementStage and (g.measurementRetry or s.brakeUnavailable or not P.physics(s) or not E.clearances(s).ready) then
+  local hold={};for k,v in pairs(g) do hold[k]=v end
+  hold.measurementRetry=true;hold.advisoryHold=true;hold.brakeOnly=true;hold.noTranslate=true;hold.coastHold=true;hold.rotationBlocked=true;hold.descentLimit=0
+  return advisory(s,hold)
+ end
  if P.advisoryTransit(g) then return advisory(s,g) end
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft

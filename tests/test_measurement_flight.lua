@@ -135,28 +135,34 @@ m={testFlight=legacy}
 assert(not T.resume(m,s) and legacy.stage=='ABORT' and legacy.reason=='TEST_VERSION_CHANGED')
 print('PASS: protected ABBA measurements, qualification, return, clearance and legacy checkpoint fence')
 
--- End-to-end Flight Manager regression: the recorded yaw test was almost
--- complete when the kinetic braking estimate disappeared for 0.7 seconds.
--- Keep the interrupted sample as evidence, not as a successful trial, and
--- do not automatically navigate home. Acknowledged continue retries it.
-local FM=require('domination_flight_manager');local M=require('domination_mission');local X=require('domination_blackbox')
-local H=dofile('tests/fixtures/fixed_flight.lua')
+-- Reproduce the recorded short loss of a braking prediction during yaw.
+-- It invalidates the attempt, not the mission or its clearance.
+local FM=require('domination_flight_manager');local M=require('domination_mission')
+local V=require('domination_vertical');local H=dofile('tests/fixtures/fixed_flight.lua')
 local pose=H.pose({x=433.11,z=64.065,y=185.09,heading=168.5,time=500,speed=0,vyWorld=0,yawRate=.39,tilt=.22,poseValid=true,hasPoseInterval=true})
 H.scan(pose,70);gaps={ready=true,up=200,down=96,fore=237,aft=240,port=233,starboard=233}
 local manager=FM.new();assert(manager:startTest(pose,'yaw-gap'))
 local mission=manager:snapshot();mission.phase='REALIGN';mission.testFlight=T.newMeasurement(pose);local yaw=mission.testFlight
-yaw.stage='YAW_AB';yaw.yawTrial=1;yaw.yawOrigin=0;yaw.yawResults={};yaw.yawProbe={started=420,target=170,entry={x=433,z=63,y=185},peakYaw=3,peakTilt=.3,overshoot=0,maxDrift=1,assistRPM=0};yaw.started=400;yaw.stageSince=420
-mission.testFlight.heading=170;manager.store:publish(mission)
-local captured;manager:setTestEvidenceSink(function(m)captured=m.testFlight end)
+yaw.stage='YAW_AB';yaw.yawTrial=1;yaw.yawOrigin=0;yaw.yawResults={};yaw.yawProbe={started=420,target=170,entry={x=433,z=63,y=185},peakYaw=3,peakTilt=.3,overshoot=0,maxDrift=1,assistRPM=0};yaw.started=400;yaw.stageSince=420;yaw.heading=170;manager.store:publish(mission)
 local original=M.step
 M.step=function(m,s,gas,diag,now)return T.step(m,s,gas,diag,now) end
 pose.brakeUnavailable=true
-local stop,interrupted=manager:step(pose,{ready=true,time=pose.time},{collective=48,saturated=false},pose.time)
-assert(interrupted and interrupted.reason=='YAW_TELEMETRY_INTERRUPTED' and manager.faultLatched and stop.noTranslate and not stop.emergencyBrake)
-assert(captured.yawResults[1].interrupted and manager:view().suspended.testFlight.stage=='YAW_AB' and #manager:view().suspended.testFlight.yawResults==0)
-assert(not manager:contract().movementAuthorized and not manager:step(pose,nil,nil,pose.time))
-pose.brakeUnavailable=nil;assert(manager:ackFault(pose));assert(not manager:contract().movementAuthorized)
-local resume=assert(manager:prepareFaultResume(pose));assert(resume.testFlight.stage=='REVALIDATE' and resume.testFlight.resumeStage=='YAW_AB' and resume.testFlight.yawTrial==1 and not resume.testFlight.yawProbe)
-assert(T.valid(resume.testFlight) and manager:commitDirect(resume,manager.generation) and manager:contract().movementAuthorized)
+local oldGoal={x=pose.x,y=pose.y,z=pose.z,heading=170,measurementStage='YAW_AB',alignTurn=true,brakeOnly=true}
+local guarded=V.protect(pose,oldGoal)
+assert(guarded.noTranslate and not guarded.emergencyBrake,'fast guard must not turn a prediction gap into emergency braking')
+local function tick(dt)
+ pose.time=pose.time+dt;H.refresh(pose)
+ return manager:step(pose,{ready=true,time=pose.time},{collective=48,saturated=false},pose.time)
+end
+local g,interrupted=tick(.1);local q=manager:view().testFlight
+assert(not interrupted and not manager.faultLatched and manager:contract().movementAuthorized)
+assert(g.noTranslate and not g.emergencyBrake and q.stage=='REVALIDATE' and q.resumeStage=='YAW_AB' and q.yawTrial==1 and not q.yawProbe and #q.yawResults==0 and q.telemetryRetries==1)
+for i=1,7 do g=tick(.1);assert(not g.emergencyBrake and not manager.faultLatched) end
+-- Even a long prediction outage must not age into an emergency.
+g=tick(3700);assert(not g.emergencyBrake and not manager.faultLatched and manager:view().testFlight.telemetryRetries==1)
+pose.brakeUnavailable=nil;pose.yawRate=0;pose.tilt=0
+for i=1,8 do g=tick(.5) end
+q=manager:view().testFlight
+assert(q.stage=='YAW_AB' and q.yawTrial==1 and #q.yawResults==0 and manager:contract().movementAuthorized and not manager.faultLatched)
 M.step=original
-print('PASS: terminal measurement interruption latches and explicit continue retries the same trial')
+print('PASS: measurement telemetry gap retries automatically, no emergency or renewed clearance')

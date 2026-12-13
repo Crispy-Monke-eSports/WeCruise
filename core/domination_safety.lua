@@ -36,6 +36,7 @@ local function capabilityRestricted(safe,ctx)
 end
 local function capabilityHold(pose,safe)
  local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
+ if safe.measurementStage then hold.measurementStage=safe.measurementStage;hold.measurementRetry=true end
  hold.motionConstraint='CAPABILITY_INTERVAL';hold.emergencyBrake=safe.emergencyBrake
  return V.protect(pose,hold)
 end

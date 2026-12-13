@@ -56,7 +56,6 @@ function T.motorOverride(mode)
  if mode=='YAW_PORT' then yaw(-1)
  elseif mode=='YAW_STARBOARD' then yaw(1)
  elseif mode=='SIDE_PORT' or mode=='SIDE_STARBOARD' then
-  -- Isolate T1: no main propulsion or differential yaw can mask its
   out.M1=0;out.M2=0
   out.T1=(mode=='SIDE_PORT' and -1 or 1)*C.sideSign*C.sideMax
  elseif mode=='PITCH_UP' then lift(1,0)
@@ -179,12 +178,10 @@ function T.abort(m,s,reason)
  local q=m.testFlight
  if not q or q.stage=='RETURN' or q.stage=='ABORT' then return end
  if q.stage=='TRANSIT' then
-  -- No experimental motion has started. Continue only the ordinary
   stage(q,s,'RETURN');q.reason=reason;return
  end
  stage(q,s,'ABORT');q.reason=reason;q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;m.phase='ALT_HOLD';m.message='Test interrupted - braking before return'
 end
--- A measured overload terminates just the current direct experiment.
 function T.interruptOverstress(m,s)
  local q=m.testFlight
  if not q or not T.experimental(q.stage) then return false end
@@ -206,7 +203,7 @@ function T.resume(m,s)
  if not q or q.stage=='RETURN' then return false end
  local elapsed=m.savedTestElapsed or math.max(0,q.stageSince-q.started)
  q.started=s.time-elapsed
- q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil;q.yawProbe=nil;q.yawPrep=nil;q.admission=nil;q.yawAdmission=nil
+ q.stageSince=s.time;q.dwell=nil;q.capSince=nil;q.verticalProgress=nil;q.steady=nil;q.yawProbe=nil;q.yawPrep=nil;q.admission=nil;q.yawAdmission=nil;q.retryAt=nil
  if q.stage=='ABORT' then q.y=A.clamp(s.y,C.minY,C.guardY);q.heading=s.heading%360;return false end
  if q.version~=T.version then
   T.abort(m,s,'TEST_VERSION_CHANGED');return false
@@ -226,7 +223,6 @@ function T.resume(m,s)
   q.nav={restarted=true,restartHeading=nextStage~='NAV_CRAB' and q.nav and q.nav.heading or nil}
   nextStage='NAV_PREP'
  elseif nextStage=='ACCEL' or nextStage=='BRAKE' or (T.measuring(q) and nextStage=='TURN') then
-  -- Incomplete acceleration/braking pairs are not valid measurements.
   q.peak=0;q.brakeX=nil;q.brakeZ=nil;q.brakeSpeed=nil
   q.turnResult=nil;q.accelResult=nil;q.entry=nil;q.steady=nil;q.capSince=nil
   if T.measuring(q) then q.bandX=s.x;q.bandZ=s.z;nextStage='BAND' else nextStage='TURN' end
@@ -239,7 +235,6 @@ function T.resume(m,s)
  return true
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
--- Destructive pulses are deliberately unprotected. Settling is useful
 local function trialSettled(s,q)
  return stopped(s) or s.time-q.stageSince>=10
 end
@@ -248,7 +243,6 @@ local function nextTrial(q)
   for i,v in ipairs(q.campaignPlan) do if v==q.trial then return q.campaignPlan[i+1] end end
   return nil
  end
- -- Complete the remaining actuator experiments before the deliberate
  if q.priorResultsCommit==latestEvidence then
   if q.repeatLowAltitude and q.trial==modes.FULL_LIFT then return modes.OVERDRIVE_BANK_PORT end
   if q.trial==modes.OVERDRIVE_PITCH_DOWN then return modes.GAS_DRAIN end
@@ -342,7 +336,6 @@ function T.step(m,s,gas,diag,now)
  local function abort(reason)
   local phase=q.stage
   if measuring then
-   -- Do not continue a comparison on a different corridor, an unknown
    if #q.results<q.index and (phase=='BAND' or phase=='TURN' or phase=='ACCEL' or phase=='BRAKE') then
     q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
      seconds=math.max(0,s.time-q.stageSince),distance=A.norm(s.x-(q.brakeX or s.x),s.z-(q.brakeZ or s.z)),
@@ -396,10 +389,24 @@ function T.step(m,s,gas,diag,now)
   end
   return abort(q.reason)
  end
+ if measuring and q.version==T.version then
+  if s.tilt>=C.hardTilt or diag and diag.severe then return abort('TEST_LIMIT') end
+  local missing=not fresh or not gaps.ready or not diag
+  if missing then
+   if q.stage~='REVALIDATE' then T.resume(m,s) end
+   if not q.measurementRetry then q.telemetryRetries=(q.telemetryRetries or 0)+1 end
+   q.measurementRetry=true
+  end
+  if q.retryAt then
+   local dt=math.max(0,s.time-q.retryAt);q.started=q.started+dt;q.stageSince=q.stageSince+dt
+  end
+  q.retryAt=missing and s.time or nil
+ end
  if s.time<q.started or s.time-q.started>T.seconds then return abort('TEST_TIME_LIMIT') end
  if q.stage=='REVALIDATE' then
   m.phase='ALT_HOLD'
   local g=V.recoveryGoal(s,q.y);g.testIndex=q.index;if measuring then g.measurementStage=q.stage else g.testStage=q.stage end
+  if q.measurementRetry then g.measurementRetry=true;g.emergencyBrake=false;g.noTranslate=true;g.coastHold=true end
   local vertical=q.resumeStage=='UP' or q.resumeStage=='DOWN' or (measuring and q.resumeStage=='BAND')
   local trialResume=q.resumeStage=='TRIAL_PREP' or q.resumeStage=='TRIAL_RECOVER'
   if trialResume then g.testSettle=true end
@@ -408,7 +415,7 @@ function T.step(m,s,gas,diag,now)
    if s.time-q.dwell>=3 then
     local nextStage=q.resumeStage
     q.y=q.resumeY or q.y;q.heading=q.resumeHeading or q.heading
-    q.resumeStage=nil;q.resumeY=nil;q.resumeHeading=nil
+    q.resumeStage=nil;q.resumeY=nil;q.resumeHeading=nil;q.measurementRetry=nil;q.retryAt=nil
     if nextStage=='CLIMB' then
      m.depart={x=s.x,y=s.y,z=s.z,heading=s.heading}
      m.departY=q.y
@@ -418,7 +425,7 @@ function T.step(m,s,gas,diag,now)
     -- Remain on a normal hold until the next complete evaluation.
    end
   else q.dwell=nil end
-  if q.stage=='REVALIDATE' and s.time-q.stageSince>300 then return abort('RESTART_REVALIDATION_TIMEOUT') end
+  if q.stage=='REVALIDATE' and not q.measurementRetry and s.time-q.stageSince>300 then return abort('RESTART_REVALIDATION_TIMEOUT') end
   m.message='TEST REVALIDATE';return g
  end
  if T.experimental(q.stage) then
@@ -457,7 +464,6 @@ function T.step(m,s,gas,diag,now)
   end
   m.message='TEST '..q.stage;return g
  end
- -- Best-effort recovery before the next destructive pulse. The repeat
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   local latest=q.campaign==campaign or q.priorResultsCommit==latestEvidence
@@ -487,7 +493,6 @@ function T.step(m,s,gas,diag,now)
    q.trialStartSaturated=diag and diag.saturated==true or false
    q.trialPeakTilt=s.tilt;q.trialPeakYaw=math.abs(s.yawRate);q.trialPeakSpeed=s.speed;q.trialPeakSink=math.max(0,-s.vyWorld)
    stage(q,s,trial.name)
-   -- The new stage's exact actuator authority is issued immediately.
    g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   end
   m.message='TEST '..q.stage..' '..q.trial..'/'..#trials;return g
@@ -613,7 +618,6 @@ function T.step(m,s,gas,diag,now)
    q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or q.peak,seconds=elapsed,distance=distance,
     accel=q.accelResult,turn=q.turnResult,brakeMethod=method.brake,peakTilt=q.brakePeakTilt,fallback=q.brakeFallback,measurement=q.brakeMeasured,
     targetY=measuring and q.y or nil,entry=measuring and q.entry or nil,predictedBrakeDistance=measuring and q.brakePredicted or nil}
-   -- Transfer ownership of the completed measurements to the result.
    q.accelResult=nil;q.turnResult=nil;q.brakeMeasured=nil;stage(q,s,'SETTLE')
   end
  elseif q.stage=='SETTLE' then

@@ -36,3 +36,23 @@ Terminal test campaign errors are intercepted by Flight Manager before automatic
 -- Completeness here is only evidence that a comparable trial was recorded.
 -- It is not approval of the performance or a source of movement authority.
 -- A failed/ambiguous move may have committed; rescan before retrying.
+
+**Telemetry correction:** An unavailable braking/capability prediction or missing measurement input is not a terminal test failure. Protected measurement trials automatically revalidate and retry with their original flight authority; the incomplete attempt is not accepted as a result. The gap does not consume timeout budget. While waiting, the fast guard coasts without counterthrust unless a fresh observed contact independently warrants it. Verified physical faults remain eligible for a latched emergency. Earlier yaw-telemetry fault handling remains readable for old checkpoints only.
+
+### Relocated core/domination_test_flight.lua comments
+
+-- Isolate T1: no main propulsion or differential yaw can mask its
+-- No experimental motion has started. Continue only the ordinary
+-- A measured overload terminates just the current direct experiment.
+-- Incomplete acceleration/braking pairs are not valid measurements.
+-- Destructive pulses are deliberately unprotected. Settling is useful
+-- Complete the remaining actuator experiments before the deliberate
+-- Do not continue a comparison on a different corridor, an unknown
+-- Best-effort recovery before the next destructive pulse. The repeat
+-- The new stage's exact actuator authority is issued immediately.
+-- Transfer ownership of the completed measurements to the result.
+
+### Relocated core/domination_core.lua comments
+
+-- Keep the live regulator's accumulated state; recovery has already
+-- Revoke existing leases and fence motion/navigation while durable
