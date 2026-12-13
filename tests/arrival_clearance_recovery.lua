@@ -65,3 +65,23 @@ assert(L.assess(s,target,0,s.time).assessmentStatus~='SAFE')
 ctx.holdPending=true
 assert(not Safety.gasGoal(s,intent,ctx,s.time) and not Safety.gasValid(s,intent,intent,gas,ctx,s.time,true))
 print('PASS: end-to-end arrival clearance gas interlock, delayed vent revoked, ceiling and HOLD still win')
+
+-- 2026-12-13 parked drift: a target just behind and to the side
+-- must not cause a 130-degree REALIGN near the base.
+local M=require('domination_mission')
+local q=H.pose({x=434.05,z=64.0,y=96.5,heading=0,time=300,poseValid=true,hasPoseInterval=true,
+ pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vxWorld=0,vzWorld=0,vyWorld=0,speed=0,dt=.1})
+H.scan(q,70)
+local mission=M.new();assert(M.start(mission,{x=433,z=63,heading=0,clearance=1},q))
+mission.phase='ARRIVED';mission.arrivedAt=200;mission.savedArrived=true
+local goal=M.step(mission,q,{ready=true,time=q.time},{collective=48,saturated=false},q.time)
+assert(mission.returning and mission.phase=='ALIGN' and goal.localTranslation and goal.reverseAuthorized and goal.heading==0,
+ 'near parked displacement uses body-axis translation, not REALIGN')
+assert(goal.x==433 and goal.z==63 and not goal.alignTurn and not goal.emergencyBrake)
+q.radar.groups.starboard.distance=0
+goal=M.step(mission,q,{ready=true,time=q.time},{collective=48,saturated=false},q.time)
+assert(not goal.travel and not goal.localTranslation and goal.rotationBlocked,'blocked local correction never switches to a route turn')
+q.x=433.05;q.z=63.05;q.time=q.time+.1;H.refresh(q)
+goal=M.step(mission,q,{ready=true,time=q.time},{collective=48,saturated=false},q.time)
+assert(mission.phase~='REALIGN' and not goal.localTranslation and goal.heading==0,'settled local correction returns to final arrival')
+print('PASS: parked displacement correction retains docking heading')

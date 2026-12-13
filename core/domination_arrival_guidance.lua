@@ -36,17 +36,12 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  local headingError=math.abs(A.angle(m.arrivalHeading,s.heading))
  local headingOK=math.abs(A.angle(m.arrivalHeading,s.heading))<=C.arrivalHeadingTolerance and math.abs(s.yawRate)<=C.arrivalYawRate
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
- -- Small final corrections can be made near the ground; substantial movement
- -- or a target behind the ship needs a vertical-only climb and reapproach.
  if not parked then
   local gaps=R.clearances(s)
   -- Sub-block error behind the bow is a precision correction, not a
   -- reason to climb and turn the entire ship through 180 degrees.
   local reposition=dist>C.arrivalPrecisionDistance
   local large=reposition or headingError>C.arrivalPrecisionHeading
-  -- Sub-block corrections are also blocked when the local hull gap is
-  -- below the precision-motion threshold. Climb vertically first instead
-  -- of waiting indefinitely for a horizontal correction that cannot run.
   local correction=m.arrivalCorrectionY and dist>C.arrivalCorrectionExit or dist>C.arrivalCorrectionEnter
   local localGap=gaps.localDown or gaps.down
   local fineBlocked=correction and finite(localGap) and localGap<C.arrivalPrecisionGap
@@ -75,8 +70,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   local a=L.assess(s,d,m.arrivalHeading,s.time);m.arrivalAssessment=a
   if a.assessmentStatus~='SAFE' then
    if parked then
-    -- A completed flight is historical fact, not a new clearance request.
-    -- Inhibit descent and revalidate the existing hold without a captain dialog.
     m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
     m.arrivalBlocker=a.reason;m.message='Parked arrival - waiting for safe observations'
     m.arrivalDecisionId=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
@@ -86,12 +79,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   end
   m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.waitHoldY=nil;m.arrivalDecisionId=nil
   -- The recorded stationary terrain produced a .86-block oscillating
-  -- arrival target during descent. Raise immediately on new terrain evidence;
-  -- permit lowering only at a bounded rate, never below the live safe bound.
   local rawY=a.approvedArrivalY
-  -- Small positive control reserve keeps ordinary tracking undershoot above
-  -- the ordered center/hull minimum and absorbs harmless target jitter.
-  -- Do not move an arrival away from an exact sea-floor/ceiling constraint.
   if not a.seaLimited and not (a.hoverReference=='SEA_LEVEL' and rawY<=floor+1e-6) then rawY=math.min(M.guard,rawY+C.arrivalControlMargin) end
   local dt=m.arrivalCommandTime and clamp(s.time-m.arrivalCommandTime,0,1) or 0
   target=math.max(rawY,(m.arrivalCommandY or rawY)-C.arrivalTargetLowerRate*dt)
@@ -103,8 +91,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   centerOK,centerReason=R.arrivalEvidence(s,a.commandedCenterClearance,M.clearanceTolerance,false,d.clearance)
  else m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil end
  g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading
- -- Pause the sink at a fixed height while correcting the sub-block error.
- -- Hysteresis prevents a correction/descent cycle at the dwell boundary.
  if not parked and g.arrivalPrecision and headingOK and poseOK and m.arrivalAssessment and m.arrivalAssessment.assessmentStatus=='SAFE' then
   if dist>C.arrivalCorrectionEnter and (m.arrivalAligned or m.phase=='DESCEND' or m.phase=='ALIGN') then
    m.arrivalCorrectionY=m.arrivalCorrectionY or math.max(target,s.y+math.max(0,-s.vyWorld)*2)
@@ -122,8 +108,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   m.arrivalY=target;g.y=target;g.vlimit=C.arrivalHoldLimit;g.climbLimit=C.arrivalHoldLimit;g.descentLimit=math.min(C.arrivalHoldLimit,C.descentFinal);g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
   m.message=seaLimited and 'Holding arrival at sea-level limit' or 'Holding arrival position';return g
  end
- -- Gate descent on continuous final heading and stationary horizontal position. A loss
- -- of heading/radar/position invalidates the permission, including after ARRIVED.
  if not headingOK or not poseOK then m.arrivalAligned=false;m.arrivalAlignSince=nil end
  if not m.arrivalAligned and headingOK and poseOK and math.abs(s.vyWorld)<=C.arrivalAlignVertical then
   m.arrivalAlignSince=m.arrivalAlignSince or s.time
@@ -132,9 +116,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  if not m.arrivalAligned then
   m.phase='ALIGN';m.dwell=nil
   m.holdY=m.holdY or (s.y+math.max(0,-s.vyWorld)*2)
-  -- Hold a fixed altitude instead of ratcheting the target upward after
-  -- each bounce. A small settling correction is allowed only above a fresh,
-  -- known maneuver clearance, never as an unauthorized landing descent.
   g.y=clamp(math.max(m.holdY,s.y),C.minY,C.guardY);g.vlimit=0.35;g.climbLimit=0.35;g.descentLimit=0
   g.alignmentHold=true
   local gaps=R.clearances(s)
@@ -143,8 +124,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   end
   g.travel=false;g.alignTurn=ground and radar.clearance>=C.takeoffClearance and not g.arrivalPrecision or false
   g.arrivalAligned=false
-  -- Rotation and a transit descent can overlap only above a certified
-  -- buffer. The final landing gate and measured clearance remain separate.
   local transitY=ground and validTarget and math.max(radar.surfaceRefY+C.dynamicCruiseBuffer,
    floor+C.dynamicCruiseBuffer,target+C.maneuverMinClearance) or nil
   local turnDescent=not parked and not m.testFlight and not m.avoid and not m.avoidBlocked
@@ -159,7 +138,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    end
   end
   if turnDescent then
-   -- Keep a fixed transit reference through the turn; real higher terrain
    -- still raises it, and every new scan is checked by V.protect.
    m.turnDescent=true;m.turnTransitY=math.max(transitY,m.turnTransitY or transitY)
    m.holdY=m.turnTransitY;g.y=m.turnTransitY;g.transitDescent=true

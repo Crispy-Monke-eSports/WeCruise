@@ -43,7 +43,6 @@ local function derate(snapshot,now)
  end
  local groups,peaks,unknown={},{},{}
  for n in pairs(affected) do groups[stressGroup(n)]=true end
- -- A stationary motor on a shared overloaded network must not teach a
  for n,m in pairs(snapshot.motors) do
   local group=stressGroup(n)
   if m.error or type(m.overstress)~='boolean' or not A.finite(m.target)
@@ -52,7 +51,6 @@ local function derate(snapshot,now)
    peaks[group]=math.max(peaks[group] or 0,math.abs(m.target))
   end
  end
- -- Shared-network overload: shed nonessential propulsion before lift.
  if groups.lift and ((groups.main and (peaks.main or 0)>5) or (groups.side and (peaks.side or 0)>5)) then
   groups.lift=nil;stressLast.lift=now
  end

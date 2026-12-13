@@ -159,7 +159,7 @@ function M.step(m,s,gas,diag,now,searchClock)
   if m.avoid or m.avoidBlocked then D.reset(m,true) end
   -- Same existing one-block reapproach threshold, not a new flight.
   local dist=A.norm(m.dest.x-s.x,m.dest.z-s.z)
-  if dist>1 and Guidance.terrain(s) and P.physics(s,now) and not s.brakeUnavailable then
+  if (dist>1 or dist>C.arrivalCorrectionEnter and s.speed<=C.arrivalCorrectionSettleSpeed) and Guidance.terrain(s) and P.physics(s,now) and not s.brakeUnavailable then
    local gaps=R.clearances(s)
    local y=math.max(s.y,s.radar.surfaceRefY+C.takeoffClearance+1,V.floorY(s))
    if gaps.ready and finite(gaps.up) and gaps.up>=5+y-s.y and y<=C.guardY

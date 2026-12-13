@@ -461,6 +461,26 @@ function G.navigate(M,m,s,gas)
   end
   if m.phase~='ARRIVED' and m.phase~='DESCEND' then m.phase='ALIGN' end
  end
+ if m.returning and m.savedArrived and dist<=C.localManeuverDistance then
+  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.routeMode=nil
+  local gaps=R.clearances(s)
+  if dist>C.arrivalCorrectionEnter or s.speed>C.arrivalCorrectionSettleSpeed then
+   local heading=math.abs(A.angle(m.arrivalHeading,s.heading))<=2 and m.arrivalHeading or s.heading
+   local y=m.arrivalRecoveryY or math.max(s.y,floor,ground and radar.surfaceRefY+C.takeoffClearance+1 or s.y)
+   m.arrivalRecoveryY=y
+   local localGoal={x=d.x,z=d.z,y=y,heading=heading,localManeuver=true,localTranslation=true,
+    speedLimit=C.localManeuverSpeed,precisionDriveLimit=C.localManeuverRPM,descentLimit=0,climbLimit=.35,vlimit=.35}
+   if ground and gaps.ready and finite(gaps.down) and gaps.down>=C.minTravelClearance
+    and s.y>=y-.5 and not V.protect(s,localGoal).radarHold then
+    m.message='Parked position correction without route turn';m.arrivalBlocker='POSITION_CORRECTION'
+    return localGoal
+   end
+   m.message='Parked correction - restoring local clearance';m.arrivalBlocker='MANEUVER_HEIGHT'
+   return {x=s.x,z=s.z,y=y,heading=s.heading,brakeOnly=true,rotationBlocked=true,arrivalRecovery=true,climbLimit=.35,descentLimit=0,vlimit=.35}
+  end
+  m.arrivalRecoveryY=nil
+  return Arrival.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,gap,false,centerOK,centerReason)
+ end
  if m.phase=='DEPART' and m.distanceTotal and m.distanceTotal<=1 and dist<=1
   and not m.testFlight and not m.departBraking and ground and R.clearances(s).ready
   and P.physics(s) and not s.brakeUnavailable and s.speed<=C.arrivalAlignSpeed then
