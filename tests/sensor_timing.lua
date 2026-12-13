@@ -56,3 +56,10 @@ for _,n in ipairs({3,4}) do
  assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and g.motionBounds.speed<8,'corroborated '..n..'-tick batch')
  g=step(.05,native*n);assert(g.motionBounds.speed>native*n-.001,'persistent high derivative remains conservative')
 end
+
+-- Recorded 500.50/500.55: 300 ms with one tick, then 50 ms with six.
+S.resetPose();now=499.3;z=0;native=7.4707;S.sample()
+for i=1,6 do step(.15,native) end
+g=step(.30,native/6);assert(math.abs(g.speed-native)<.001,'corroborated short displacement maintains native reference')
+g=step(.05,native*6);assert(g.linearSafetyQuality=='PAIRED_TIMING_SPIKE' and math.abs(g.speed-native)<.001 and g.poseLinearZ>44 and g.motionBounds.speed<8,'sixfold delayed batch is qualified only by matching paired displacement')
+g=step(.05,native*6);assert(g.motionBounds.speed>44,'sustained disagreement not suppressed')

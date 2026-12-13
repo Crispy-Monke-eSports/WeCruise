@@ -24,8 +24,6 @@ return {
   MID_B={capacity=1603,suffixes={'0','port_0','starboard_0','1','port_1','starboard_1','2','port_2','starboard_2'}},
   AFT={capacity=5147,suffixes={'aft_0','aft_1','aft_2','aft_3','aft_port_0','aft_port_1','aft_port_2','aft_port_3','aft_starboard_0','aft_starboard_1','aft_starboard_2','aft_starboard_3'}},
  },
- -- Bearing groups mapped to current surveyed mounts; verify dynamic transmission and signs in flight.
- -- A persistent near-stop limits cruise; it does not latch FAULT based on an unverified mapping.
  -- Rotation is degrees/tick. No tracking of tiny RPM discrepancies.
  bearings={}, -- optional legacy single-bearing map, not used for safety decisions
  bearingGroups={M1={'aft_port_1'},M2={'aft_starboard_2'},T1={'aft_port_0','aft_starboard_3'},
@@ -33,7 +31,6 @@ return {
   S3={'aft_port_2','aft_port_3'},S4={'aft_starboard_0','aft_starboard_1'}},
 
  -- geometry
- -- Automatic names and offsets verified from active world-save survey; six down beams and one aft beam.
  -- Coordinates from down_0, bow +Z; block faces. Current 2026-12-10 survey.
  radarOrigin={20481039,101,20485128},hullBounds={{-28,0,-49},{29,41,53}},
  radarLayout={
@@ -48,10 +45,8 @@ return {
 
  -- calibration
  -- Mixer in equivalent force units: 1=linear approximation, 2=quadratic model.
- -- Set only after measuring thrust vs RPM. Neutral RPM is not a calibrated hover point.
  thrustExponent=1,
  brakeAccel=0.45, emergencyBrakeAccel=0.60, brakeDelay=3, referenceSpeed=8, -- conservative service/emergency models; real trials 1.6-1.8 b/s^2
- -- Direct rates auto-validate world-frame rad/s vs per-tick values against pose deltas.
  -- Override with 1 or 20 only when confirmed. 'pose' disables native rates.
  nativeAngular='auto',nativeLinear='auto',
  -- CFC 0.8.5 physics observations qualify independently against pose/time.
@@ -66,12 +61,10 @@ return {
  pressureReference=1,pressureMin=0.25,
  -- LZ 01 measured: pose Y89, terrain surface Y70, radar/hull clearance 1 -> offset 18.
  seaHullOffset=18,
- -- Normalization references for calibrated braking/turn control, NOT current mass/inertia. Live API observations are authoritative.
  referenceMass=13323.75,referenceYawInertia=7409856.573736254,
 
  -- tuning
  pitch={kp=1.6,kd=3,ki=0.25}, roll={kp=0.85,kd=2.2,ki=0.12}, trimMax=24,
- -- Equivalent lift-mixer units at full signed forward / side command. Measure sign & size first.
  feedforward={pitchMain=1.5,rollMain=0,pitchSide=0,rollSide=0,yawSide=-0.30},
  yawKp=0.18,yawKd=60,yawKi=0.3,yawTrimMax=12,
  -- Turn in place before cruise, with a gentler rate near the target and at speed.
@@ -86,8 +79,6 @@ return {
  softTilt=1.5,hardTilt=8,softRate=2,hardRate=8,
  pitchSoftMax=2.6,pitchReserveUse=0.5,throttleFloorFraction=0.55,throttleFloorMin=48,throttleFloorDwell=12,
  gasRise=150,gasFall=350,gasKp=550,gasDeadband=0.035,
- -- Independent longitudinal trim: gasMidLever is a control tuning coefficient, NOT the geometric measurement.
- -- Current geometry is documented in the survey; verify the effective physics moment before retuning.
  gasIndependentZones=true,gasMidLever=1/3,gasMidShare=0.30,gasMidTrimMax=250,gasMidLagMax=80,
  gasPitchGain=4,gasPitchMax=850,gasPitchSlew=20,gasPitchRelease=45,gasPitchMainFF=250,gasPitchLagMax=120,gasPressureMin=0.35,
  gasReservePerEnd=200,gasReserveMaxCollective=54,gasReserveReentryCollective=53.5,gasReserveMaxAltitudeError=0.5,gasReserveMaxSink=0.12,
@@ -132,7 +123,6 @@ return {
  liftRecoverySink=1.5,liftRecoveryError=.6,liftRecoveryFullError=2,
  -- Let the fast vertical actuator settle; gas only offloads measured collective.
  gasFineAltitudeBand=2,gasFineSpeedBand=.5,gasFineCollectiveGain=12,gasFineRate=40,
- -- Transit profile: nominal passenger-motion limits, not new physical brake coefficients.
  transitSinkMax=.8,verticalJerk=.12,gasOffloadTau=8,gasOffloadRate=75,gasOffloadLead=100,
  -- Real-flight regulator corrections; keep baseline gains and hard limits.
  approachHeadingLockDistance=18,yawTrimReleaseRate=6,yawTrimGoalChange=3,

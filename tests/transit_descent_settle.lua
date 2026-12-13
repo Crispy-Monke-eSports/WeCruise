@@ -53,3 +53,10 @@ local protected=V.protect(s,moving);assert(not protected.radarHold and protected
 s.liftReserve.headroom=1
 protected=V.protect(s,moving);assert(not protected.radarHold and not protected.transitDescent and protected.descentLimit==0,'loss of reserve pauses descent, not forward movement')
 s.radar.groups.up.ready=false;assert(not V.protect(s,moving).radarHold,'missing radar is advisory during glide')
+
+-- Recorded 179.05 against target 178.58: a benign half-block offset
+-- must not hold the 2 b/s descent cap indefinitely.
+s.y=146.65;s.speed=1.74;s.vzWorld=1.74;s.vyWorld=.01;s.time=100;H.scan(s,70);s.liftReserve={quality='OBSERVED',estimatedAt=s.time,headroom=7.37}
+m.phase='ALT_HOLD';m.effectiveCruiseY=185;m.approachTransitY=146.18;m.approachPrebrake=true;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
+local settled=goal(0);settled=goal(C.approachEntryDwell+.05)
+assert(m.approachTransitSettled and not settled.transitDescent and (not settled.speedLimit or settled.speedLimit>C.approachDescentSpeed),'half-block settled offset releases cap')

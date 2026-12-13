@@ -126,14 +126,15 @@ end
 -- A mild overspeed well clear of the landing surface needs braking, not
 function V.liftRecoveryGoal(s,recovery,intentGoal)
  -- Mild transit overspeed is a vertical brake, not a new destination or
- if recovery.transit and intentGoal and intentGoal.transitDescent then
+ if recovery.transit and intentGoal and (intentGoal.transitDescent or P.advisoryTransit(intentGoal)) then
   local g={};for k,v in pairs(intentGoal) do g[k]=v end
   g.climbLimit=0;g.descentLimit=0;g.recoveryArrestOnly=true;g.recoveryFillOnly=true;g.transitArrest=true
-  g.speedLimit=math.min(g.speedLimit or C.approachDescentSpeed,recovery.speedLimit or s.speed)
+  if not P.advisoryTransit(g) then g.speedLimit=math.min(g.speedLimit or C.approachDescentSpeed,recovery.speedLimit or s.speed) end
   g.cruiseAltitudeHold=true
   return g
  end
  local g=V.recoveryGoal(s,recovery.y,true)
+ if P.advisoryTransit(intentGoal) then g.radarAdvisory=true;g.advisoryHold=true;g.coastHold=true end
  if recovery.arrestOnly then g.climbLimit=0;g.recoveryArrestOnly=true end
  return g
 end
@@ -149,7 +150,7 @@ function V.liftRecovery(previous,s,intent,ctx,now)
  -- Only use the gentler response during a still-authorized descent with
  local protectedY=g.arrivalApprovedY
  local live=V.protect(s,g);local gaps=R.clearances(s)
- local transit=g.transitDescent and live and not live.radarHold and not live.radarDescentBlocked
+ local transit=(g.transitDescent or P.advisoryTransit(g)) and live and not live.radarHold and not live.radarDescentBlocked
   and gaps.ready and A.finite(gaps.down) and s.vyWorld>-C.liftRecoverySink and s.tilt<2
   and (not previous or previous.transit==true)
  if transit then

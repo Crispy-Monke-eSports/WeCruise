@@ -74,8 +74,8 @@ local function continuity(key,mode,chosen,source,native,reference,window,stamp,p
  local dot=native[1]*reference[1]+native[2]*reference[2]+native[3]*reference[3]
  local agree=diff<=math.max(key=='angular' and .35 or .12,mag*.2)
  local elapsed=state.agreementAt and stamp-state.agreementAt
- if mode=='auto' and source=='pose (native mismatch)' and old and elapsed and elapsed>=0 and elapsed<=.3
-  and mag>.1 and pmag>mag*.2 and pmag<mag*.75 and dot>=mag*pmag*.95
+ if mode=='auto' and source=='pose (native mismatch)' and old and elapsed and elapsed>=0 and elapsed<=.3+1e-8
+  and mag>.1 and pmag>mag*(key=='linear' and .10 or .2) and pmag<mag*.75 and dot>=mag*pmag*.95
   and A.norm(native[1]-old[1],native[2]-old[2],native[3]-old[3])<=math.max(.15,mag*.15)
   and (not window or A.norm(window[1]-native[1],window[2]-native[2],window[3]-native[3])<=math.max(.3,mag*.65)) then
   return native,'native (bounded timing mismatch)','TIMING_MISMATCH'
@@ -98,7 +98,7 @@ local function pairedLinearSpike(native,reference,window,paired,stamp,poseTime,d
  local old=state.qualifiedNative;local elapsed=state.qualifiedAt and stamp-state.qualifiedAt
  local stable=old and elapsed and elapsed>=0 and elapsed<=.35+1e-8 and agrees(old,math.max(.06,mag*.15))
  local dot=native[1]*reference[1]+native[2]*reference[2]+native[3]*reference[3]
- local isolated=mag>.15 and raw>=1.45*mag and raw<=4.2*mag and dot>=.97*mag*raw
+ local isolated=mag>.15 and raw>=1.45*mag and (raw<=4.2*mag or pairOK and raw<=7*mag) and dot>=.97*mag*raw
   and dt<=.11 and stable and windowOK and (pairOK or dt<=.055 and state.lastRawLow) and not state.lastHighSpike
  if agrees(reference,math.max(.06,mag*.18)) or (windowOK and pairOK and raw<1.45*mag) then
   state.qualifiedNative=native;state.qualifiedAt=stamp;state.lastHighSpike=false

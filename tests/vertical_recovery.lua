@@ -106,3 +106,17 @@ local st=V.liftRecovery(recovery,s,intent,ctx,2)
 assert(st and st.since==2 and V.liftRecovery(st,s,intent,ctx,3),'stable exit has dwell')
 assert(not V.liftRecovery(st,s,intent,ctx,4),'releases after stable dwell')
 print('PASS: observed lift reserve, quaternion projection, bounded recovery and monotonic gas lease')
+
+-- A normal advisory cruise must not fall through to the strict radar
+-- braking envelope merely because the vertical controller arrests sink.
+local a=H.pose({x=0,z=0,y=165,time=20,heading=0,poseValid=true,hasPoseInterval=true,tilt=0,vyWorld=-.8,vxWorld=0,vzWorld=7.2,speed=7.2,pitchRate=0,rollRate=0})
+H.scan(a,70);a.brakeUnavailable=true;a.braking={main=0,side=0,quality='UNAVAILABLE'}
+local context={generation=10,health={capabilityAvailable=false,capabilityReason='SOURCE_OR_TOPOLOGY'},movementAuthorized=true,activeRoute=true}
+local cruise={generation=10,revision=1,validUntil=30,goal={x=0,z=2000,y=165,heading=0,travel=true,fullCruise=true,radarAdvisory=true,speedLimit=8}}
+local correction=assert(V.liftRecovery(nil,a,cruise,context,a.time));assert(correction.transit)
+context.liftRecovery=correction
+local safe,decision=Safety.new():evaluate(a,cruise,context,a.time)
+assert(safe.travel and safe.speedLimit==8 and safe.descentLimit==0 and not safe.emergencyBrake and decision.permissions.translate,'vertical arrest preserves advisory travel')
+a.vyWorld=-3;context.liftRecovery=assert(V.liftRecovery(nil,a,cruise,context,a.time));assert(not context.liftRecovery.transit)
+safe,decision=Safety.new():evaluate(a,cruise,context,a.time)
+assert(safe.noTranslate and safe.coastHold and not safe.emergencyBrake and not decision.permissions.translate,'strong vertical recovery coasts instead of inventing a horizontal emergency')

@@ -363,6 +363,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   end
   local g=profile(s,{x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
    departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
+  if reason=='WAIT_LIFT_RESERVE' and gas and gas.ready and radarOK and canDepart and s.y<target-3 then g.climbLimit=math.min(g.climbLimit,.65);g.vlimit=g.climbLimit end
   g.descentLimit=0;return g
  end
  if not plan then
@@ -408,7 +409,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   m.departCurveStatus='QUALIFYING'
   local g=profile(s,{x=s.x,z=s.z,y=math.max(s.y,m.departY),heading=s.heading,brakeOnly=true,
    rotationBlocked=true,departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
-  g.descentLimit=0;return g
+  g.climbLimit=math.min(g.climbLimit,.65);g.vlimit=g.climbLimit;g.descentLimit=0;return g
  end
  local reference=Path.reference(plan,q,s,cap,P.approachYawRate(s),P.brake(s),C.brakeDelay,P.approachMainRPM(s))
  local speed=reference.speed
@@ -418,6 +419,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   speedLimit=cap,approachSpeedTarget=speed,approachRemaining=q.remaining,approachRadius=plan.radius,approachCurvature=q.curvature,
   approachEndX=plan.endX,approachEndZ=plan.endZ,approachEndHeading=plan.endHeading,approachCrossTrack=q.crossTrack,
   approachSampleX=s.x,approachSampleZ=s.z,approachStatus='DEPARTURE_TRACKING'},false)
+ if not m.departCurveLevel then goal.climbLimit=math.min(goal.climbLimit,.65);goal.vlimit=goal.climbLimit end
  goal.descentLimit=m.departCurveLevel and not retained and math.min(.35,goal.descentLimit) or 0
  local checked=V.protect(s,goal)
  if checked.radarHold then
@@ -678,10 +680,10 @@ function G.navigate(M,m,s,gas)
    if m.approachTransitY then
     local error=math.abs(s.y-m.approachTransitY)
     local vertical=math.abs(s.vyWorld)
-    if error>.5 or vertical>.25 then
+    if error>.75 or vertical>.25 then
      m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
     elseif not m.approachTransitSettled then
-     if approachReady and error<=.2 and vertical<=.1 then
+     if approachReady and error<=.5 and vertical<=.15 then
       if not m.approachTransitSettleSince or s.time<m.approachTransitSettleSince then m.approachTransitSettleSince=s.time end
       if s.time-m.approachTransitSettleSince>=C.approachEntryDwell then m.approachTransitSettled=true end
      else m.approachTransitSettleSince=nil end

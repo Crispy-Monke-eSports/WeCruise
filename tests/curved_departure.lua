@@ -71,3 +71,11 @@ s.time=s.time+C.approachEntryDwell+.05;H.refresh(s);s.liftReserve.estimatedAt=s.
 g=M.step(mission,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
 assert(g.travel and g.departureCurve and not g.radarHold and mission.departCurve==original,'verified corridor releases original departure')
 print('PASS: parked low-clearance takeoff progresses vertically before executing existing curve')
+
+-- High collective in the recorded vertical climb consumed the propulsion
+-- reserve. Limit ascent while a verified curved departure waits for it.
+local q=H.pose({x=0,z=0,y=135,time=50,heading=90,poseValid=true,hasPoseInterval=true,pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.7,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+H.scan(q,70);q.liftReserve={quality='OBSERVED',estimatedAt=q.time,headroom=.2}
+local route=M.new();assert(M.start(route,{x=0,z=700,heading=0,clearance=10},q));route.departY=185
+local constrained=M.step(route,q,{ready=true,time=q.time},{collective=C.liftReserveCollective,saturated=false},q.time)
+assert(route.departCurve and route.departCurveStatus=='WAIT_LIFT_RESERVE' and constrained.climbLimit<=.65 and constrained.climbLimit>0,'allocate climb more gently instead of consuming all reserve')

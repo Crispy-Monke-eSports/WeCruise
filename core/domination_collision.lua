@@ -133,7 +133,7 @@ function K.protect(s,g)
   hold.measurementRetry=true;hold.advisoryHold=true;hold.brakeOnly=true;hold.noTranslate=true;hold.coastHold=true;hold.rotationBlocked=true;hold.descentLimit=0
   return advisory(s,hold)
  end
- if P.advisoryTransit(g) then return advisory(s,g) end
+ if P.advisoryTransit(g) or g.recoveryFillOnly and g.radarAdvisory and g.advisoryHold then return advisory(s,g) end
  local r=s.radar;local gaps=E.clearances(s)
  local f,p,t,u,low,b=gaps.fore,gaps.port,gaps.starboard,gaps.up,gaps.down,gaps.aft
  local safe={};for k,v in pairs(g) do safe[k]=v end
