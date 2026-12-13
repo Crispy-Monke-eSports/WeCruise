@@ -141,7 +141,7 @@ local FM=require('domination_flight_manager');local M=require('domination_missio
 local V=require('domination_vertical');local H=dofile('tests/fixtures/fixed_flight.lua')
 local pose=H.pose({x=433.11,z=64.065,y=185.09,heading=168.5,time=500,speed=0,vyWorld=0,yawRate=.39,tilt=.22,poseValid=true,hasPoseInterval=true})
 H.scan(pose,70);gaps={ready=true,up=200,down=96,fore=237,aft=240,port=233,starboard=233}
-local manager=FM.new();assert(manager:startTest(pose,'yaw-gap'))
+local manager=FM.new();pose.yawRate=0;assert(manager:startTest(pose,'yaw-gap'));pose.yawRate=.39
 local mission=manager:snapshot();mission.phase='REALIGN';mission.testFlight=T.newMeasurement(pose);local yaw=mission.testFlight
 yaw.stage='YAW_AB';yaw.yawTrial=1;yaw.yawOrigin=0;yaw.yawResults={};yaw.yawProbe={started=420,target=170,entry={x=433,z=63,y=185},peakYaw=3,peakTilt=.3,overshoot=0,maxDrift=1,assistRPM=0};yaw.started=400;yaw.stageSince=420;yaw.heading=170;manager.store:publish(mission)
 local original=M.step
