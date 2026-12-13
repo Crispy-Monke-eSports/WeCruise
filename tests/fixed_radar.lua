@@ -114,7 +114,7 @@ goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
 check(goal.arrivalRecovery and goal.brakeOnly and goal.rotationBlocked and goal.y>s.y and goal.descentLimit==0,'large correction climbs vertically first')
 check(mission.returning and mission.savedArrived and mission.flightId=='arrival' and mission.arrivedAt==arrivalTime,'same completed flight enters correction')
 updateRadar(106,7.05);goal=M.step(mission,s,{ready=true},{collective=48,saturated=false})
-check(mission.phase=='REALIGN' and mission.arrivalReposition and mission.arrivalRepositionY< C.cruiseY,'large correction uses local maneuver height')
+check(mission.phase=='ALIGN' and not mission.arrivalReposition and not goal.alignTurn and (goal.localTranslation or goal.arrivalRecovery) and goal.y<C.cruiseY,'near parked correction retains heading and local maneuver height')
 local X=require('domination_blackbox');local checkpoint=X.snapshot(mission,true,false,nil,s.time)
 check(checkpoint.returning and checkpoint.arrived,'checkpoint preserves correction and original arrival')
 -- Return to intended pose, revalidate and descend without new announcements.
