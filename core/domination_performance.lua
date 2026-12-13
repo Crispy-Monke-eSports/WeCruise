@@ -207,14 +207,14 @@ function P.turn(s)
  return math.sqrt(math.min(P.factor(s),ratio,1))
 end
 function P.approachMainRPM(s)
- local main=s.braking and s.braking.main
+ local main=not s.brakeUnavailable and s.braking and s.braking.main
  return C.mainMax*(A.finite(main) and A.clamp(main,0,1)^(1/C.thrustExponent) or 1)
 end
 function P.approachSpeed(s)
  return math.min(C.approachStraightMax,C.referenceSpeed*math.sqrt(P.factor(s))+2)
 end
 function P.approachYawRate(s)
- local available=s.braking and s.braking.main
+ local available=not s.brakeUnavailable and s.braking and s.braking.main
  return math.rad(C.approachYawShare*C.alignRate*P.turn(s))*math.sqrt(A.finite(available) and A.clamp(available,0,1) or 1)
 end
 function P.stopDistance(speed,accel,delay)

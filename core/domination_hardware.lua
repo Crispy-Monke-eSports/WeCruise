@@ -86,7 +86,6 @@ function H.burner(name,row,onTarget,acceptTarget,shared)
  end
  if not ok then error(target,0) end
  row.target=target
- -- Preserve the previous validation/readback ordering; onTarget is a pure
  -- caller-side policy callback and receives no peripheral handle.
  if onTarget then onTarget(row.target) end
  parallelJobs({function() row.active=optional(b,'isActive') end,

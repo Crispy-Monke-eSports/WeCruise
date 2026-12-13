@@ -45,7 +45,6 @@ function K.summary(budgets,motors)
  for n in pairs(motors) do if not known[n] then complete=false end end
  return {room=room,complete=complete,provisional=provisional or nil}
 end
--- Build a reservation view for candidate targets. A motor slowing down
 function K.reservation(budgets,targets,except)
  local byMotor={}
  for _,group in pairs(budgets or {}) do
@@ -74,7 +73,6 @@ function K.feasible(targets,budgets,override)
  end
  return true
 end
--- Hypothetical group projection for braking forecasts only. Never apply
 function K.limit(out,budgets,override,liftOnly)
  local limited=false
  for _,group in pairs(budgets or {}) do
@@ -139,7 +137,6 @@ function K.commandInterval(m,history,revision,from,now,name)
  return {lower=lo,upper=hi,minAbs=lo<=0 and hi>=0 and 0 or math.min(math.abs(lo),math.abs(hi)),
   maxAbs=math.max(math.abs(lo),math.abs(hi)),sourceAt=m.started,revision=revision}
 end
--- Meter read can fall anywhere inside the independently observed command
 function K.intervalBudget(h,journal,revisions,now)
  if not h or h.blockDrive or h.gyroFault or h.degraded or not A.finite(now) then return nil,'HEALTH_RESTRICTED' end
  local budgets,intervals={},{};local oldest=now;local count=0

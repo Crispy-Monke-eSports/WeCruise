@@ -190,3 +190,16 @@ a.brakeUnavailable=nil;a.braking=nil;a.motionBounds=nil;H.scan(a,70)
 local reads={};for n,row in pairs(a.radar.readings) do reads[n]={kind=row.kind,raw=row.raw,range=row.range} end
 reads.fore_0={kind='terrain',raw=1,range=256};a.radar=require('domination_radar').project(a,reads)
 result=V.protect(a,overlap);assert(result.emergencyBrake and result.safetyResult.source=='OBSERVED_CONTACT','actual contact still wins over coast')
+
+-- Live capture 1128.35: selected yaw -.105, half-second window -.115,
+-- native-only bound .591; all actual clearance checks must still run.
+local capturePose=H.pose({x=999.63666,z=501.48557,y=136.99718,time=1128.35,heading=98.60,poseValid=true,hasPoseInterval=true,tilt=.047,vyWorld=-.165,vxWorld=.132,vzWorld=-.022,speed=.134,yawRate=-.105,dt=.1})
+H.scan(capturePose,53);capturePose.poseAngularY=-.105;capturePose.windowAngular={0,-.115,0};capturePose.bodyEvidence={angularAgreement=true};capturePose.motionBounds={speed=.147,yaw=.591,down=.204}
+local capGoal={x=1000,z=500,y=137.499,heading=90,localManeuver=true,localTranslation=true,descentLimit=0,climbLimit=.35,speedLimit=.35,precisionDriveLimit=48}
+local accepted=V.protect(capturePose,capGoal);assert(accepted.localTranslation and accepted.reverseAuthorized and not accepted.radarHold,'native-only yaw excursion does not interrupt corroborated slow capture')
+-- A genuinely fast turn still invalidates the small local maneuver.
+capturePose.poseAngularY=.85;capturePose.yawRate=.85;capturePose.windowAngular[2]=.83;capturePose.motionBounds.yaw=.9
+assert(V.protect(capturePose,capGoal).radarHold,'confirmed high angular rate remains restricted')
+capturePose.poseAngularY=-.105;capturePose.yawRate=-.105;capturePose.windowAngular[2]=-.115;capturePose.motionBounds.yaw=.591
+capturePose.radar.groups.fore.distance=1
+assert(V.protect(capturePose,capGoal).radarHold,'native outlier qualification does not remove live clearance requirement')

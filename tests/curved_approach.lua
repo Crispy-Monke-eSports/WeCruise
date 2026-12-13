@@ -144,3 +144,12 @@ if p and p.length>80 then
  local progress=M.step(level,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
  assert(progress.travel and not progress.emergencyBrake and level.approachCurveAttempts==0,'successful tracking renews replan budget')
 end
+
+-- Missing interval estimate must not set the curve's planned velocity to zero.
+local P=require('domination_performance')
+local gapPose=H.pose({x=0,z=0,y=170,time=500,heading=0,poseValid=true,hasPoseInterval=true})
+local priorRPM,priorYaw=P.approachMainRPM(gapPose),P.approachYawRate(gapPose)
+gapPose.brakeUnavailable=true;gapPose.braking={main=0,side=0,quality='UNAVAILABLE'}
+assert(P.approachMainRPM(gapPose)==priorRPM and P.approachYawRate(gapPose)==priorYaw and priorYaw>0,'unavailable prediction does not erase nominal curve authority')
+gapPose.brakeUnavailable=false;gapPose.braking={main=.25,side=1,quality='INTERVAL_ESTIMATED'}
+assert(P.approachMainRPM(gapPose)<priorRPM and P.approachYawRate(gapPose)<priorYaw,'observed reduced capacity still limits path reference')

@@ -57,7 +57,6 @@ function S.step(m,s,utc,gas,diag)
  if not q then return nil end
  if q.stage=='COMPLETE' then return nil end
  if q.stage=='EXHAUSTED' then
-  -- Only sustained actual terrain penetration permits another decision.
   local a=L.assess(s,m.dest,q.heading,s.time);m.arrivalAssessment=a
   if a.requiresCaptain and finite(a.radarTime) then
    if not m.arrivalConflictRadarTime or a.radarTime-m.arrivalConflictRadarTime>1.01 or a.radarTime<m.arrivalConflictRadarTime then m.arrivalConflictSince=a.radarTime end
@@ -99,7 +98,6 @@ function S.step(m,s,utc,gas,diag)
  local y=math.max(s.y,radar.surfaceRefY+C.takeoffClearance+1,V.floorY(s))
  if q.stage=='CLIMB' then
   q.y=q.y or y
-  -- A settled climb overshoot must not deadlock a no-descent search phase.
   if s.y>q.y+.5 and math.abs(s.vyWorld)<=C.arrivalAlignVertical and gaps.down>=C.takeoffClearance then q.y=s.y end
   if q.y>C.guardY or gaps.up<5+math.max(0,q.y-s.y) then S.reject(m,'NO_CLIMB_CLEARANCE');return hold(s) end
   if gaps.down>=C.takeoffClearance and math.abs(s.y-q.y)<=.5 and math.abs(s.vyWorld)<=C.arrivalAlignVertical and s.speed<=C.arrivalAlignSpeed and math.abs(A.angle(q.heading,s.heading))<=C.arrivalHeadingTolerance then
@@ -109,7 +107,6 @@ function S.step(m,s,utc,gas,diag)
   return g
  end
  if q.stage=='MOVE' then
-  -- Search is not ordinary full cruise, but still requires live gas and
   -- adequate attitude/collective reserve before translation.
   local observed=s.observedAt or s.time
   if not gas or not gas.ready or (gas.time and (observed<gas.time or observed-gas.time>4)) or not diag or not finite(diag.collective) or diag.saturated or diag.collective>=C.liftReserveCollective or math.abs(s.vyWorld)>.25 or s.tilt>=2 or not finite(s.pressure) or s.pressure<C.pressureMin then

@@ -228,9 +228,13 @@ function K.protect(s,g)
  local localBlocked=false
  if g.localTranslation then
   local dist=A.norm(g.x-s.x,g.z-s.z)
+  local maneuverYaw=yaw;local window=s.windowAngular and s.windowAngular[2];local body=s.bodyEvidence
+  if yaw>.5 and A.finite(window) and A.finite(s.poseAngularY) and math.abs(window-s.poseAngularY)<.15 and math.abs(s.yawRate-s.poseAngularY)<.15 and (not body or body.angularAgreement==true) then
+   maneuverYaw=math.max(math.abs(window),math.abs(s.poseAngularY),math.abs(s.yawRate))
+  end
   localBlocked=not g.localManeuver or g.travel or g.alignTurn or g.noTranslate or g.brakeOnly or not gaps.ready or not P.physics(s) or s.brakeUnavailable
    or dist>C.localManeuverDistance or speed>C.localManeuverSpeed+.10 or math.abs(A.angle(g.heading,s.heading))>C.localManeuverHeading
-   or math.abs(vy)>.25 or s.tilt>=2 or yaw>.5 or not low or low<C.minTravelClearance or not u or u<upLimit
+   or math.abs(vy)>.25 or s.tilt>=2 or maneuverYaw>.5 or not low or low<C.minTravelClearance or not u or u<upLimit
   local forward,side=P.body(s,g.x-s.x,g.z-s.z)
   local along,across=P.body(s,s.vxWorld or 0,s.vzWorld or 0)
   local needs={fore=math.max(0,forward)+brake(math.max(0,along),P.brake(s,false,'fore'),C.brakeDelay),
