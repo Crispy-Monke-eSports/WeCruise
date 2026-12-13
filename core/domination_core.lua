@@ -170,6 +170,7 @@ local function faultHealthReady(reason)
   local h=E.health.motors and E.health.motors[motor]
   if not h or h.hasSource~=true then return false,motor..': drivning saknas' end
  end
+ if reason=='Test: YAW_TELEMETRY_INTERRUPTED' and (P.brakeUnavailable(E.brakingEnvelope(os.clock())) or not R.clearances(sample).ready or not P.physics(sample,os.clock())) then return false,'Testtelemetri saknas' end
  if not E.lastMotorOK or issues.Level then return false,'Nivåreglering inte klar' end
  if issues.Hardware or issues.Gas or issues.Drive then return false,'Systemfel kvarstår' end
  return true
@@ -372,7 +373,7 @@ local function navigate()
       end
       if flight:view().phase=='SEARCH_SITE' or flight:view().phase=='ALIGN' or flight:view().phase=='DESCEND' or flight:view().phase=='ARRIVED' or flight:view().phase=='WAIT_CAPTAIN_DECISION' then Rec.record('arrival',{phase=flight:view().phase,target=flight:view().dest,originalTarget=flight:view().originalTarget,assessment=flight:view().arrivalAssessment,siteSearch=flight:view().siteSearch,decisionId=flight:view().arrivalDecisionId,arrivalY=flight:view().arrivalY,blocker=flight:view().arrivalBlocker,aligned=flight:view().arrivalAligned,centerClearance=R.centerClearance(current),hoverClearance=R.hoverClearance(current)}) end
       if stalled then
-       Rec.event('flight.no_progress',stalled,true);Rec.event('safety.fault',{reason=flight.faultReason,generation=flight.generation})
+       Rec.event(stalled.test and 'test.interrupted' or 'flight.no_progress',stalled,true);Rec.event('safety.fault',{reason=flight.faultReason,generation=flight.generation})
       elseif arrivedStable and lastRecordedArrival~=flight:view().flightId then
         lastRecordedArrival=flight:view().flightId
         local outcome=test and test.stage=='RETURN' and {status=test.reason=='COMPLETE' and 'COMPLETED' or 'INTERRUPTED_RETURNED',reason=test.reason,campaign=test.campaign} or nil

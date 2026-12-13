@@ -91,7 +91,7 @@ function F:interruptTestOverstress(pose)
 end
 function F:abortTest(pose,reason)
  local m=self.store:snapshot();if not m.testFlight or m.testFlight.stage=='ABORT' or m.testFlight.stage=='RETURN' then return false end
- require('domination_test_flight').abort(m,pose,reason);self:clearIntent();self.store:publish(m);return true
+ return self:fault(pose,'Test: '..reason)
 end
 function F:prepareDirect(data,pose,id)
  if self.bootResume or self.holdPending or self.faultLatched then return nil,'Flight authority unavailable' end
@@ -164,6 +164,7 @@ function F:prepareFaultResume(pose)
  else
   m.avoidBlocked=nil;m.avoidAttempts=nil
   if m.siteSearch and m.siteSearch.stage=='EXHAUSTED' then m.siteSearch=nil;m.phase='ALIGN' end
+  if m.testFlight and m.testFlight.stage=='ABORT' then require('domination_test_flight').returnHome(m,pose,m.testFlight.reason or 'INTERRUPTED') end
   M.resume(m,pose)
  end
  return m
@@ -273,6 +274,12 @@ function F:step(pose,gas,diag,now,searchClock)
  local previous=self:view().dest;local priorTest=self:view().testFlight
  local goal,proposal=M.step(m,pose,gas,diag,now,searchClock)
  self:captureTestEvidence(m,pose)
+ local q=m.testFlight
+ if priorTest and priorTest.stage~='RETURN' and q and (q.stage=='ABORT' or q.stage=='RETURN' and q.reason~='COMPLETE') then
+  local reason=q.reason or 'INTERRUPTED'
+  self:fault(pose,'Test: '..reason)
+  return V.recoveryGoal(pose,pose.y,true),{flightId=m.flightId,phase=m.phase,test=true,stage=priorTest.stage,reason=reason}
+ end
  local stalled=watchProgress(self,m,pose,goal)
  if m.dest and (m.avoidBlocked or m.siteSearch and m.siteSearch.stage=='EXHAUSTED') then
   stalled={flightId=m.flightId,phase=m.phase,reason=m.avoidReason or m.siteSearch and m.siteSearch.reason or 'DETOUR_BLOCKED'}

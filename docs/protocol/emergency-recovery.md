@@ -15,3 +15,24 @@ core/domination_guidance.lua: Guidance owns local departure and en-route goal co
 core/domination_performance.lua: Conservative load-dependent envelope; no changes to the calibrated attitude PID.
 
 core/domination_translation.lua: Horizontal demand, stopping-distance speed profile, cruise bias and emergency counter-thrust.
+
+Terminal test campaign errors are intercepted by Flight Manager before automatic base return. The failed measurement is journalled separately, while the pre-interruption campaign state remains in the emergency checkpoint. Explicit continue revalidates the interrupted trial; successful test completion may still return automatically. Yaw telemetry fault acknowledgement additionally requires live braking estimate, radar and physics. A legacy checkpoint already in ABORT may only return home after explicit continue.
+
+### Relocated core/domination_test_flight.lua comments
+
+-- A/B comparisons use the same nominal speed and alternating directions.
+-- A named follow-up campaign defines the allowed order. The journal only
+-- Keep journal ordinals and completed measurements. Restart only the
+-- Keep the controlled method's protective envelope (it is what we are
+-- Experimental vertical target remains inside the observed corridor.
+-- An unreachable altitude is a measured outcome, not a failed mission.
+
+### Relocated core/domination_test_journal.lua comments
+
+-- Identity and provenance are generated once, before the flight checkpoint.
+-- No I/O here: the Recorder worker still owns the durable journal writes.
+-- Re-enqueue with the original commit/session. The writer deduplicates
+-- against committed files, not against the checkpoint's mere presence.
+-- Completeness here is only evidence that a comparable trial was recorded.
+-- It is not approval of the performance or a source of movement authority.
+-- A failed/ambiguous move may have committed; rescan before retrying.

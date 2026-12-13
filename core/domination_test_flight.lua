@@ -11,7 +11,6 @@ local protectedStages={TRANSIT=true,CLIMB=true,BAND=true,YAW_AB=true,TURN=true,A
 function T.measuring(q) return q and q.campaign==T.measurementCampaign end
 local latestEvidence='163df9c5ab810e4d59fbf1ecb6bcee2c6db5623b'
 local stages={TRANSIT=true,CLIMB=true,BAND=true,YAW_AB=true,TURN=true,ACCEL=true,BRAKE=true,SETTLE=true,NAV_PREP=true,NAV_CRAB=true,NAV_TURN=true,NAV_FORWARD=true,UP=true,DOWN=true,TRIAL_PREP=true,TRIAL_RECOVER=true,REVALIDATE=true,ABORT=true,RETURN=true}
--- A/B comparisons use the same nominal speed and alternating directions.
 local targets={6,6,6,6}
 local normalMethod={accel='NORMAL',brake='NORMAL',turn='NORMAL'}
 local methods={
@@ -100,7 +99,6 @@ function T.atBase(s)
  local hover=R.hoverClearance(s)
  return s.y<=C.cruiseY and range(s)<=1 and A.finite(hover) and hover>=1-1e-6 and hover<=1+.35 and T.eligible(s)
 end
--- A named follow-up campaign defines the allowed order. The journal only
 local campaign='free-air-followup'
 local followupOrder={9,10,11,12,13,14,15,19,20,21,22,18,23}
 function T.remainingPlan(completed)
@@ -225,7 +223,6 @@ function T.resume(m,s)
   end
   nextStage='TRIAL_RECOVER';nextY=C.cruiseY
  elseif nextStage=='NAV_CRAB' or nextStage=='NAV_TURN' or nextStage=='NAV_FORWARD' then
-  -- Keep journal ordinals and completed measurements. Restart only the
   q.nav={restarted=true,restartHeading=nextStage~='NAV_CRAB' and q.nav and q.nav.heading or nil}
   nextStage='NAV_PREP'
  elseif nextStage=='ACCEL' or nextStage=='BRAKE' or (T.measuring(q) and nextStage=='TURN') then
@@ -238,7 +235,7 @@ function T.resume(m,s)
  q.resumeHeading=q.resumeHeading or q.heading;q.heading=s.heading%360
  stage(q,s,'REVALIDATE')
  m.phase='ALT_HOLD';m.localManeuver=nil;m.liftHold=nil
- m.message='Test paused for restart - revalidating'
+ m.message='Test revalidating'
  return true
 end
 local function stopped(s) return s.speed<=.15 and math.abs(s.vyWorld)<=.15 and math.abs(s.yawRate)<=.25 and s.tilt<1 end
@@ -365,7 +362,6 @@ function T.step(m,s,gas,diag,now)
   local comparison=phase=='CLIMB' or phase=='TURN' or phase=='ACCEL' or phase=='BRAKE' or phase=='SETTLE'
   local nav=phase=='NAV_PREP' or phase=='NAV_CRAB' or phase=='NAV_TURN' or phase=='NAV_FORWARD'
   if reason~='TEST_TIME_LIMIT' and (comparison or nav or phase=='UP' or phase=='DOWN') then
-   -- Keep the controlled method's protective envelope (it is what we are
    if comparison then
     if #q.results<q.index then
      q.results[#q.results+1]={index=q.index,peak=q.peak,startSpeed=q.brakeSpeed or s.speed,
@@ -664,9 +660,7 @@ function T.step(m,s,gas,diag,now)
   g.climbLimit=math.min(2.5,math.sqrt(2*C.climbBrake*factor*math.max(0,distance)))
   g.descentLimit=math.min(2.5,math.sqrt(2*C.descentBrake*factor*math.max(0,-distance)),V.seaSinkLimit(s))
   if measuring then g.climbLimit,g.descentLimit=V.limits(s,q.y,false) end
-  -- Experimental vertical target remains inside the observed corridor.
   if gaps.up<math.max(0,q.y-s.y)+10 or gaps.down<math.max(0,s.y-q.y)+15 then return abort('VERTICAL_ROOM') end
-  -- An unreachable altitude is a measured outcome, not a failed mission.
   local p=q.verticalProgress
   if not p then
    p={startY=s.y,bestY=s.y,anchorY=s.y,progressSince=s.time,peakSpeed=0}

@@ -50,8 +50,6 @@ end
 function J:status()
  return {pending=#self.pending,stored=self.stored,dropped=self.dropped,error=self.error}
 end
--- Identity and provenance are generated once, before the flight checkpoint.
--- No I/O here: the Recorder worker still owns the durable journal writes.
 local function evidence(m,q,stream,n,outcome,s,source,start)
  return {id=key(m,q,stream,n,outcome),gitCommit=hash(source.gitCommit),
   sessionId=clip(source.sessionId),utc=finite(source.utc) and source.utc or nil,
@@ -97,8 +95,6 @@ function J:prime(m)
   summaries(q,stream,function(i,r,outcome)
    local id=key(m,q,stream,i,outcome)
    if type(r.journalEvidence)=='table' and r.journalEvidence.id==id then
-    -- Re-enqueue with the original commit/session. The writer deduplicates
-    -- against committed files, not against the checkpoint's mere presence.
     enqueue(self,m,q,stream,i,r,outcome,nil,{})
    else self.seen[id]=true end -- historical checkpoint with no provenance
   end)
@@ -127,8 +123,6 @@ function J:interrupt(m,s,source,reason)
  enqueue(self,m,q,'lifecycle',1,{stage=q.stage,reason=clip(reason)},'interrupted',s,source,
   self.active and self.active.flightId==m.flightId and self.active.pose)
 end
--- Completeness here is only evidence that a comparable trial was recorded.
--- It is not approval of the performance or a source of movement authority.
 local function indexTrial(index,r)
  local v=r.result
  if r.campaign~='free-air-followup' or r.stream~='faultResults' or r.outcome~='completed'
@@ -192,7 +186,6 @@ function J:tick(now)
  local ok,err=pcall(flush,self)
  if not ok then
   self.error=tostring(err);self.retryAfter=now+5
-  -- A failed/ambiguous move may have committed; rescan before retrying.
   self.loaded=false
  else self.error=nil;self.retryAfter=nil end
 end
