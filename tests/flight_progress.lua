@@ -110,3 +110,15 @@ for t=151.5,301,.5 do s.time=t;local _,stalled=settling:step(s,nil,nil,s.time);f
 assert(finalStall and finalStall.reason=='ARRIVAL_NOT_SETTLED' and not settling:contract().movementAuthorized,'safe but unresolved settling is bounded')
 M.step=original
 print('PASS: low-clearance positioning climbs before translating, stalled arrival pauses, real progress stays authorized')
+
+-- A final maneuver waiting on a missing estimate cannot time out into
+-- a latched emergency simply because the estimate remains unavailable.
+s.x=d.x+.8;s.y=128;s.time=1;s.brakeUnavailable=true
+local uncertain=testFlight('precision-estimate-gap')
+M.step=function(draft,pose)
+ draft.phase='ALIGN';draft.arrivalBlocker='POSITION_CORRECTION'
+ return {x=pose.x,y=pose.y,z=pose.z,heading=pose.heading,maneuverCoast=true,coastHold=true,noTranslate=true,brakeOnly=true,radarHoldReason='BRAKE_UNAVAILABLE',descentLimit=0}
+end
+for t=1,301,.5 do s.time=t;local _,failure=uncertain:step(s,nil,nil,t);assert(not failure and uncertain:contract().movementAuthorized) end
+assert(not uncertain.faultLatched)
+M.step=original;s.brakeUnavailable=nil
