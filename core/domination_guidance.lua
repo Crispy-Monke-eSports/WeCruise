@@ -1,4 +1,3 @@
--- Guidance owns local departure and en-route goal construction, not authority or actuator writes.
 -- Extended implementation notes: docs/core-implementation-notes.md.
 local A=require('domination_math');local C=require('domination_config')
 local finite,clamp=A.finite,A.clamp

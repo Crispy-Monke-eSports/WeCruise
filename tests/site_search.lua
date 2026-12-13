@@ -54,7 +54,7 @@ f:hold(s,'hold',true);assert(not f:view().siteSearch and not f:contract().moveme
 m=restored;m.siteSearch.stage='MOVE';m.phase='SEARCH_SITE';m.siteSearch.y=120
 local expired=F.new(m);assert(expired:resume(s));utc=m.siteSearch.deadline+1
 tick(false,'down_3');g=expired:step(s,{ready=true},{collective=48,saturated=false},s.time)
-assert(expired:view().siteSearch.stage=='EXHAUSTED' and g.brakeOnly and g.descentLimit==0 and not expired:view().arrivalDecisionId)
+assert(expired.faultLatched and expired:view().phase=='FAULT' and expired:view().suspended.siteSearch.stage=='EXHAUSTED' and g.brakeOnly and g.descentLimit==0 and not expired:view().arrivalDecisionId)
 tick(false,'down_3');g=expired:step(s,{ready=true},{collective=48,saturated=false},s.time)
-assert(not expired:view().arrivalDecisionId and g.brakeOnly,'no captain prompt for unknown expired search')
+assert(not expired:view().arrivalDecisionId and not g and not expired:contract().movementAuthorized,'terminal search failure remains latched until acknowledgement')
 print('PASS: bounded site search, checkpoint, stale approval, candidate rejection, sensor loss and autonomous arrival')

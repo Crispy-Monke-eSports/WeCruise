@@ -9,3 +9,9 @@ Core retains the validated interrupted route or pending plan in the durable chec
 
 Confirmed-contact emergency counterthrust stays active only while the live advisory contact check still confirms danger. Clearing the contact never restores route authority. HOLD is the deliberate captain choice, not an automatic terminal flight state.
 
+
+core/domination_guidance.lua: Guidance owns local departure and en-route goal construction, not authority or actuator writes.
+
+core/domination_performance.lua: Conservative load-dependent envelope; no changes to the calibrated attitude PID.
+
+core/domination_translation.lua: Horizontal demand, stopping-distance speed profile, cruise bias and emergency counter-thrust.

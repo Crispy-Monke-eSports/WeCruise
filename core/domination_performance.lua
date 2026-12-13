@@ -1,4 +1,3 @@
--- Conservative load-dependent envelope; no changes to the calibrated attitude PID.
 -- Extended implementation notes: docs/core-implementation-notes.md.
 local A=require('domination_math');local C=require('domination_config');local Mix=require('domination_mixer');local Kinetic=require('domination_kinetic');local rotors=require('domination_rotor_profile').rotors;local P={}
 function P.physics(s,now)

@@ -1,4 +1,3 @@
--- Horizontal demand, stopping-distance speed profile, cruise bias and emergency counter-thrust.
 -- Extended implementation notes: docs/core-implementation-notes.md.
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
