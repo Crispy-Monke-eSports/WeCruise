@@ -101,7 +101,6 @@ function K.limit(out,budgets,override,liftOnly)
  end
  return limited
 end
--- An interval describes every possible setpoint during the acquisition
 function K.commandInterval(m,history,revision,from,now,name)
  if not m or m.error or m.overstress~=false or not m.connected or not m.commandable
   or not A.finite(m.started) or not A.finite(m.finished or m.readFinished)
@@ -131,7 +130,6 @@ function K.commandInterval(m,history,revision,from,now,name)
   if rev==1 then complete=true end
  end
  if not complete then return nil,'JOURNAL_TRUNCATED' end
- -- The measured target must be explainable by an actual command in the
  if m.target<lo-C.motorTolerance or m.target>hi+C.motorTolerance then return nil,'EXTERNAL_TARGET' end
  include(m.target)
  return {lower=lo,upper=hi,minAbs=lo<=0 and hi>=0 and 0 or math.min(math.abs(lo),math.abs(hi)),
@@ -149,7 +147,6 @@ function K.intervalBudget(h,journal,revisions,now)
   for n,cost in pairs(meter.impact or {}) do
    local m=h.motors and h.motors[n];local known=h.topology and h.topology[n]
    if not A.finite(cost) or cost<=0 or not m or not known or not A.finite(m.started) then return nil,'MOTOR_OR_COST_UNKNOWN' end
-   -- A stable read window with disagreeing target is not a write race.
    if m.readCoherent and A.finite(m.expected) and A.finite(m.target) and math.abs(m.target-m.expected)>C.motorTolerance then return nil,'TARGET_VERIFICATION_PENDING' end
    local bound,why=K.commandInterval(m,journal[n],revisions[n] or 0,math.min(meter.started,m.started or now)-C.motorSettle,now,n)
    if not bound then return nil,why end

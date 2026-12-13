@@ -75,7 +75,6 @@ function S.step(m,s,utc,gas,diag)
   if a.assessmentStatus=='BLOCKED' or a.assessmentStatus=='UNREACHABLE' or (a.assessmentStatus=='UNKNOWN' and a.reason=='OBSTACLE_CLEARANCE') then
    S.reject(m,a.reason,a);return hold(s)
   end
-  -- Transient unknown data inhibits descent in ordinary arrival logic,
   -- but does not consume an otherwise valid selected candidate.
   return nil
  end
@@ -114,7 +113,6 @@ function S.step(m,s,utc,gas,diag)
   end
   if dist<=.35 and s.speed<=.10 then q.stage='ASSESS';return hold(s) end
   if gaps.down<C.takeoffClearance then q.stage='CLIMB';q.y=nil;return hold(s) end
-  -- Preserve the final heading; move slowly in the measured corridor.
   if math.abs(A.angle(q.heading,s.heading))>C.arrivalHeadingTolerance then return hold(s) end
   local g={x=m.dest.x,z=m.dest.z,y=math.max(q.y,s.y),heading=q.heading,searchMovement=true,searchOrigin=q.origin,searchRadius=q.radius,
    speedLimit=q.speed,precisionDriveLimit=C.searchRPM,climbLimit=.35,descentLimit=0,vlimit=.35}

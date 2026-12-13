@@ -30,7 +30,6 @@ function E:invalidatePose(reason,now)
  end
  return self:view()
 end
--- repeated despite a .271-block vertical displacement. Re-projecting them
 -- with the newer pose manufactured a moving ground surface.
 local function sameTerrain(previous,scan,reference,generation)
  if not previous or previous.generation~=generation
@@ -58,7 +57,6 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  local r=State.copy(scan)
  if repeated then
   -- Retain the original downward source; fresh side and roof contacts
-  -- must never be discarded just because the ground readings repeated.
   r.downSource={time=prior.time,x=prior.x,y=prior.y,z=prior.z,q=State.copy(prior.q),lowest=prior.lowest,poseRevision=prior.poseRevision,cacheAgeBound=prior.groups.down.cacheAgeBound}
   for _,k in ipairs({'ready','kind','surfaceRefY','surfaceWorldY','clearance','measured','range','localClearance','hullProfileId','limitingRadar','localLimitingRadar','down0Distance','downReadings'}) do
    r[k]=State.copy(prior[k])
@@ -75,7 +73,6 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  r.generation=generation
  self.localMemory=Environment.observeMemory(self.localMemory,r,reference,generation)
  r.localMemory=self.localMemory;self.radar=r
- -- Keep the first identical sample as the displacement baseline even when
  if not identical then self.downAnchor=r end
  return true,repeated and 'REPEATED_DOWN_RANGES_RETAINED' or nil
 end

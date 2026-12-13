@@ -18,7 +18,6 @@ function E.project(s,readings)
   row.mount=p;row.direction=v;out.readings[n]=row
   local d,k=row.raw,row.kind
   -- A read returns a cached beam. The source tick is not exported by
-  -- Avionics; include one internal period plus acquisition/pose skew.
   local age=period
   if A.finite(row.contactStarted) and A.finite(row.contactFinished) and row.contactFinished>=row.contactStarted then
    age=age+math.max(math.abs(row.contactStarted-s.time),math.abs(row.contactFinished-s.time))
@@ -64,7 +63,6 @@ function E.project(s,readings)
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
--- Local observation memory, planning context only: points and individual
 -- ray segments, never a voxel/volume clearance certificate.
 local function memoryNear(row,s,ttl)
  return A.finite(row.time) and s.time>=row.time and s.time-row.time<=ttl and A.norm(row.x-s.x,row.z-s.z)<=300
@@ -91,7 +89,6 @@ function E.observeMemory(previous,scan,s,generation)
      local key=kind=='terrain' and kind..':'..cell(h.x,h.y,h.z) or kind..':'..n
      contacts[key]={key=key,kind=kind,x=h.x,y=h.y,z=h.z,time=src.time,poseRevision=src.poseRevision,beam=n}
     end
-    -- A hit terminates the observed free ray; leave a full block at the
     -- endpoint. Unknown readings never imply a free segment.
     if row.kind=='NO RETURN' or row.kind=='terrain' or row.kind=='ship' then
      local key=n..':'..cell(x,y,z);local d=math.max(0,row.raw-1)
@@ -114,7 +111,6 @@ function E.terrainMemory(s)
  for _,row in ipairs(m.contacts or {}) do if row.kind=='terrain' and memoryNear(row,s,6) then out[#out+1]=row end end
  return out
 end
--- Shared snapshot correction for the planner and fast actuator guard.
 function E.clearances(s)
  local r=s.radar
  local hullLow,_,radius=G.envelope(s)
@@ -175,7 +171,6 @@ function E.arrivalEvidence(s,requested,tolerance,seaLimited,minimum)
  end
  local center=E.hoverClearance(s)
  if not A.finite(center) then return false,'CENTER_RADAR' end
- -- Fixed-layout arrivals verify the effective ordered clearance, including
  if center+1e-6<(minimum or requested) then return false,'CENTER_TOO_LOW' end
  if math.abs(center-requested)>tolerance then
   return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'

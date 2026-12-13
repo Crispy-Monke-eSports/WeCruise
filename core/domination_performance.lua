@@ -164,7 +164,7 @@ function P.advisoryTransit(g)
  return g and g.radarAdvisory and (g.travel or g.advisoryHold) and not (g.testStage or g.testActuation or g.avoidance or g.arrivalAligned or g.arrivalPrecision or g.localTranslation or g.searchMovement or g.reverseCorrection or g.recovery or g.recoveryHold or g.seaRecovery or g.noTranslate and not g.advisoryHold)
 end
 function P.advisoryCapability(g,h)
- if not P.advisoryTransit(g) or not g.travel or g.radarHold or h.blockDrive or h.gyroFault or h.transientOverstress then return false end
+ if not (P.advisoryTransit(g) and g.travel or g and g.balloonFill and g.alignTurn) or g.radarHold or h.blockDrive or h.gyroFault or h.transientOverstress then return false end
  local reason=h.capabilityReason
  return reason=='JOURNAL_GAP' or reason=='JOURNAL_TRUNCATED' or reason=='SOURCE_STALE_OR_INVALID' or reason=='METER_STALE_OR_INVALID' or reason=='METER_UNAVAILABLE' or reason=='TARGET_VERIFICATION_PENDING' or reason=='PAIR_TIME_SKEW' or reason=='TARGET_UNKNOWN' or reason=='REVISION_INVALID' or reason=='WRITE_TIME' or reason=='MOTOR_OR_COST_UNKNOWN' or reason=='EMPTY_METER' or reason=='INCOMPLETE_NETWORK' or reason=='SOURCE_OR_TOPOLOGY' or reason=='LIFT_SOURCE_AT_ZERO'
 end

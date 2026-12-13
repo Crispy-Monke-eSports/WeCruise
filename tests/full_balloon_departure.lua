@@ -24,3 +24,18 @@ local blocked=V.protect(s,g);assert(blocked.balloonFillBlocked and blocked.radar
 local _,ceilingPlan=Z.plan(gas,s,blocked,nil,nil,.75);assert(not ceilingPlan.fullBalloon,'blocked fill cannot produce full-capacity command')
 M.hold(m,s);assert(not m.balloonCruise)
 print('PASS: full measured chamber capacity releases ordinary cruise, ceiling guard and HOLD retained')
+
+-- Return from X1000 Z500: full chambers at heading 90, destination
+-- bearing -127.6, climb still in progress. Start a rolling join.
+s=H.pose({x=1000,z=500,y=175.54,time=63.35,heading=90,poseValid=true,hasPoseInterval=true,pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=2.43,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+H.scan(s,70);gas.time=s.time
+local ret=M.new();assert(M.start(ret,{x=433,z=63,heading=0,clearance=1},s))
+local rolling=M.step(ret,s,gas,{collective=48,saturated=false},s.time)
+assert(ret.balloonCruise=='CRUISE' and ret.departCurve and rolling.departureCurve and rolling.travel and rolling.balloonFill and rolling.radarAdvisory and not rolling.emergencyBrake,'full chambers and off-course bow select a moving departure curve')
+s.time=s.time+.1;gas.time=s.time;H.refresh(s);s.brakeUnavailable=true;s.braking={main=0,side=0,quality='UNAVAILABLE'}
+rolling=M.step(ret,s,gas,{collective=48,saturated=false},s.time)
+assert(rolling.travel and rolling.departureCurve and not rolling.emergencyBrake,'prediction gap does not interrupt full-balloon rolling join')
+local Safety=require('domination_safety')
+local turn={x=s.x,z=s.z,y=s.y,heading=-127,balloonFill=true,alignTurn=true,brakeOnly=true,descentLimit=0,climbLimit=.35}
+local safe,decision=Safety.new():evaluate(s,{goal=turn,generation=1,validUntil=s.time+1},{generation=1,movementAuthorized=true,activeRoute=true,health={capabilityAvailable=false,capabilityReason='SOURCE_OR_TOPOLOGY'}},s.time)
+assert(not safe.emergencyBrake and decision.permissions.rotate,'full-balloon fallback turn is not an emergency on unknown brake estimate')

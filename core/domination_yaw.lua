@@ -29,8 +29,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
   local directed=s.yawRate*(err<0 and -1 or 1)
   stoppingAngle=math.max(0,directed)*reaction+math.max(0,directed)^2/(2*brakeAccel)
   stopRate=math.max(0,math.sqrt((brakeAccel*reaction)^2+2*brakeAccel*goalDistance)-brakeAccel*reaction)
-  -- Only accept repeated measured counter-yaw and only lower the model.
-  -- Group caps/pose failures may lower our confidence, never raise it.
   local last=f.yawBrakeObservation
   if last and s.time>last.time and s.time-last.time<=.5 and A.finite(last.command) and last.command*s.yawRate*C.yawSign<0
     and math.abs(last.command)>=32 and directed>.5 and last.rate*s.yawRate>0 then
@@ -45,7 +43,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  local rateBound=math.min(rateCap,stopRate)
  local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
  if g and g.curvedApproach and A.finite(g.approachCurvature) then
-  -- The stationary heading stopping law would otherwise force stop/turn.
   rateBound=rateCap
   local feed=math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed))
   -- Do not keep turning into an opposite heading error near capture.
@@ -55,8 +52,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
   rateGoal=f.approachRate
  else f.approachRate=nil end
  local yawRateLimited=math.abs(C.yawKp*err)>rateBound+1e-6
- -- Integral bias is useful for a steady heading, not for accelerating a
- -- rate-limited turn. Drop the old heading's bias at a command transition.
  if f.yawHeading and math.abs(A.angle(heading,f.yawHeading))>C.yawTrimGoalChange then f.yTrim=0 end
  if yawRateLimited or (f.yTrim*err<0 and math.abs(err)>.1) then
   f.yTrim=slew(f.yTrim,0,C.yawTrimReleaseRate,dt)

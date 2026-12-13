@@ -37,7 +37,7 @@ end
 local function capabilityHold(pose,safe)
  local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
  if safe.measurementStage then hold.measurementStage=safe.measurementStage;hold.measurementRetry=true end
- if safe.maneuverCoast or safe.arrivalPrecision or safe.arrivalAligned or safe.localTranslation or safe.overlapTurn or safe.overlapBrake then hold.maneuverCoast=true end
+ if safe.balloonFill or safe.maneuverCoast or safe.arrivalPrecision or safe.arrivalAligned or safe.localTranslation or safe.overlapTurn or safe.overlapBrake then hold.maneuverCoast=true end
  hold.motionConstraint='CAPABILITY_INTERVAL';hold.emergencyBrake=safe.emergencyBrake
  return V.protect(pose,hold)
 end

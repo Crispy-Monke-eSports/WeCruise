@@ -12,7 +12,6 @@ function M.step(f,s,g,health,dt,p,r)
  -- The ten-second power cut produced 5.276 b/s sink; FULL_LIFT showed
  -- additional authority above the 56-RPM ordinary collective limit.
  -- Use the reserve only to arrest an excessive sink, never for normal
- -- climb/cruise. The mixer still prioritizes attitude and motor bounds.
  if g and g.y and not health.gyroFault and not g.radarClimbBlocked and
    s.vyWorld<=-C.liftRecoverySink and eV>C.liftRecoveryError then
   recovery=clamp((eV-C.liftRecoveryError)/(C.liftRecoveryFullError-C.liftRecoveryError),0,1)
