@@ -204,6 +204,8 @@ if direct then
  check(status.recorder.flightId==capture and status.recorder.canStart and not status.recorder.canStop,'capture saved independently of flight')
  disk.failMove=true;check(not command('direct-disk-failure','plan_and_depart',d),'direct approval refuses failed checkpoint');run(1)
  check(status.phase=='FAULT' and not status.destination and noDrive(),'direct checkpoint failure fails closed')
+ check(not command('direct-ack-broken','ack_fault'),'still broken storage rejects acknowledgement');disk.failMove=false;run(1)
+ check(command('direct-ack-repaired','ack_fault'),'restored storage permits acknowledgement');run(1);check(status.phase=='HOLD' and noDrive() and not status.movementAuthorized,'repair never authorizes departure')
  console('PASS: '..checks..' direct-departure Core integration assertions.');return
 end
 if fixedSuite then
@@ -442,6 +444,7 @@ check(command('hold-sea','hold'),'hold after sea arrival');run(1)
 -- No disk I/O failure may authorize motion.
 check(command('disk-fault-plan','plan',d),'stage disk failure test');disk.failMove=true
 check(not command('disk-fault-depart','depart',{planId='disk-fault-plan'}),'failed durable clearance refused');run(1);check(status.phase=='FAULT' and noDrive(),'storage failure faults and stops drive');check(command('hold-with-disk-fault','hold'),'HOLD commits in RAM even with broken checkpoint');run(1);check(status.phase=='FAULT' and not status.destination and noDrive(),'HOLD leaves fault latched and route revoked');disk.failMove=false
-check(not command('ack-disk-fault','ack_fault'),'checkpoint failure cannot be acknowledged in RAM')
-reboot();run(4);check(status.phase=='FAULT' and noDrive(),'interrupted save fails closed on reboot')
+check(command('ack-disk-fault','ack_fault'),'explicit acknowledgement repairs checkpoint when storage is working again');run(1)
+check(status.phase=='HOLD' and not status.resumeAvailable and noDrive(),'prior HOLD cannot resurrect revoked route')
+reboot();run(4);check(status.phase=='HOLD' and noDrive() and not status.movementAuthorized,'repaired HOLD persists across reboot')
 console('PASS: '..checks..' Core integration assertions (mock scheduler/peripherals'..(yielding and ', yielding writes' or '')..').')
