@@ -127,3 +127,20 @@ assert(not predicted.radarHold and predicted.sweepSpeedLimit and predicted.appro
 motion.radar.groups.fore.ready=false
 assert(V.protect(motion,route).radarHold,'missing evidence must still stop motion')
 print('PASS: predictive curve speed and unchanged missing-evidence protection')
+
+-- A lateral drift toward the outside of a curve is corrected before it
+-- reaches the cross-track limit, without requiring a new route.
+local driftPlan=assert(Path.plan({x=0,z=0,heading=0},{x=0,z=200,heading=0},32))
+local at=Path.sample(driftPlan,20);driftPlan.progress=20
+local stableTrack=Path.track(driftPlan,{x=at.x+1,z=at.z,speed=3,vxWorld=0,vzWorld=3})
+local driftTrack=Path.track(driftPlan,{x=at.x+1,z=at.z,speed=3,vxWorld=1,vzWorld=3})
+assert(A.angle(driftTrack.heading,stableTrack.heading)<0,'outward lateral momentum receives earlier corrective yaw')
+-- Replanning budget measures repeated failures in the same part of a path,
+-- not a fixed lifetime count for a route that continues to make progress.
+local p=level.approachCurve
+if p and p.length>80 then
+ local q=Path.sample(p,50);p.progress=50;s.x,s.z,s.heading=q.x,q.z,q.heading;s.speed=2;s.time=s.time+.1;H.refresh(s);s.liftReserve.estimatedAt=s.time
+ level.approachCurveAttempts=C.approachCurveRetries-1
+ local progress=M.step(level,s,{ready=true,time=s.time},{collective=48,saturated=false},s.time)
+ assert(progress.travel and not progress.emergencyBrake and level.approachCurveAttempts==0,'successful tracking renews replan budget')
+end

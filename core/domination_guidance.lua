@@ -209,12 +209,21 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  end
  if not qualified then return abort(qualificationReason,false,true) end
  local q=Path.track(active,s)
+ if active.progress>=math.max(40,active.radius*.5) and q.crossTrack<C.approachCurveMaxError*.5 then m.approachCurveAttempts=0 end
  local mismatch=q.crossTrack>C.approachCurveMaxError and 'CROSS_TRACK' or math.abs(A.angle(q.heading,s.heading))>35 and 'HEADING_TRACK' or nil
  local replanned=false
  if mismatch and lift and lift.quality=='RETAINED' then return abort(mismatch,true,true) end
  if mismatch then
   local replacement=dist>=C.approachCurveMinDistance and (m.approachCurveAttempts or 0)+1<C.approachCurveRetries and candidate()
-  if not replacement then return abort(mismatch,true) end
+  if not replacement then
+   if dist>18 and courseError<55 and s.speed>.3 and qualified then
+    Path.releaseLeg(m,'TERMINAL','ROLLING_REJOIN');m.approachExecution=nil;m.approachCurveCommitted=nil;m.approachCurveAttempts=nil
+    m.approachRejectedAt=s.time;m.approachRejectedDistance=dist;m.approachCurveAbortReason='ROLLING_REJOIN_'..mismatch
+    local heading=math.deg(math.atan2(d.x-s.x,d.z-s.z))
+    return profile(s,{x=d.x,z=d.z,y=math.max(s.y,lowY),heading=heading,travel=true,alignTurn=true,radarAdvisory=true,speedLimit=math.min(maximum,math.max(2,s.speed)),cruiseAltitudeHold=true,approachStatus='ROLLING_REJOIN'},false)
+   end
+   return abort(mismatch,true)
+  end
   m.approachCurveAttempts=(m.approachCurveAttempts or 0)+1
   active=Path.installLeg(m,s,'TERMINAL',replacement);q=Path.track(active,s)
   m.approachCurveAbortReason='REPLANNED_'..mismatch;replanned=true

@@ -177,3 +177,16 @@ local known=P.approachWindow(rollingPose,40)
 rollingPose.brakeUnavailable=true;rollingPose.braking={main=0,side=0,quality='UNAVAILABLE'}
 assert(math.abs(P.approachWindow(rollingPose,40)-known)<.0001,'unavailable brake prediction cannot grow approach window to billions of blocks')
 print('PASS: rolling altitude raises without departure replay')
+
+-- Overlap is optional: failed qualification is not collision evidence.
+local a=H.pose({x=0,z=0,y=165,time=400,heading=0,poseValid=true,hasPoseInterval=true,vyWorld=0,vxWorld=0,vzWorld=.55,speed=.55,dt=.1})
+H.scan(a,70);a.motionBounds={speed=.8,fore=.8}
+local overlap={x=0,z=.7,y=165,heading=15,alignTurn=true,brakeOnly=true,overlapBrake=true,descentLimit=0}
+local result=V.protect(a,overlap)
+assert(result.maneuverCoast and result.noTranslate and result.coastHold and not result.emergencyBrake,'missed overlap window coasts instead of emergency braking')
+a.brakeUnavailable=true;a.braking={main=0,side=0,quality='UNAVAILABLE'};a.radar.groups.port.ready=false
+result=V.protect(a,result);assert(result.maneuverCoast and not result.emergencyBrake and not result.arrivalAligned,'repeated protection cannot promote uncertainty into emergency')
+a.brakeUnavailable=nil;a.braking=nil;a.motionBounds=nil;H.scan(a,70)
+local reads={};for n,row in pairs(a.radar.readings) do reads[n]={kind=row.kind,raw=row.raw,range=row.range} end
+reads.fore_0={kind='terrain',raw=1,range=256};a.radar=require('domination_radar').project(a,reads)
+result=V.protect(a,overlap);assert(result.emergencyBrake and result.safetyResult.source=='OBSERVED_CONTACT','actual contact still wins over coast')

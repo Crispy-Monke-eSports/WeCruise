@@ -37,6 +37,7 @@ end
 local function capabilityHold(pose,safe)
  local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
  if safe.measurementStage then hold.measurementStage=safe.measurementStage;hold.measurementRetry=true end
+ if safe.maneuverCoast or safe.arrivalPrecision or safe.arrivalAligned or safe.localTranslation or safe.overlapTurn or safe.overlapBrake then hold.maneuverCoast=true end
  hold.motionConstraint='CAPABILITY_INTERVAL';hold.emergencyBrake=safe.emergencyBrake
  return V.protect(pose,hold)
 end
@@ -108,6 +109,7 @@ function S:evaluate(pose,intent,ctx,now)
  if lost then
   d.arrivalLost=true;reason('ARRIVAL_PERMISSION_LOST')
   safe=State.copy(safe or g);safe.arrivalAligned=false
+  if not safe.emergencyBrake then safe.maneuverCoast=true end
   safe.y=math.min(C.guardY,math.max(pose.y,pose.y+math.max(0,-pose.vyWorld)*2))
   safe.climbLimit=.35;safe.descentLimit=0;safe.vlimit=.35
   safe=V.protect(pose,safe)

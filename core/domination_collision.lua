@@ -126,8 +126,17 @@ local function advisory(s,g)
  end
  return safe
 end
+local function maneuverCoast(s,g,reason)
+ local hold={};for k,v in pairs(g) do hold[k]=v end
+ hold.maneuverCoast=true;hold.advisoryHold=true;hold.coastHold=true;hold.noTranslate=true;hold.brakeOnly=true;hold.rotationBlocked=true
+ hold.travel=false;hold.arrivalAligned=false;hold.arrivalPrecision=nil;hold.arrivalSideRPM=nil;hold.reverseAuthorized=false;hold.localTranslation=nil;hold.overlapBrake=nil;hold.overlapTurn=nil;hold.descentLimit=0
+ local safe=advisory(s,hold)
+ if not safe.emergencyBrake then safe.radarHoldReason=reason or 'MANEUVER_REVALIDATING';safe.safetyResult.reason=safe.radarHoldReason;safe.safetyResult.action='COAST_REVALIDATE' end
+ return safe
+end
 function K.protect(s,g)
  if not g then return g end
+ if g.maneuverCoast then return maneuverCoast(s,g,g.radarHoldReason) end
  if g.measurementStage and (g.measurementRetry or s.brakeUnavailable or not P.physics(s) or not E.clearances(s).ready) then
   local hold={};for k,v in pairs(g) do hold[k]=v end
   hold.measurementRetry=true;hold.advisoryHold=true;hold.brakeOnly=true;hold.noTranslate=true;hold.coastHold=true;hold.rotationBlocked=true;hold.descentLimit=0
@@ -486,6 +495,9 @@ function K.protect(s,g)
    safe.descentLimit=0;safe.radarHoldReason='DEPARTURE_VERTICAL_CLEARANCE'
   end
   safe.emergencyBrake=not (replan or verticalOnly or serviceStop or sweepServiceStop or standOffOnly or resourceHold or departureAscent)
+  if safe.emergencyBrake and not g.emergencyBrake and not (g.testStage or g.testActuation or g.measurementStage or g.avoidance or g.searchMovement or g.recovery or g.seaRecovery) and (g.overlapTurn or g.overlapBrake or g.arrivalPrecision or g.arrivalCorrection or g.arrivalAligned or g.localTranslation or g.alignTurn and not g.departureTurn) then
+   return maneuverCoast(s,g,safe.radarHoldReason)
+  end
   if not axis then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     local margin=safe.sweepMargins and safe.sweepMargins[n]

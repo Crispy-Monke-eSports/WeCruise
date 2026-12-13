@@ -221,8 +221,9 @@ function B.track(p,s)
   -- Fixed spatial denominator avoids singular bearing near the endpoint.
   local h=math.rad(here.heading)
   local cross=(here.x-s.x)*math.cos(h)-(here.z-s.z)*math.sin(h)
-  local correction=math.deg(atan(cross,lookahead))
-  heading=heading+A.clamp(correction,-12,12)
+  local drift=(s.vxWorld or 0)*math.cos(h)-(s.vzWorld or 0)*math.sin(h)
+  local correction=math.deg(atan(cross-drift*2,lookahead))
+  heading=heading+A.clamp(correction,-22,22)
  end
  local weight=A.clamp(remain/math.max(8,lookahead),0,1)
  if p.finalStraight and p.progress>=p.turnEnd then heading=p.endHeading+A.angle(heading,p.endHeading)*weight end
