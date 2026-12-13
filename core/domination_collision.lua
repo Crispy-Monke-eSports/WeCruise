@@ -499,7 +499,7 @@ function K.protect(s,g)
    safe.descentLimit=0;safe.radarHoldReason='DEPARTURE_VERTICAL_CLEARANCE'
   end
   safe.emergencyBrake=not (replan or verticalOnly or serviceStop or sweepServiceStop or standOffOnly or resourceHold or departureAscent)
-  if safe.emergencyBrake and not g.emergencyBrake and not (g.testStage or g.testActuation or g.measurementStage or g.avoidance or g.searchMovement or g.recovery or g.seaRecovery) and (g.overlapTurn or g.overlapBrake or g.arrivalPrecision or g.arrivalCorrection or g.arrivalAligned or g.localTranslation or g.alignTurn and not g.departureTurn) then
+  if safe.emergencyBrake and not g.arrivalAligned and not g.emergencyBrake and not (g.testStage or g.testActuation or g.measurementStage or g.avoidance or g.searchMovement or g.recovery or g.seaRecovery) and (g.overlapTurn or g.overlapBrake or g.arrivalPrecision or g.arrivalCorrection or g.arrivalAligned or g.localTranslation or g.alignTurn and not g.departureTurn) then
    return maneuverCoast(s,g,safe.radarHoldReason)
   end
   if not axis then
@@ -578,6 +578,12 @@ function K.protect(s,g)
   elseif safe.sweepSpeedLimited then
    report('LIMITED',axis,'SWEEP_SPEED_PROFILE','LIMIT_SPEED',axis and physical[axis])
   else report(axis and 'LIMITED' or 'NORMAL',axis,reason,axis and 'LIMIT_AXIS' or 'FOLLOW_GOAL',axis and physical[axis]) end
+ end
+ if g.arrivalAligned and safe.emergencyBrake and not g.emergencyBrake then
+  local contact=maneuverCoast(s,g,safe.radarHoldReason)
+  if contact.emergencyBrake then return contact end
+  safe.emergencyBrake=false;safe.noTranslate=true;safe.coastHold=true
+  safe.safetyResult.level='LIMITED';safe.safetyResult.action='COAST_REVALIDATE'
  end
  return safe
 end

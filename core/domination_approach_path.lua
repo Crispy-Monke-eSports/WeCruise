@@ -107,9 +107,7 @@ function B.smooth(p)
  p.geometryRadius=p.radius;p.radius=radius;p.blends=blends;p.distanceScale=metric
  return p
 end
--- Speed planning shares the live yaw and horizontal braking envelope.
 function B.arcSpeed(radius,yawRate,maximum,mainRPM)
- -- Provisional simultaneous main demand from logged straight and turning
  local shared=.8*(mainRPM or C.mainMax)/(C.approachForwardRPMPerSpeed+math.deg(1/radius)*C.approachYawRPMPerRate)
  return math.min(maximum,C.approachCurveMaxSpeed,shared,5*(math.sqrt(1+.4*radius*yawRate)-1))
 end
@@ -135,7 +133,6 @@ function B.speedAt(p,distance,maximum,yawRate,brake,delay,mainRPM)
  end
  return math.max(0,cap)
 end
--- Estimate by forward integration over short arc-length steps, respecting
 function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  local at=A.clamp(distance,0,p.length);local v=math.max(0,speed);local seconds=0
  while at<p.length-1e-8 do
@@ -146,7 +143,6 @@ function B.seconds(p,distance,speed,maximum,yawRate,brake,delay,mainRPM)
  end
  return seconds+v/brake
 end
--- Finish the turn before the destination. A straight final leg provides
 function B.terminalCandidates(s,d,r,straight,lead)
  lead=math.max(8,lead or 0)
  local startHeading=math.rad(s.heading)
@@ -160,7 +156,6 @@ function B.terminalCandidates(s,d,r,straight,lead)
   if lead>0 then
    p.kinds='S'..p.kinds;table.insert(p.segments,1,lead);p.length=p.length+lead;p.turnEnd=p.turnEnd+lead;p.x,p.z=s.x,s.z;p.entryStraight=lead
   end
-  -- Remove zero-length words and merge adjacent straights before smoothing.
   local kinds,segments='',{}
   for i,len in ipairs(p.segments) do if len>1e-6 then
    local kind=p.kinds:sub(i,i)
@@ -180,7 +175,6 @@ function B.choose(s,d,options)
   for _,p in ipairs(B.terminalCandidates(s,d,radius,options.finalStraight or C.approachFinalStraight,lead)) do
    if p.length<=distance*C.approachCurveMaxRatio then
     local horizontal=B.seconds(p,0,s.speed,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
-    -- A tight arc spends shared main motor authority on yaw. Penalize
     local arc=0;for i,k in ipairs(p.segments) do if p.kinds:sub(i,i)~='S' then arc=arc+k end end
     local turnSpeed=B.arcSpeed(p.radius,options.yawRate,options.maximum,options.mainRPM)
     local share=math.min(1,math.deg(turnSpeed/p.radius)*C.yawKd/C.mainMax)
@@ -188,7 +182,6 @@ function B.choose(s,d,options)
     local estimate=math.max(horizontal+coupling,options.verticalSeconds or 0)+options.finalSeconds
     local entryCap=B.speedAt(p,0,options.maximum,options.yawRate,options.brake,options.delay,options.mainRPM)
     local lostEntry=math.max(0,s.speed-entryCap)
-    -- Explicit comfort preference: avoid a tight turn which throws away
     local score=estimate+lostEntry*12+math.max(0,math.min(3.2,options.maximum)-turnSpeed)*22
     p.couplingSeconds=coupling;p.arcSpeed=turnSpeed;p.entrySpeed=entryCap;p.selectionScore=score
     if not best or score<best.selectionScore-1e-6 or math.abs(score-best.selectionScore)<=1e-6 and horizontal<best.horizontalSeconds then
@@ -201,7 +194,6 @@ function B.choose(s,d,options)
  return best
 end
 function B.track(p,s)
- -- Local, monotonic path projection: do not jump to a later segment at a
  local first=math.max(0,p.progress-2)
  local last=math.min(p.length,p.progress+math.max(8,(s.speed or 0)*3+5))
  local closest,score=p.progress,math.huge
@@ -218,7 +210,6 @@ function B.track(p,s)
  local chordX,chordZ=ahead.x-here.x,ahead.z-here.z
  local heading=here.heading
  if norm(dx,dz)>.1 and norm(chordX,chordZ)>.1 then
-  -- Fixed spatial denominator avoids singular bearing near the endpoint.
   local h=math.rad(here.heading)
   local cross=(here.x-s.x)*math.cos(h)-(here.z-s.z)*math.sin(h)
   local drift=(s.vxWorld or 0)*math.cos(h)-(s.vzWorld or 0)*math.sin(h)
@@ -227,7 +218,6 @@ function B.track(p,s)
  end
  local weight=A.clamp(remain/math.max(8,lookahead),0,1)
  if p.finalStraight and p.progress>=p.turnEnd then heading=p.endHeading+A.angle(heading,p.endHeading)*weight end
- -- Blend the rate feedforward across each geometric junction. The path
  local span=math.max(3,(s.speed or 0)*3);local curvature=here.curvature
  if not p.blends then
   curvature=0;for i=-2,2 do curvature=curvature+B.sample(p,p.progress+i*span/2).curvature/5 end
@@ -235,7 +225,6 @@ function B.track(p,s)
  if p.turnEnd and p.progress>=p.turnEnd+span then curvature=0 end
  return {x=ahead.x,z=ahead.z,heading=heading,remaining=remain*(p.distanceScale or 1),crossTrack=score,curvature=curvature,finalStraight=p.turnEnd and p.progress>=p.turnEnd or nil}
 end
--- Persistent route contract. Geometry lives in the two compatibility slots
 local slot={DEPARTURE='departCurve',TERMINAL='approachCurve'}
 function B.route(m,s)
  if not m.dest then m.routeV2=nil;return nil end
