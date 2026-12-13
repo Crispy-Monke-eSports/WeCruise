@@ -31,7 +31,6 @@ function R:wrap(name,run,onFailure)
    if not ok and why=='Terminated' then error(why,0) end
    w.failures=w.failures+1;w.lastFailure=self.clock()
    w.error=ok and 'Unexpected worker return' or tostring(why);w.state='RETRY'
-   -- Owner callback must revoke unsafe work before this worker is restarted.
    onFailure(name,w.error,w.critical)
    self.sleep(.25)
   end

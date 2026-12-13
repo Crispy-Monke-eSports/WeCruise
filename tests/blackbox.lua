@@ -86,3 +86,26 @@ check(not X.save(alias),'cycle rejected instead of infinite recursion')
 raw,loaded,err=X.load();check(err and not loaded,'failed cyclic save remains fail closed')
 alias.destination.cycle=nil
 print('PASS: '..n..' blackbox validation, schema migration, durability and re-acquisition assertions.')
+
+-- Explicit acknowledgement repairs quarantined storage without restoring motion.
+disk.files={};disk.dirs={}
+local previous=X.snapshot(m,true,false,nil,200);assert(X.save(previous))
+disk.files[X.path..'.invalid']=disk.files[X.path];disk.files[X.path]=nil
+local _,_,problem=X.load();assert(problem)
+local stopped=F.new(nil,problem)
+local recovery=X.snapshot(stopped:view(),true,false,stopped.faultReason,201)
+assert(X.repair(recovery,nil,true))
+local _,recovered,err=X.load()
+assert(not err and recovered.phase=='FAULT' and not recovered.dest and recovered.suspended and recovered.suspended.destination.x==m.dest.x)
+assert(disk.files[X.path..'.recovery1/checkpoint.invalid'])
+local manager=F.new(recovered,nil,'checkpoint repaired');assert(not manager:contract().movementAuthorized)
+assert(manager:ackFault(s) and manager:view().suspended and not manager:contract().movementAuthorized)
+assert(X.save(X.snapshot(manager:view(),true,false,nil,202)))
+-- Ambiguous interrupted transactions never grant or recreate authority.
+disk.files={};disk.dirs={}
+disk.files[X.path]=textutils.serialize(previous);disk.files[X.path..'.pending']='incomplete'
+local bare=X.snapshot(F.new(nil,'interrupted'):view(),true,false,'Blackbox unreadable: interrupted',203)
+assert(X.repair(bare,nil,true) and not bare.suspended)
+local _,safe= X.load();assert(safe.phase=='FAULT' and not safe.dest)
+disk.failWrite=true;assert(not X.repair(bare,nil,false));disk.failWrite=false
+print('PASS: explicit checkpoint repair archives damaged data, never auto resumes, retries storage failures')

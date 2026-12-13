@@ -17,7 +17,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  local yawMax=math.min(yawBudget,max)*math.min(clamp(1-s.tilt/C.hardTilt,0.1,1),clamp(1-use*0.8,0.15,1))
  local rateCap=(turn and (testProfile=='LEGACY' and 3 or testProfile=='STANDARD' and 4.5 or testProfile=='FAST' and 5 or normalTurn and 3 or C.alignRate) or 1)*P.turn(s)/(1+0.10*s.speed)
  if g and g.precisionDriveLimit then rateCap=math.min(rateCap,C.arrivalYawRate) end
- -- Decelerate based on remaining angle; heading gain still softens the final degrees.
  local stopRate=math.sqrt(2*C.alignAccel*math.abs(err))
  local brakeAccel,stoppingAngle
  if turn and not testProfile and not normalTurn and not (g and g.travel) then
@@ -46,7 +45,6 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  local rateBound=math.min(rateCap,stopRate)
  local rateGoal=clamp(C.yawKp*err,-rateBound,rateBound)
  if g and g.curvedApproach and A.finite(g.approachCurvature) then
-  -- Moving reference: tangent rate feedforward plus ordinary error feedback.
   -- The stationary heading stopping law would otherwise force stop/turn.
   rateBound=rateCap
   local feed=math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed))

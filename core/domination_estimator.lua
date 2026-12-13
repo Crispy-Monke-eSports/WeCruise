@@ -30,8 +30,6 @@ function E:invalidatePose(reason,now)
  end
  return self:view()
 end
--- A new peripheral call timestamp does not prove that the simulator produced
--- a new contact. In the actual flight all six terrain distances were exactly
 -- repeated despite a .271-block vertical displacement. Re-projecting them
 -- with the newer pose manufactured a moving ground surface.
 local function sameTerrain(previous,scan,reference,generation)
@@ -78,7 +76,6 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  self.localMemory=Environment.observeMemory(self.localMemory,r,reference,generation)
  r.localMemory=self.localMemory;self.radar=r
  -- Keep the first identical sample as the displacement baseline even when
- -- individual sub-threshold scans are accepted. Reset on genuinely new evidence.
  if not identical then self.downAnchor=r end
  return true,repeated and 'REPEATED_DOWN_RANGES_RETAINED' or nil
 end

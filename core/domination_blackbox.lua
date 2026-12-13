@@ -192,4 +192,28 @@ function X.save(d,confirm)
  end
  return ok,not ok and tostring(result) or nil,ok and result
 end
+function X.repair(d,confirm,fromDisk)
+ local ok,why=pcall(function()
+  assert(d.resumePhase=='FAULT' and not d.authorized,'Repair requires latched fault')
+  if d.suspended and not valid(d.suspended) then d.suspended=nil end
+  if not d.suspended and fromDisk and not fs.exists(X.path..'.pending') and not fs.exists(X.path..'.tmp') and not fs.exists(X.path..'.bak') then
+   for _,path in ipairs({X.path,X.path..'.invalid'}) do
+    local good,raw,m=pcall(read,path)
+    if good then
+     if m.dest or m.pending then d.suspended=X.migrate(raw)
+     elseif m.suspended then d.suspended=m.suspended end
+     break
+    end
+   end
+  end
+  assert(valid(d),'Invalid recovery checkpoint')
+  local n=1;while fs.exists(X.path..'.recovery'..n) do n=n+1 end
+  local archive=X.path..'.recovery'..n;fs.makeDir(archive)
+  for _,suffix in ipairs({'','.tmp','.bak','.invalid','.pending'}) do
+   if fs.exists(X.path..suffix) then fs.move(X.path..suffix,archive..'/checkpoint'..suffix) end
+  end
+  local saved,err,committed=X.save(d,confirm);assert(saved and committed,err or 'Repair superseded')
+ end)
+ return ok,not ok and tostring(why) or nil
+end
 return X

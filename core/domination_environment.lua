@@ -115,8 +115,6 @@ function E.terrainMemory(s)
  return out
 end
 -- Shared snapshot correction for the planner and fast actuator guard.
--- A partial scan may still provide independent vertical protection, but never
--- authorizes translation or yaw. Local scan time is not a source timestamp.
 function E.clearances(s)
  local r=s.radar
  local hullLow,_,radius=G.envelope(s)
@@ -152,9 +150,6 @@ function E.clearances(s)
   up=up and up-math.max(0,s.y-r.y)-upAge*math.max(0,vy,motion.up or 0) or nil,
   ready=r.ready and downUncertainty~=nil}
 end
--- The central radar and the swept hull minimum describe different locations.
--- Keep the conservative hull clearance for protection; never silently use it
--- as evidence that the central underside is at the requested landing height.
 function E.centerClearance(s)
  local r=s.radar
  local hit=r and r.hits and r.hits.down_0
@@ -166,7 +161,6 @@ function E.centerClearance(s)
  if A.finite(y) then return y-hit.y end
 end
 -- Downward radar may see the seabed rather than the water surface.
--- Keep raw center clearance for diagnostics and expose the actual hover reference.
 function E.hoverClearance(s)
  local center=E.centerClearance(s)
  if not A.finite(center) then return nil end
@@ -182,7 +176,6 @@ function E.arrivalEvidence(s,requested,tolerance,seaLimited,minimum)
  local center=E.hoverClearance(s)
  if not A.finite(center) then return false,'CENTER_RADAR' end
  -- Fixed-layout arrivals verify the effective ordered clearance, including
- -- any conservative floor/obstacle margin. Never accept arbitrary excess height.
  if center+1e-6<(minimum or requested) then return false,'CENTER_TOO_LOW' end
  if math.abs(center-requested)>tolerance then
   return false,center>requested+tolerance and 'CENTER_TOO_HIGH' or 'CENTER_TOO_LOW'

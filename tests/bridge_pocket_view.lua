@@ -75,3 +75,6 @@ print('PASS: Pocket bounds, bottom tabs, equivalent Bridges, stale plan and dire
 m.dialog=nil;m.page='nav';m.fresh=true;m.offset=999;s.phase='HOLD';s.resumeAvailable=true;s.faultLatched=false
 local actions=V.draw(display,m);verify(26,20,actions);assert(has(actions,'resume_fault') and has(actions,'hold') and not has(actions,'plan'),'choice remains visible on every tab')
 m.fresh=false;assert(not has(V.draw(display,m),'resume_fault'))
+
+m.page='home';m.offset=0;m.fresh=true;s.phase='FAULT';s.faultLatched=true;s.faultAckReady=false;s.faultAckBlocker='Motorer inte klara';s.resumeAvailable=false
+assert(not has(V.draw(display,m),'ack_fault'));assert(table.concat(display.lines,' '):find('Motorer inte klara',1,true),'ack blocker is visible without opening diagnostics')

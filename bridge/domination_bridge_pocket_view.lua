@@ -158,6 +158,7 @@ function V.draw(t,m)
   row(heading,phaseColor)
   if s.destination or s.interruptedDestination then wrap((s.destination or s.interruptedDestination).label or 'Destination') else row('Ingen färd planerad',C.muted) end
   if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
+   if faulted and not s.faultAckReady and s.faultAckBlocker then wrap(s.faultAckBlocker,C.amber) end
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true)
   elseif not s.armed and plan then action('Planera färd','plan',true,true) end
@@ -171,6 +172,7 @@ function V.draw(t,m)
   row(heading,phaseColor)
   if s.armed or s.departurePending then action('Håll position (HOLD)','hold',hold) end
   if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
+   if faulted and not s.faultAckReady and s.faultAckBlocker then wrap(s.faultAckBlocker,C.amber) end
   elseif s.phase=='WAIT_CAPTAIN_DECISION' then action('Ankomstbeslut','arrival',allow and not s.recovering,true)
   elseif s.departurePending then action('Ge klartecken','depart',allow and not s.recovering,true) end
   if plan then action(m.hasDraft and 'Fortsätt utkast' or 'Planera färd','plan',true,not s.departurePending and s.phase~='WAIT_CAPTAIN_DECISION') end

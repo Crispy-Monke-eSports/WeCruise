@@ -38,7 +38,6 @@ function M.step(f,s,g,health,dt,p,r)
  else f.vTrim=0 end
  local out,use,scale,actual=Mix.mix(p,r,collective)
  if g and g.y and not health.gyroFault and not attitudeCritical then
-  -- Integrate only if the allocator delivered the requested collective and the integrator can help.
   raw=raw+compensation
   if math.abs(eV)>0.03 and (math.abs(actual-raw)<0.1 or (raw-actual)*eV<0) then
    f.vTrim=clamp(f.vTrim+C.verticalKi*eV*dt,-C.verticalTrimMax,C.verticalTrimMax)

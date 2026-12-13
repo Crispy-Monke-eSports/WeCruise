@@ -161,18 +161,15 @@ local function hardwareReady(now)
 end
 -- Acknowledgement never grants movement authority.
 local function faultHealthReady(reason)
- if checkpointError then return false,'Blackbox unavailable; repair file and restart' end
  if recovery or flight.bootResume or not poseFresh(sample) then return false,'Sensoråterhämtning pågår' end
  if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
- if not hardwareReady(os.clock()) or E.health.degraded then return false,'Motorer eller brännare inte klara' end
+ if not hardwareReady(os.clock()) then return false,'Motorer eller brännare inte klara' end
  local motor=type(reason)=='string' and reason:match('([MST]%d): [^\n]*no kinetic drive')
  if motor then
   local h=E.health.motors and E.health.motors[motor]
   if not h or h.hasSource~=true then return false,motor..': drivning saknas' end
  end
- if reason=='Test: YAW_TELEMETRY_INTERRUPTED' and (P.brakeUnavailable(E.brakingEnvelope(os.clock())) or not R.clearances(sample).ready or not P.physics(sample,os.clock())) then return false,'Testtelemetri saknas' end
  if not E.lastMotorOK or issues.Level then return false,'Nivåreglering inte klar' end
- if issues.Hardware or issues.Gas or issues.Drive then return false,'Systemfel kvarstår' end
  return true
 end
 local function faultAckReady()
@@ -511,6 +508,14 @@ local function executeCommand(cmd)
   ok,msg=true,'Håller position (HOLD)'
  elseif cmd.command=='ack_fault' then
   ok,msg=faultAckReady()
+  if ok and checkpointError then
+   while checkpointWriting do sleep(.05) end
+   checkpointWriting=true
+   local m=flight:snapshot();local d=X.snapshot(m,announcementsEnabled,false,flight.faultReason,os.clock())
+   ok,msg=X.repair(d,function()return not flight.holdPending end,loadError~=nil and not m.hold)
+   if ok then m.suspended=d.suspended;flight.store:publish(m);checkpointError=nil;checkpointKey=nil end
+   checkpointWriting=false
+  end
   if ok then
    ackReason=flight.faultReason;E.controller.holdHeading=sample.heading
    ok,msg=flight:ackFault(sample)
