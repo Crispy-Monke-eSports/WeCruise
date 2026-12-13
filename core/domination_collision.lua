@@ -131,6 +131,10 @@ local function maneuverCoast(s,g,reason)
  hold.maneuverCoast=true;hold.advisoryHold=true;hold.coastHold=true;hold.noTranslate=true;hold.brakeOnly=true;hold.rotationBlocked=true
  hold.travel=false;hold.arrivalAligned=false;hold.arrivalPrecision=nil;hold.arrivalSideRPM=nil;hold.reverseAuthorized=false;hold.localTranslation=nil;hold.overlapBrake=nil;hold.overlapTurn=nil;hold.descentLimit=0
  local safe=advisory(s,hold)
+ local gaps=E.clearances(s);safe.radarDescentBlocked=true
+ if not A.finite(gaps.up) or gaps.up<=4+P.stopDistance(math.max(0,s.vyWorld or 0,s.motionBounds and s.motionBounds.up or 0),C.climbBrake*P.factor(s),1) then
+  safe.radarClimbBlocked=true;safe.climbLimit=0;safe.y=math.min(s.y,safe.y or s.y)
+ end
  if not safe.emergencyBrake then safe.radarHoldReason=reason or 'MANEUVER_REVALIDATING';safe.safetyResult.reason=safe.radarHoldReason;safe.safetyResult.action='COAST_REVALIDATE' end
  return safe
 end
