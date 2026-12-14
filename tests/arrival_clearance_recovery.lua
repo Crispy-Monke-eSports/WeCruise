@@ -102,6 +102,10 @@ p.brakeUnavailable=true;p.braking={main=0,side=0,quality='UNAVAILABLE'}
 safe,decision=Safety.new():evaluate(p,intent,ctx,p.time)
 assert(safe.arrivalAligned and safe.arrivalVerticalOnly and decision.permissions.descend and not decision.permissions.translate and not decision.arrivalLost and not safe.emergencyBrake,'estimate gap does not revoke verified stationary descent')
 assert(Safety.gasGoal(p,intent,ctx,p.time).arrivalVerticalOnly)
+local prior=safe;p.speed=.15;p.vzWorld=.15
+assert(not V.protect(p,prior).arrivalAligned,'vertical-only lease revoked if motion exceeds its bound')
+p.speed=.0082;p.vzWorld=.0082
+ctx.health.blockDrive=true;assert(not Safety.gasGoal(p,intent,ctx,p.time),'real drive fault still inhibits gas authority');ctx.health.blockDrive=nil
 p.radar.groups.up.distance=0
 safe=V.protect(p,g);assert(not safe.arrivalAligned and safe.radarClimbBlocked and safe.descentLimit==0,'actual roof conflict still revokes descent')
 H.scan(p,70);p.radar.groups.starboard.distance=.5

@@ -34,8 +34,8 @@ local function capabilityRestricted(safe,ctx)
   and not P.advisoryCapability(safe,ctx.health) and not (safe.arrivalVerticalOnly and not ctx.health.blockDrive and not ctx.health.gyroFault and not ctx.health.transientOverstress) and not safe.testActuation and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
   and (not safe.rotationBlocked or safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned or (safe.descentLimit or 0)>0)
 end
-local function capabilityHold(pose,safe)
- if safe.arrivalAligned then
+local function capabilityHold(pose,safe,h)
+ if safe.arrivalAligned and not (h.blockDrive or h.gyroFault or h.transientOverstress) then
   local vertical=State.copy(safe);vertical.arrivalVerticalOnly=true;vertical=V.protect(pose,vertical)
   if vertical.arrivalVerticalOnly then return vertical end
  end
@@ -107,7 +107,7 @@ function S:evaluate(pose,intent,ctx,now)
  local mode=experimental(safe,ctx,h,now,usingIntent and intent or nil)
  if mode then reason('DESTRUCTIVE_TEST_'..mode) end
  if usingIntent and capabilityRestricted(safe,ctx) then
-  reason('CAPABILITY_INTERVAL_UNAVAILABLE');safe=capabilityHold(pose,safe)
+  reason('CAPABILITY_INTERVAL_UNAVAILABLE');safe=capabilityHold(pose,safe,ctx.health)
  end
  if g and g.arrivalAligned and safe and not safe.arrivalAligned then lost=true end
  if lost then
@@ -174,6 +174,7 @@ function S.valid(d,pose,generation,now,health,out)
    end
   end
   if not safe then return false,'NO_SAFE_GOAL' end
+  if d.goal.arrivalVerticalOnly and not safe.arrivalVerticalOnly then return false,'ARRIVAL_VERTICAL_LEASE' end
   if not d.goal.radarHold and safe.radarHold then return false,'RADAR_HOLD' end
   if not d.goal.rotationBlocked and safe.rotationBlocked then return false,'ROTATION_BLOCKED' end
   if d.goal.turnSideAuthorized and not safe.turnSideAuthorized then return false,'TURN_ASSIST_REVOKED' end
@@ -221,7 +222,7 @@ function S.gasGoal(pose,intent,ctx,now)
  local safe=V.protect(pose,g)
  experimental(safe,ctx,ctx.health,now,intent)
  if capabilityRestricted(safe,ctx) then
-  safe=capabilityHold(pose,safe)
+  safe=capabilityHold(pose,safe,ctx.health)
  end
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end
  return safe

@@ -446,7 +446,8 @@ function K.protect(s,g)
     local row=physical[n]
     if row.available<C.arrivalHullClearance+.2+brake(row.velocity,P.navigationBrake(s,true,n),C.brakeDelay) then clear=false end
    end
-   if clear and not contact.emergencyBrake then
+   if contact.emergencyBrake then contact.arrivalAligned=false;contact.radarDescentBlocked=true;return contact end
+   if clear then
     safe.arrivalVerticalOnly=true;safe.noTranslate=true;safe.coastHold=true;safe.rotationBlocked=true
     safe.reverseAuthorized=false;safe.arrivalSideRPM=nil;safe.radarHold=false;safe.radarHoldReason=nil;safe.emergencyBrake=false
     safe.y=math.max(g.y,a.approvedArrivalY);safe.arrivalApprovedY=a.approvedArrivalY;safe.radarDescentBlocked=nil
@@ -455,6 +456,7 @@ function K.protect(s,g)
    end
   end
  end
+ if g.arrivalVerticalOnly then safe.arrivalAligned=false;safe.radarDescentBlocked=true;safe.descentLimit=0 end
  if moving then
   safe.radarHoldReason=safe.approachAbortReason or (not gaps.ready and 'RADAR_INCOMPLETE') or (s.brakeUnavailable and 'BRAKE_UNAVAILABLE') or (not P.physics(s) and 'PHYSICS_UNAVAILABLE')
    or (curveBlocked and 'CURVE_AUTHORITY') or (curveResourceBlocked and 'CURVE_RESOURCE') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')
