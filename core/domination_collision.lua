@@ -436,6 +436,25 @@ function K.protect(s,g)
   or f<limit or (precision and (gaps.localDown or low) or low)<(precision and C.arrivalPrecisionGap or (g.avoidance and C.takeoffClearance or C.minTravelClearance)) or rotating
   or (g.avoidance and g.alignTurn and speed>.2)
   or (g.avoidance and g.travel and math.abs(A.angle(g.heading,s.heading))>5)
+ safe.arrivalVerticalOnly=nil
+ if (moving or g.arrivalVerticalOnly) and g.arrivalAligned and g.arrivalRequestedY and not g.emergencyBrake and speed<=.10 and yaw<=C.arrivalYawRate and not turn and u and u>=upLimit then
+  local a=L.assess(s,{x=g.arrivalX,z=g.arrivalZ,clearance=g.arrivalClearance},g.arrivalHeading,s.time)
+  if a.assessmentStatus=='SAFE' then
+   local contact=advisory(s,g)
+   local clear=true
+   for _,n in ipairs({'fore','aft','port','starboard'}) do
+    local row=physical[n]
+    if row.available<C.arrivalHullClearance+.2+brake(row.velocity,P.navigationBrake(s,true,n),C.brakeDelay) then clear=false end
+   end
+   if clear and not contact.emergencyBrake then
+    safe.arrivalVerticalOnly=true;safe.noTranslate=true;safe.coastHold=true;safe.rotationBlocked=true
+    safe.reverseAuthorized=false;safe.arrivalSideRPM=nil;safe.radarHold=false;safe.radarHoldReason=nil;safe.emergencyBrake=false
+    safe.y=math.max(g.y,a.approvedArrivalY);safe.arrivalApprovedY=a.approvedArrivalY;safe.radarDescentBlocked=nil
+    report('LIMITED',nil,'ARRIVAL_VERTICAL_ONLY','VERTICAL_ONLY')
+    return safe
+   end
+  end
+ end
  if moving then
   safe.radarHoldReason=safe.approachAbortReason or (not gaps.ready and 'RADAR_INCOMPLETE') or (s.brakeUnavailable and 'BRAKE_UNAVAILABLE') or (not P.physics(s) and 'PHYSICS_UNAVAILABLE')
    or (curveBlocked and 'CURVE_AUTHORITY') or (curveResourceBlocked and 'CURVE_RESOURCE') or (overlapBlocked and 'OVERLAP_AUTHORITY') or (concurrentBlocked and 'CONCURRENT_AUTHORITY')

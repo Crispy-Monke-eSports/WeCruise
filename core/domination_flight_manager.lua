@@ -207,7 +207,7 @@ function F:resume(pose)
 end
 function F:arrivalLost()
  self:clearIntent();local m=self.store:snapshot()
- m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
+ m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
  if not m.returning and (m.arrivedAt or m.savedArrived) then
   m.phase='ARRIVED';m.parkedStatus='REVALIDATING';m.message='Parked hold revalidating - descent inhibited'
  else m.phase='ALIGN';m.message='Arrival alignment lost - descent inhibited' end

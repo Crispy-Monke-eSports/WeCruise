@@ -152,7 +152,6 @@ function K.intervalBudget(h,journal,revisions,now)
    if not bound then return nil,why end
    local idle=not C.liftSign[n] and bound.minAbs==0 and m.target==0 and m.speed==0 and m.hasSource==false
     and (meter.idle and meter.idle[n] or bound.maxAbs==0 and known.network==id) and (m.network==nil or m.network==id)
-   -- The meter can account for a pending start from a surveyed idle
    bound.sourceState=idle and (bound.maxAbs>0 and 'IDLE_COMMAND_TRANSITION' or 'IDLE') or 'ACTIVE'
    local source=m.network==id and known.network==id and m.anchor~=nil and known.anchor==m.anchor
     and m.hasSource==true and A.finite(m.speed) and (bound.maxAbs==0 or math.abs(m.speed)>=.1)

@@ -206,7 +206,6 @@ function Z.plan(state,s,g,diag,previous,dt)
    step=math.max(step,C.gasBrakeRise*.6)
   end
  end
- -- If the ship is still sinking below the approved height, cancel
  local restoringClearance=g.arrivalClearanceRecovery and s.vyWorld<=0 and not g.radarClimbBlocked
  if restoringClearance then step=math.max(step,C.gasBrakeMinStep) end
  local rise=verticalBrake and C.gasBrakeRise or C.gasRise

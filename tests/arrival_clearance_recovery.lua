@@ -85,3 +85,25 @@ q.x=433.05;q.z=63.05;q.time=q.time+.1;H.refresh(q)
 goal=M.step(mission,q,{ready=true,time=q.time},{collective=48,saturated=false},q.time)
 assert(mission.phase~='REALIGN' and not goal.localTranslation and goal.heading==0,'settled local correction returns to final arrival')
 print('PASS: parked displacement correction retains docking heading')
+
+-- At t755.45 the hull had 3.32 blocks on starboard and practically
+-- zero lateral velocity. A horizontal travel margin cannot forbid an
+-- independently assessed vertical arrival.
+local p=H.pose({x=433.0574,z=63.3269,y=95,time=755.45,heading=.0185,poseValid=true,hasPoseInterval=true,vyWorld=-.04,vxWorld=0,vzWorld=.0082,speed=.0082,yawRate=.00034,tilt=.036})
+H.scan(p,70);p.radar.groups.starboard.distance=3.32
+local a=L.assess(p,target,0,p.time);assert(a.assessmentStatus=='SAFE',a.reason)
+local g={x=433,z=63,y=a.approvedArrivalY+C.arrivalControlMargin,heading=0,arrivalX=433,arrivalZ=63,arrivalHeading=0,arrivalAligned=true,arrivalPrecision=true,arrivalRequestedY=a.approvedArrivalY+C.arrivalControlMargin,arrivalClearance=1,climbLimit=0,descentLimit=.18}
+local safe=V.protect(p,g)
+assert(safe.arrivalVerticalOnly and safe.arrivalAligned and safe.noTranslate and safe.descentLimit>0 and not safe.emergencyBrake,'horizontal stand-off cannot restart verified vertical arrival')
+local again=V.protect(p,safe);assert(again.arrivalVerticalOnly and again.descentLimit>0,'fast guard preserves independent descent')
+local intent={goal=g,generation=1,validUntil=p.time+2}
+local ctx={generation=1,health={capabilityAvailable=false,capabilityReason='SOURCE_OR_TOPOLOGY'},movementAuthorized=true,activeRoute=true}
+p.brakeUnavailable=true;p.braking={main=0,side=0,quality='UNAVAILABLE'}
+safe,decision=Safety.new():evaluate(p,intent,ctx,p.time)
+assert(safe.arrivalAligned and safe.arrivalVerticalOnly and decision.permissions.descend and not decision.permissions.translate and not decision.arrivalLost and not safe.emergencyBrake,'estimate gap does not revoke verified stationary descent')
+assert(Safety.gasGoal(p,intent,ctx,p.time).arrivalVerticalOnly)
+p.radar.groups.up.distance=0
+safe=V.protect(p,g);assert(not safe.arrivalAligned and safe.radarClimbBlocked and safe.descentLimit==0,'actual roof conflict still revokes descent')
+H.scan(p,70);p.radar.groups.starboard.distance=.5
+safe=V.protect(p,g);assert(not safe.arrivalAligned and safe.descentLimit==0,'unsafe hull clearance still revokes descent')
+print('PASS: independently assessed vertical arrival survives horizontal stand-off and missing brake estimate')

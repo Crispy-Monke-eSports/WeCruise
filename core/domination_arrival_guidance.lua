@@ -38,8 +38,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  local poseOK=validTarget and dist<=1 and s.speed<=C.arrivalAlignSpeed and s.tilt<=2
  if not parked then
   local gaps=R.clearances(s)
-  -- Sub-block error behind the bow is a precision correction, not a
-  -- reason to climb and turn the entire ship through 180 degrees.
   local reposition=dist>C.arrivalPrecisionDistance
   local large=reposition or headingError>C.arrivalPrecisionHeading
   local correction=m.arrivalCorrectionY and dist>C.arrivalCorrectionExit or dist>C.arrivalCorrectionEnter
@@ -78,7 +76,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    return G.waitDecision(m,s,a)
   end
   m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil;m.waitHoldY=nil;m.arrivalDecisionId=nil
-  -- The recorded stationary terrain produced a .86-block oscillating
   local rawY=a.approvedArrivalY
   if not a.seaLimited and not (a.hoverReference=='SEA_LEVEL' and rawY<=floor+1e-6) then rawY=math.min(M.guard,rawY+C.arrivalControlMargin) end
   local dt=m.arrivalCommandTime and clamp(s.time-m.arrivalCommandTime,0,1) or 0
@@ -93,7 +90,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  g.arrivalPrecision=ground and dist<=C.arrivalPrecisionDistance and headingError<=C.arrivalPrecisionHeading
  if not parked and g.arrivalPrecision and headingOK and poseOK and m.arrivalAssessment and m.arrivalAssessment.assessmentStatus=='SAFE' then
   if dist>C.arrivalCorrectionEnter and (m.arrivalAligned or m.phase=='DESCEND' or m.phase=='ALIGN') then
-   m.arrivalCorrectionY=m.arrivalCorrectionY or math.max(target,s.y+math.max(0,-s.vyWorld)*2)
+   m.arrivalCorrectionY=m.arrivalCorrectionY or math.max(target,s.y)
   end
   if m.arrivalCorrectionY and dist<=C.arrivalCorrectionExit and s.speed<=C.arrivalCorrectionSettleSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical then m.arrivalCorrectionY=nil end
   if m.arrivalCorrectionY then
@@ -138,7 +135,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    end
   end
   if turnDescent then
-   -- still raises it, and every new scan is checked by V.protect.
    m.turnDescent=true;m.turnTransitY=math.max(transitY,m.turnTransitY or transitY)
    m.holdY=m.turnTransitY;g.y=m.turnTransitY;g.transitDescent=true
    profile(s,g,false)
@@ -153,7 +149,6 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
  m.phase,m.message='DESCEND',seaLimited and 'Controlled arrival - sea-level limit' or 'Controlled arrival';m.holdY=nil;m.arrivalY=target
  g.y=target;g.arrivalAligned=true;g.arrivalClearance=d.clearance;g.arrivalRequestedY=target
  profile(s,g,true)
- -- Slow correction upwards when below requested arrival height.
  g.climbLimit=math.min(g.climbLimit,C.descentNear)
  g.vlimit=math.max(g.climbLimit,g.descentLimit)
  local localGap=m.arrivalAssessment and m.arrivalAssessment.observedHullClearance

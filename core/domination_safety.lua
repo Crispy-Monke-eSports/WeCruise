@@ -31,10 +31,14 @@ local function stopGoal(p)
 end
 local function capabilityRestricted(safe,ctx)
  return ctx.movementAuthorized and safe and ctx.health and ctx.health.capabilityAvailable==false
-  and not P.advisoryCapability(safe,ctx.health) and not safe.testActuation and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
+  and not P.advisoryCapability(safe,ctx.health) and not (safe.arrivalVerticalOnly and not ctx.health.blockDrive and not ctx.health.gyroFault and not ctx.health.transientOverstress) and not safe.testActuation and not safe.recovery and not safe.seaRecovery and not safe.recoveryHold
   and (not safe.rotationBlocked or safe.travel or safe.alignTurn or safe.localTranslation or safe.reverseCorrection or safe.searchMovement or safe.arrivalPrecision or safe.arrivalAligned or (safe.descentLimit or 0)>0)
 end
 local function capabilityHold(pose,safe)
+ if safe.arrivalAligned then
+  local vertical=State.copy(safe);vertical.arrivalVerticalOnly=true;vertical=V.protect(pose,vertical)
+  if vertical.arrivalVerticalOnly then return vertical end
+ end
  local hold=stopGoal(pose);hold.y=math.max(pose.y,safe.y or pose.y);hold.climbLimit=math.min(.35,safe.climbLimit or .35)
  if safe.measurementStage then hold.measurementStage=safe.measurementStage;hold.measurementRetry=true end
  if safe.balloonFill or safe.maneuverCoast or safe.arrivalPrecision or safe.arrivalAligned or safe.localTranslation or safe.overlapTurn or safe.overlapBrake then hold.maneuverCoast=true end
@@ -153,7 +157,7 @@ function S.valid(d,pose,generation,now,health,out)
  if now<d.producedAt or now>d.validUntil then return false,'LEASE_EXPIRED' end
  if pose.poseRevision~=d.poseRevision then return false,'POSE_REVISION' end
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
- if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and d.goal.testActuation) and not P.advisoryCapability(d.goal,health) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
+ if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and (d.goal.testActuation or d.goal.arrivalVerticalOnly and not health.blockDrive and not health.gyroFault and not health.transientOverstress)) and not P.advisoryCapability(d.goal,health) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
  if d.goal and d.goal.testActuation then return true end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
@@ -217,7 +221,6 @@ function S.gasGoal(pose,intent,ctx,now)
  local safe=V.protect(pose,g)
  experimental(safe,ctx,ctx.health,now,intent)
  if capabilityRestricted(safe,ctx) then
-  if g.arrivalAligned then return nil end
   safe=capabilityHold(pose,safe)
  end
  if g.arrivalAligned and (not safe or not safe.arrivalAligned) then return nil end

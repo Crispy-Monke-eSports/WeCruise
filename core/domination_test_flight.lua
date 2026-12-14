@@ -312,7 +312,6 @@ local function nextLeg(q,s)
 end
 function T.step(m,s,gas,diag,now)
  local q=m.testFlight;if not q or q.stage=='RETURN' or q.stage=='TRANSIT' then return nil end
- -- Do not advance to another experimental pulse while a network is
  if diag and diag.transientOverstress and q.stage~='YAW_AB' then
   m.message='TEST KINETIC RECOVERY';return V.recoveryGoal(s,math.max(s.y,q.y))
  end
@@ -422,7 +421,6 @@ function T.step(m,s,gas,diag,now)
     end
     if nextStage=='UP' or nextStage=='DOWN' then q.verticalX=s.x;q.verticalZ=s.z end
     stage(q,s,nextStage)
-    -- Remain on a normal hold until the next complete evaluation.
    end
   else q.dwell=nil end
   if q.stage=='REVALIDATE' and not q.measurementRetry and s.time-q.stageSince>300 then return abort('RESTART_REVALIDATION_TIMEOUT') end
@@ -467,7 +465,6 @@ function T.step(m,s,gas,diag,now)
  if q.stage=='TRIAL_RECOVER' then
   m.phase='ALT_HOLD';local g=goal(s,q);g.heading=s.heading;g.rotationBlocked=true
   local latest=q.campaign==campaign or q.priorResultsCommit==latestEvidence
-  -- Restore altitude after a large drop, without making successful
   if latest then
    q.recoveryY=q.recoveryY or math.max(C.cruiseY,A.clamp(s.y,C.minY,C.guardY))
   end

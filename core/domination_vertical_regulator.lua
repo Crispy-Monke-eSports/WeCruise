@@ -9,9 +9,6 @@ function M.step(f,s,g,health,dt,p,r)
  local eV=desiredV-s.vyWorld
  local collective=force(C.liftNeutral);local trimBefore=f.vTrim;local rampActive=g and g.y~=nil
  local liftCeiling=C.liftHigh;local recovery=0
- -- The ten-second power cut produced 5.276 b/s sink; FULL_LIFT showed
- -- additional authority above the 56-RPM ordinary collective limit.
- -- Use the reserve only to arrest an excessive sink, never for normal
  if g and g.y and not health.gyroFault and not g.radarClimbBlocked and
    s.vyWorld<=-C.liftRecoverySink and eV>C.liftRecoveryError then
   recovery=clamp((eV-C.liftRecoveryError)/(C.liftRecoveryFullError-C.liftRecoveryError),0,1)
@@ -20,8 +17,6 @@ function M.step(f,s,g,health,dt,p,r)
  local raw=collective+C.verticalKp*eV+f.vTrim
  local compensation=0
  local up=P.upProjection(s)
- -- Keep calibrated level/cruise behavior; at extreme angles allocate
- -- attitude first and never divide by an almost-horizontal lift axis.
  if g and g.y and not health.gyroFault and not g.radarClimbBlocked and up and up>=.72 and up<.999
   and raw>=force(C.liftNeutral) then
   local reserve=P.lift(s)

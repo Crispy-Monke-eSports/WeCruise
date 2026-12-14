@@ -58,7 +58,6 @@ local function derate(snapshot,now)
   if groups[group] then
    local prior=stressCaps[group] or max
    local peak=peaks[group] or 0
-   -- One reduction, then wait for the lower target to actually be
    local first=stressCaps[group]==nil
    if peak>0 and (first or (peak<=prior+1 and now-(stressProbe[group] or now)>=1)) then
     stressCaps[group]=math.min(prior,math.floor(peak*.75))
@@ -66,7 +65,6 @@ local function derate(snapshot,now)
    end
    stressLast[group]=now
   elseif unknown[group] then
-   -- An unreadable RSC is not an observed quiet kinetic network.
    stressLast[group]=now
   elseif calibration.hardwareId and not calibration.networkUnverified and not (calibration.unknownGroups and calibration.unknownGroups[group]) and stressCaps[group] and now-(stressLast[group] or now)>=60 and now-(stressProbe[group] or now)>=1 then
    stressCaps[group]=math.min(max,stressCaps[group]+1);stressProbe[group]=now
@@ -212,7 +210,6 @@ function E.pollHealth(preferQuiet)
    end
   end
  end
- -- Sample the meter concurrently with the RSC reads. This shortens
  local meters={}
  local meterRevisions=State.copy(revisions);local meterWriting=State.copy(writing)
  jobs[#jobs+1]=function() snapshot.meterStarted=os.clock();meters=H.kineticMeters();snapshot.meterFinished=os.clock() end
@@ -239,7 +236,6 @@ function E.pollHealth(preferQuiet)
  calibration:observe(C,snapshot.motors,stressCaps,snapshot.time)
  snapshot.calibration={state=calibration.state,error=calibration.writeError,unknownGroups=calibration.unknownGroups,networkUnverified=calibration.networkUnverified or nil}
  snapshot.meters=meters
- -- A meter and its charged targets must describe the same command
  local coherent=true;local fence={}
  for n,m in pairs(snapshot.motors) do
   fence[n]=not m.inFlight and not writing[n] and not meterWriting[n] and m.observedRevision==revisions[n] and meterRevisions[n]==revisions[n]
@@ -279,7 +275,6 @@ function E.healthForFlight(now,g)
   blockDrive=h.blockDrive or stale or (g and not g.noTranslate and (gas.fault or gasStale)) or false,
   gyroFault=h.gyroFault or stale,transientOverstress=h.transientOverstress and not stale or false,stressCaps=h.stressCaps,availability=not stale and h.availability or nil,kinetic=budget,capabilityAvailable=interval~=nil,capabilityReason=why,capabilityValidUntil=interval and interval.validUntil or nil,kineticReserve=budget and K.summary(budget,h.motors) or nil,kineticStatus=interval and interval.quality or why or 'UNAVAILABLE',kineticNetworkStatus=h.kineticNetworkStatus}
 end
--- A lease includes the constraints used by the allocator, not just
 local function allocationLease(initial,out,original,initialDegraded,onReject,capabilityValidUntil)
  local observed=initial;local before=State.copy(E.cmd)
  local function reject(reason) if onReject then onReject(reason) end;return false end
@@ -305,7 +300,6 @@ local function allocationLease(initial,out,original,initialDegraded,onReject,cap
    end
    local old=value(observed.stressCaps,stressGroup(n))
    local cap=value(h.stressCaps,stressGroup(n))
-   -- Raw test overrides can exceed normal hard caps, never evade a
    if cap and (not old or cap<old) and math.abs(out[n] or 0)>cap then return reject('STRESS_CAP_'..stressGroup(n)) end
   end
   for id,prior in pairs(observed.kinetic or {}) do
