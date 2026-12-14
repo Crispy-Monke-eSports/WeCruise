@@ -94,7 +94,22 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   end
   if m.arrivalCorrectionY and dist<=C.arrivalCorrectionExit and s.speed<=C.arrivalCorrectionSettleSpeed and math.abs(s.vyWorld)<=C.arrivalAlignVertical then m.arrivalCorrectionY=nil end
   if m.arrivalCorrectionY then
-   m.phase='ALIGN';m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil;m.holdY=nil
+   if s.y>target+3 and math.abs(s.vyWorld)<=C.arrivalAlignVertical then
+    m.arrivalAlignSince=m.arrivalAlignSince or s.time
+    if m.arrivalAligned or s.time-m.arrivalAlignSince>=C.arrivalAlignDwell then
+     local combined={};for k,value in pairs(g) do combined[k]=value end
+     combined.y=target+2;combined.arrivalRequestedY=target;combined.arrivalClearance=d.clearance
+     combined.arrivalAligned=true;combined.arrivalCorrection=true;combined.verticalCoordinated=true
+     profile(s,combined,true);combined.descentLimit=math.min(.12,combined.descentLimit)
+     local safe=V.protect(s,combined)
+     if safe.arrivalAligned and not safe.radarHold and not safe.noTranslate and safe.descentLimit>0 then
+      m.phase='DESCEND';m.arrivalAligned=true;m.arrivalY=target;m.arrivalCorrectionY=s.y;m.dwell=nil
+      m.arrivalBlocker='POSITION_AND_DESCENT';m.message='Coordinated arrival';return combined
+     end
+    end
+   end
+   m.arrivalCorrectionY=math.max(target,math.min(s.y,m.arrivalCorrectionY))
+   m.phase='ALIGN';m.arrivalAligned=false;if s.y<=target+3 or math.abs(s.vyWorld)>C.arrivalAlignVertical then m.arrivalAlignSince=nil end;m.dwell=nil;m.holdY=nil
    g.y=math.max(floor,target,m.arrivalCorrectionY);g.climbLimit=.35;g.descentLimit=0;g.vlimit=.35
    g.alignmentHold=true;g.arrivalCorrection=true;g.arrivalAligned=false
    m.arrivalBlocker='POSITION_CORRECTION';m.message='Precision correction at arrival height';return g
@@ -128,7 +143,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    and s.speed<=.3 and s.tilt<2 and transitY and s.y>transitY+1
    and gaps.ready and gaps.radius and finite(gaps.up) and gaps.up>10
    and finite(gaps.down) and gaps.down>=s.y-transitY+C.maneuverMinClearance
-   and (g.alignTurn or m.turnDescent)
+   and (g.alignTurn or m.turnDescent or headingError>C.arrivalHeadingTolerance)
   if turnDescent then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then turnDescent=false;break end
@@ -137,7 +152,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
   if turnDescent then
    m.turnDescent=true;m.turnTransitY=math.max(transitY,m.turnTransitY or transitY)
    m.holdY=m.turnTransitY;g.y=m.turnTransitY;g.transitDescent=true
-   profile(s,g,false)
+   profile(s,g,false);g.verticalCoordinated=true
   elseif m.turnDescent then
    m.turnDescent=nil;m.turnTransitY=nil;m.holdY=math.max(s.y,floor);g.y=m.holdY;g.descentLimit=0
   end

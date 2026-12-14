@@ -3,7 +3,7 @@
 local G=require('domination_bridge_graphics');local C=G.C
 local commandVersion=require('domination_bus').commandVersion
 local V={}
-local phase={STANDBY='Standby',WAIT_CLEARANCE='Inväntar klartecken',DEPART='Stiger',REALIGN='Riktar skeppet',CRUISE='Under färd',ALT_HOLD='Under färd',ALIGN='Inflygning',SEARCH_SITE='Söker ankomstplats',WAIT_CAPTAIN_DECISION='Ankomst blockerad',DESCEND='Sjunker',ARRIVED='Framme',HOLD='Håller position',SENSOR_RECOVERY='Sensoråterhämtning',FAULT='Systemfel',ESTOP='Nödstopp'}
+local phase={STANDBY='Standby',WAIT_CLEARANCE='Inväntar klartecken',DEPART='Stiger',REALIGN='Riktar skeppet',CRUISE='Under färd',ALT_HOLD='Under färd',ALIGN='Anländer',SEARCH_SITE='Söker ankomstplats',WAIT_CAPTAIN_DECISION='Ankomst blockerad',DESCEND='Anländer',ARRIVED='Framme',HOLD='Håller position',SENSOR_RECOVERY='Sensoråterhämtning',FAULT='Systemfel',ESTOP='Nödstopp'}
 local function native(s)
  return tostring(s or ''):gsub('Å',string.char(197)):gsub('Ä',string.char(196)):gsub('Ö',string.char(214)):gsub('å',string.char(229)):gsub('ä',string.char(228)):gsub('ö',string.char(246)):gsub('[%c]',' ')
 end

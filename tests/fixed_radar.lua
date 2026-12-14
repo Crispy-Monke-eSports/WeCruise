@@ -88,6 +88,16 @@ safe=V.protect(s,correction);check(safe.radarHold and not safe.reverseAuthorized
 missing.ship_radar_aft_0=nil;s.x=0;s.z=.1
 for j=1,12 do updateRadar(99.95,1);correction=M.step(approach,s,{ready=true},{collective=48,saturated=false}) end
 check(approach.phase=='ARRIVED' and not approach.arrivalCorrectionY,'precision correction completes original arrival')
+-- High above the verified landing site, the same precision correction
+-- can proceed with gentle descent instead of stopping the vertical loop.
+local joined=M.new();check(M.start(joined,{x=0,z=0,clearance=1,heading=0},s),'coordinated arrival fixture')
+joined.phase='DESCEND';joined.arrivalAligned=true;s.x=0;s.z=.36;updateRadar(120,21.05)
+local both=M.step(joined,s,{ready=true},{collective=48,saturated=false})
+check(joined.phase=='DESCEND' and both.arrivalAligned and both.arrivalCorrection and both.verticalCoordinated and both.descentLimit>0 and both.descentLimit<=.12 and both.y<s.y,'position and height corrected in one verified arrival goal')
+local live=V.protect(s,both)
+check(live.arrivalAligned and not live.radarHold and live.reverseAuthorized and live.descentLimit>0,'combined precision motion survives live guard')
+updateRadar(99.95,1);both=M.step(joined,s,{ready=true},{collective=48,saturated=false})
+check(both.arrivalCorrection and both.descentLimit==0 and both.y<=s.y+C.arrivalControlMargin+.01,'combined arrival never climbs back to earlier correction altitude')
 -- Restore the preceding parked fixture.
 s.x=.2;s.z=.25;updateRadar(99.95,1)
 -- Unknown terrain blocks a major parked correction; small deviations

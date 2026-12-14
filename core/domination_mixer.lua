@@ -8,7 +8,6 @@ M.capacity=(M.force(C.liftMax)-M.force(C.liftMin))/2
 local K=require('domination_kinetic')
 local lift={'S1','S2','S3','S4'}
 local rotorProfile=require('domination_rotor_profile').rotors
--- Controller units are normalized by the surveyed moment arms. Derive
 local liftAxes={}
 for i,n in ipairs(lift) do
  local x,z=0,0;local group=C.bearingGroups[n]
@@ -45,7 +44,6 @@ function M.wrench(out,nominal,yawSide)
  end
  return w
 end
--- Current regulators are calibrated in RPM-equivalent setpoints. Convert
 function M.demand(main,yaw,side,pitch,roll,collective)
  local d=M.wrench({M1=main+yaw,M2=main-yaw,T1=side},true)
  d.pitch,d.roll,d.collective=pitch,roll,collective
@@ -60,7 +58,6 @@ local function localCOM(s)
  return out
 end
 M.localCOM=localCOM
--- Normalize the physical T1 yaw arm to the calibrated main differential
 function M.sideYawCoefficient(s)
  local com=localCOM(s);if not com then return C.alignAssistYaw end
  local main1,main2=rotorProfile.aft_port_1.mount,rotorProfile.aft_starboard_2.mount
@@ -84,7 +81,6 @@ function M.physicalWrench(out,s,rows,observedAt,now)
     local pair,why
     if now~=nil then pair,why=M.rotorPair(row,kind,now,C.bearingMaxAge) end
     if row and A.finite(row.thrust) and A.finite(row.rotation) and (now==nil or pair) then
-     -- Native thrust is opposite the mounted bearing's outward normal.
      local normal=rotor.axialMin>0 and 1 or -1
      thrust=-normal*row.thrust
      if pair then result.time=math.min(result.time,pair.first) end
@@ -106,14 +102,12 @@ function M.physicalWrench(out,s,rows,observedAt,now)
  return result
 end
 
--- Independent rotor dynamics model. The observed thrust is signed in the
 function M.rotorResponse(kind,initial,target,ticks)
  local sails=C.rotorSailPower[kind]
  if not sails or not A.finite(initial) or not A.finite(target) or not A.finite(ticks) or ticks<0 then return nil end
  local retention=(1-.4/math.sqrt(sails))^ticks
  return target+(initial-target)*retention
 end
--- Time-qualified raw rotor pair. The two API calls are independently
 function M.rotorPair(row,kind,now,maxAge)
  if not A.finite(now) or not row or not A.finite(row.rotation) or not A.finite(row.thrust) then return nil,'MISSING_PAIR' end
  local a,b,c,d=row.rotationStarted,row.rotationFinished,row.thrustStarted,row.thrustFinished
@@ -154,7 +148,6 @@ function M.rotorObservation(b,history,revisions,now)
    local low,high=actual,actual;local cursor=pair.last;local target=command*per
    local function advance(to,lo,hi)
     if to<cursor-1e-8 then return false end
-    -- Tick quantization: either adjacent tick count is possible. Include
     local ticks=math.max(0,(to-cursor)*C.rotorTickHz)
     local l,h=math.floor(ticks+1e-8),math.ceil(ticks-1e-8)
     local a,b,c,d=M.rotorResponse(kind,low,lo,l),M.rotorResponse(kind,low,lo,h),M.rotorResponse(kind,high,hi,l),M.rotorResponse(kind,high,hi,h)
@@ -195,7 +188,6 @@ function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
    local spec=rotorProfile[suffix];local key='ship_propeller_bearing_'..suffix;local row=rows and rows[key]
    local normal=spec.axialMin>0 and 1 or -1
    local target=commands and commands[n]
-   -- Reject missing/contradictory samples instead of inventing a rotor.
    if not row or not A.finite(row.rotation) or not A.finite(row.thrust) or not A.finite(target)
     or math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02)
     or math.abs(target)>(kind=='lift' and C.liftMax or kind=='main' and C.mainMax or C.sideMax)
@@ -271,7 +263,6 @@ local function liftProjection(d,op,held)
  if not limited and not missing and not next(op.liftOverrides) then
   return out,scale,false
  end
- -- Start from a balanced projection, then optimize actual wrench error
  local seed=copy(out)
  local function project(factor)
   for _,n in ipairs(lift) do out[n]=op.override[n] or round(seed[n]*factor) end
@@ -324,7 +315,6 @@ local function liftProjection(d,op,held)
  end
  return out,missing and 0 or limited and 0 or scale,limited or missing
 end
--- The two main columns have a two-dimensional signed feasible polygon.
 local function solveMainPolygon(d,op,out)
  local side=signedForce('T1',out.T1 or 0)
  local yaw=(op.initialYaw or d.yaw)-side*op.yawSide
@@ -384,7 +374,6 @@ local function utilization(d,op,scale,out)
  local room=math.max(1e-8,(M.force(op.liftCap or C.liftMax)-M.force(math.min(C.liftMin,op.liftCap or C.liftMax)))*.5)
  return clamp((math.abs(d.pitch)+math.abs(d.roll))/room,0,1),scale
 end
--- One-step bounded lag correction within the SAME command feasible set.
 local function predictive(d,op,out)
  local result={mode='STEADY_MODEL',version=2,applied=false}
  if not op.predictive or not (op.bearing or op.rotorState) or op.bearing and op.bearing.limited or not op.kinetic or not next(op.kinetic) or next(op.override) then return out,result end
@@ -455,7 +444,6 @@ local function predictive(d,op,out)
  end
  for _,n in ipairs(names) do
   local original=out[n]
-  -- No new axis, reversal or unsupported actuator. Near a guard limit
   if original~=0 and available(n,op) then
    local delta=C.liftSign[n] and 2 or 4
    local lo,hi=bounds(n,op,candidate)
@@ -507,7 +495,6 @@ function M.allocate(d,op)
   requested.pitch,requested.roll=op.liftFeedforward(held)
   local candidate,sc,cut=liftProjection(requested,op,held)
   out,scale=candidate,sc;limited=limited or cut
-  -- Under shared pressure, reduce ordinary drive to retain the requested
   if cut and not op.brakeFirst then
    local best=liftError(requested,out)
    for _,fraction in ipairs({.75,.5,.25,0}) do
@@ -538,7 +525,6 @@ function M.allocate(d,op)
  if op.pose then diag.physical=M.physicalWrench(out,op.pose);diag.observedPhysical=op.observedPhysical;diag.sideYawCoefficient=op.yawSide end
  return out,diag
 end
--- The fast vertical regulator queries the very same lift projection for
 function M.mix(p,r,collective,availableMap,liftCap)
  local op={available=availableMap,liftCap=liftCap,override={},liftOverrides={}}
  local d={pitch=p,roll=r,collective=collective}

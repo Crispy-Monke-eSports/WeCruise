@@ -39,7 +39,6 @@ end
 function G.offset(s,x,y,z)
  return A.rot(s.q,x+G.origin[1]-s.pivot[1],y+G.origin[2]-s.pivot[2],z+G.origin[3]-s.pivot[3])
 end
--- Geometry is independent of route authority and time. Cache only the
 local lastEnvelope
 function G.envelope(s)
  if not G.validPose(s) then return nil end
@@ -54,8 +53,6 @@ function G.envelope(s)
  lastEnvelope={p[1],p[2],p[3],q.w,q.x,q.y,q.z,low,high,radius}
  return low,high,radius
 end
--- Extra support of the surveyed hull+rotor enclosing box over a signed
--- The result is a conservative swept extension, not a certificate that
 -- unobserved volume is free.
 local sweepCache;local sweepHits,sweepMisses=0,0
 local function copySweep(v)local out={};for n,x in pairs(v)do out[n]=x end;return out end
@@ -104,7 +101,6 @@ end
 function G.centerReference(s)
  return G.worldPoint(s,.5,0,.5)
 end
--- Transform the observed terrain point into the intended level hull.
 local mounts={}
 for _,p in pairs(G.layout) do
  local key=p[1]..':'..p[3];mounts[key]=math.min(mounts[key] or math.huge,p[2])
@@ -118,7 +114,6 @@ local function overlaps(a,center,b,r)
  return a+r>=center+b.axialMin and a-r<=center+b.axialMax
 end
 -- Lowest point of a signed full-block swept cylinder intersecting a
--- horizontal patch. At radius=0 this is exact for the cylinder model.
 local function rotorLow(b,lx,lz,radius)
  local ax,az=axisDistance(lx,b.x,radius),axisDistance(lz,b.z,radius)
  local r2=b.radius*b.radius
@@ -140,8 +135,6 @@ function G.terrainLocal(s,hit,x,z,heading)
  local lx=co*dx-si*dz+s.pivot[1]-G.origin[1]
  local lz=si*dx+co*dz+s.pivot[3]-G.origin[3]
  local offset=G.origin[2]-s.pivot[2]
- -- Exact numeric local coordinates and offset are the entire geometry
- -- input. Never cache clearance permissions, radar age or a world hit.
  if terrainCacheOffset~=offset or terrainCacheCount>=64 then terrainCache={};terrainCacheCount=0;terrainCacheOffset=offset end
  local cached=terrainCache[lx] and terrainCache[lx][lz]
  if cached then return detached(cached) end

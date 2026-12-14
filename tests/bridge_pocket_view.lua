@@ -78,3 +78,6 @@ m.fresh=false;assert(not has(V.draw(display,m),'resume_fault'))
 
 m.page='home';m.offset=0;m.fresh=true;s.phase='FAULT';s.faultLatched=true;s.faultAckReady=false;s.faultAckBlocker='Motorer inte klara';s.resumeAvailable=false
 assert(not has(V.draw(display,m),'ack_fault'));assert(table.concat(display.lines,' '):find('Motorer inte klara',1,true),'ack blocker is visible without opening diagnostics')
+
+m.page='home';m.offset=0;m.fresh=true;m.notice=nil;m.dialog=nil;s.faultLatched=false;s.resumeAvailable=false;s.returning=false;s.testFlight=nil;s.faultReason=nil
+for _,p in ipairs({'ALIGN','DESCEND'}) do s.phase=p;V.draw(display,m);assert(table.concat(display.lines,' '):find('Anl'..string.char(228)..'nder',1,true),'one arriving status throughout alignment and descent') end
