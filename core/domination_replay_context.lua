@@ -9,7 +9,6 @@ function R.pose(s)
   brakeFactor=s.brakeFactor,brakeUnavailable=s.brakeUnavailable,braking=s.braking,liftReserve=s.liftReserve,liftGeneration=s.liftGeneration}
 end
 -- This is the gateway result, not motor readback. The safety decision,
--- command batch and measured motor health are joined by session and revisions.
 function R.actuation(s,decision,health,diag,ok,stale,healthTime)
  local g=decision and decision.goal
  local allocation=diag.allocation
@@ -34,7 +33,6 @@ function R.safety(s,intent,ctx,now)
  return {version=R.version,pose=R.pose(s),intent=State.copy(intent),context=State.copy(ctx),now=now}
 end
 -- Gas planning consumes aggregate chamber observations, not the 42 raw
--- device rows. Those remain independently recorded in the burners stream.
 function R.gas(state,s,g,diag,previous,dt,now)
  local zones={}
  for name,z in pairs(state.zones) do zones[name]={volume=z.volume,commanded=z.commanded,lift=z.lift} end

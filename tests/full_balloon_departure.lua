@@ -39,3 +39,20 @@ local Safety=require('domination_safety')
 local turn={x=s.x,z=s.z,y=s.y,heading=-127,balloonFill=true,alignTurn=true,brakeOnly=true,descentLimit=0,climbLimit=.35}
 local safe,decision=Safety.new():evaluate(s,{goal=turn,generation=1,validUntil=s.time+1},{generation=1,movementAuthorized=true,activeRoute=true,health={capabilityAvailable=false,capabilityReason='SOURCE_OR_TOPOLOGY'}},s.time)
 assert(not safe.emergencyBrake and decision.permissions.rotate,'full-balloon fallback turn is not an emergency on unknown brake estimate')
+
+-- Actual return at full gas: nearly 180 degrees off course. Direct
+-- rolling pursuit must not repeatedly replace a long geometric arc.
+s=H.pose({x=1000,z=1000,y=175.54,time=939.8,heading=31.197,poseValid=true,hasPoseInterval=true,pitch=0,roll=0,pitchRate=0,rollRate=0,rate=0,vyWorld=.2,vxWorld=0,vzWorld=0,speed=0,dt=.1})
+H.scan(s,70);gas.time=s.time
+local reverse=M.new();assert(M.start(reverse,{x=433,z=63,heading=0,clearance=1},s))
+local g=M.step(reverse,s,gas,{collective=48,saturated=false},s.time)
+assert(g.approachStatus=='ROLLING_JOIN' and g.travel and g.balloonFill and not reverse.departCurve and not g.emergencyBrake,'180 degree return starts direct rolling turn without geometric restart')
+local A=require('domination_math')
+local original=math.abs(A.angle(g.heading,s.heading));assert(original>0 and original<=22.001)
+for i=1,16 do
+ s.heading=g.heading;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0};s.time=s.time+.2;gas.time=s.time;H.refresh(s)
+ g=M.step(reverse,s,gas,{collective=48,saturated=false},s.time)
+ assert(g.travel and not g.emergencyBrake and not reverse.departCurve,'rolling join never replans or stops on course convergence')
+ if reverse.departCurveComplete then break end
+end
+assert(reverse.departCurveComplete and g.fullCruise,'rolling join hands off directly to full cruise')

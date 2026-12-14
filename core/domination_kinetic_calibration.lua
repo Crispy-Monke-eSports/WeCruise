@@ -15,7 +15,6 @@ function K.identity(cfg,motors,allowIdle)
   if not id then
    if allowIdle and m and m.expectedIdle then id='' else return nil end
   end
-  -- Length framing prevents accidentally matching ambiguous peripheral IDs.
   parts[#parts+1]=field(n)..field(tostring(cfg.motors[n]))..field(id)..field(finiteId(m.anchor) or '')
  end
  for _,n in ipairs(groups) do parts[#parts+1]=field(n)..field(tostring(({lift=cfg.liftMax,main=cfg.mainMax,side=cfg.sideMax})[n])) end
@@ -61,7 +60,6 @@ local function equal(a,b)
  return true
 end
 -- Read the length-framed identity without treating absent live telemetry
--- as evidence of a changed network. Only use cached fields for expected idle
 -- or an omitted optional anchor on the SAME observed network.
 local function identityRows(identity)
  if type(identity)~='string' then return {} end
@@ -109,8 +107,6 @@ local function normalize(self,cfg,motors)
   if prev and prev.id~=tostring(cfg.motors[n]) then prev=nil end
   local idle=not m.error and m.overstress==false and m.target==0 and m.speed==0 and m.hasSource==false
   row.expectedIdle=idle
-  -- A sample crossing a command revision cannot establish a changed physical identity.
-  -- Retain the last live-confirmed identity only for comparison, never to grant a new budget.
   if m.identityCoherent==false and not m.error and m.overstress==false and not idle
    and (not prev or not finiteId(row.network) or finiteId(row.network)~=prev.network
     or finiteId(row.anchor) and finiteId(row.anchor)~=prev.anchor) then
@@ -144,7 +140,6 @@ function K:observe(cfg,motors,caps,now)
  end
  if not identity then
   -- Missing coherent identity freezes upward probing and persistence;
-  -- live health separately handles absent source, failed reads and actual overload.
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  local restored=false
@@ -159,7 +154,6 @@ function K:observe(cfg,motors,caps,now)
    self.state='REVALIDATED';restored=false
   elseif old or self.loadReason~='missing' or self.saved then
    -- A mapping change/invalid file cannot buy a higher limit. Reprobe
-   -- from below the normal ceiling; keep any even stricter cap already live.
    conservative(caps,self.limits)
    self.state=old and 'NETWORK_CHANGED' or self.saved and 'NETWORK_MISMATCH' or 'CALIBRATION_INVALID';restored=true
   else self.state='NO_CALIBRATION' end
@@ -174,7 +168,6 @@ function K:observe(cfg,motors,caps,now)
  end
  return restored
 end
--- Startup restriction is an effective, temporary bound, not a learned cap.
 function K:effectiveCaps(caps)
  local out={};for _,g in ipairs(groups) do out[g]=caps[g] end
  if not self.hardwareId and (self.saved or self.loadReason~='missing') then

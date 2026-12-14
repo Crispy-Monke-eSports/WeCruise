@@ -143,7 +143,7 @@ function G.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,
    and s.speed<=.3 and s.tilt<2 and transitY and s.y>transitY+1
    and gaps.ready and gaps.radius and finite(gaps.up) and gaps.up>10
    and finite(gaps.down) and gaps.down>=s.y-transitY+C.maneuverMinClearance
-   and (g.alignTurn or m.turnDescent or headingError>C.arrivalHeadingTolerance)
+   and (g.alignTurn or m.turnDescent or headingError>C.arrivalHeadingTolerance and math.abs(s.vyWorld)<=C.arrivalAlignVertical)
   if turnDescent then
    for _,n in ipairs({'fore','aft','port','starboard'}) do
     if not finite(gaps[n]) or gaps[n]<gaps.radius+10 then turnDescent=false;break end

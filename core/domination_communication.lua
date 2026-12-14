@@ -48,7 +48,6 @@ function G:complete(cmd,ok,message)
  if not ok then self.rejected=self.rejected+1 end
 end
 function G:admit(cmd,utc,source)
- -- Rednet sender, never a payload field, namespaces requests and replies.
  if type(cmd)~='table' or not B.validPeer(source) then return false end
  local request={id=cmd.id,command=cmd.command,sequence=cmd.sequence,source=source}
  local function reject(reason)
@@ -72,8 +71,6 @@ function G:admit(cmd,utc,source)
   self:queueResponse(request,'receipt',self:response(request,'RECEIVED','Order köad'));return false
  end
  if expired(cmd,utc) then return reject('Ordern är för gammal') end
- -- Reclaim only a fence whose accepted timestamps can no longer be valid.
- -- Every bridge keeps its own sequence and boot epoch; an older boot cannot
  -- replace a newer one. A restarted bridge starts at sequence one.
  for id,fence in pairs(self.senders) do
   if utc-fence.latest>B.commandFreshness then

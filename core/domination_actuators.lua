@@ -25,7 +25,6 @@ function G.motor(name,target,lease,experiment)
  if math.abs(target)>256 then return rejected('Motor target outside controller range') end
  if math.abs(target)>limit or (C.liftSign[name] and target*C.liftSign[name]<0) then
   -- Exceptional output must match an exact fixed test-stage command AND
-  -- possess a live supervisor lease. No generic override or network RPM API.
   local expected=experiment and type(lease)=='function' and require('domination_test_flight').motorOverride(experiment)
   if not expected or expected[name]~=target then return rejected('Motor target outside hard envelope') end
  end
@@ -49,7 +48,6 @@ function G.stopMotor(name,lease)
  if (not read or not A.finite(actual) or actual~=0) and permitted(lease) then
   result.stopRetried=true
   if read and A.finite(actual) then
-   -- Zero is idempotent and can be retried once. Never accept nonzero RPM.
    local retry=G.motor(name,0,lease)
    retry.started=result.started;retry.stopRetried=true;retry.writeAccepted=true
    if not retry.ok or retry.stale then return retry end
@@ -67,7 +65,6 @@ function G.stopMotor(name,lease)
 end
 function G.burner(name,target,lease)
  if not burners[name] or not integer(target) or target<0 or target>C.gasMax then return rejected('Invalid burner target') end
- -- A requested off level maps to this burner controller's measured floor.
  target=math.max(C.gasMinTarget,target)
  return apply(target,lease,function() local b=assert(peripheral.wrap(name),'missing burner');b.setTargetAmount(target) end)
 end

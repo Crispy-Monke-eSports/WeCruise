@@ -11,7 +11,6 @@ local function headingTo(s,g,f)
  return g.travel and not g.avoidance and not f.precision and d>0.1 and math.deg(math.atan2(dx,dz)) or g.heading
 end
 local function trim(old,error,rate,output,capacity,k,dt)
- -- Retain learned bias at zero error. Integrate only toward available authority.
  if math.abs(error)<0.04 and math.abs(rate)<0.08 then return old end
  if math.abs(output)<capacity or output*error>0 then return clamp(old-k*error*dt,-C.trimMax,C.trimMax) end
  return old
@@ -21,15 +20,12 @@ function M.step(f,s,g,health,dt)
  -- q^-1 * desired level heading: local shortest-path quaternion error.
  local h=math.rad(heading)/2
  local qGoal={w=math.cos(h),x=0,y=math.sin(h),z=0}
- -- Tilt error independent of heading: align body up to world up. Avoid coupling yaw error into pitch/roll.
  local ux,uy,uz=A.rot(A.conj(s.q),0,1,0)
  local n=A.norm(ux,uz);local tilt=math.deg(math.atan2(n,uy))
  local pe,re=0,0
  if n>1e-8 then pe=-uz/n*tilt;re=ux/n*tilt elseif uy<0 then pe=180 end
  local _,ye,_=A.rotation(A.mul(A.conj(s.q),qGoal))
- -- Near level ye is signed desired yaw; at large tilt use heading error and limit yaw.
  local err=s.tilt<15 and ye or A.angle(heading,s.heading)
- -- At the ambiguous +/-180 boundary keep the chosen turn direction rather than chatter.
  if g and g.alignTurn and math.abs(err)>170 then
   f.turnDirection=f.turnDirection or (err<0 and -1 or 1)
   if err*f.turnDirection<0 then err=f.turnDirection*(360-math.abs(err)) end

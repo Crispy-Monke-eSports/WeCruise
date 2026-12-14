@@ -367,6 +367,31 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  if m.localManeuver or m.testFlight or m.siteSearch or m.avoid or m.avoidBlocked or m.liftHold
   or m.departCurveComplete or dist<160 or s.poseValid~=true or s.hasPoseInterval~=true then return nil end
  local plan=m.departCurve;local full=m.balloonCruise=='CRUISE'
+ local error=A.angle(course,s.heading)
+ if full and (m.departCurveStatus=='ROLLING_JOIN' or not plan and math.abs(error)>150) then
+  local turning=m.departCurveStatus=='ROLLING_JOIN'
+  if math.abs(error)<=C.alignExit then
+   Path.releaseLeg(m,'DEPARTURE','JOINED');m.departCurveComplete=true;m.departCurveStatus='JOINED'
+   m.phase='CRUISE';m.aligned=true
+   return profile(s,{x=d.x,z=d.z,y=P.cruise(m),heading=course,travel=true,fullCruise=true,cruiseAltitudeHold=true,radarAdvisory=true},false)
+  end
+  if turning and math.abs(error)>170 and m.departTurnHeading then
+   local prior=A.angle(m.departTurnHeading,s.heading)
+   if prior*error<0 and math.abs(prior)>1 then error=-error end
+  end
+  local heading=s.heading+A.clamp(error,-22,22)
+  if s.tilt<2 and gas and gas.ready and not gas.fault and (turning or radarOK and canDepart and G.turnDuringClimb(s,math.huge,heading)) then
+   if plan then Path.releaseLeg(m,'DEPARTURE','ROLLING_JOIN') end
+   m.departCurveStatus='ROLLING_JOIN';m.departTurnHeading=heading;m.phase='REALIGN'
+   m.message='Rolling turn towards destination'
+   local a=math.rad(heading);local g=profile(s,{x=s.x+20*math.sin(a),z=s.z+20*math.cos(a),y=P.cruise(m),heading=heading,
+    travel=true,alignTurn=true,curvedApproach=true,departureCurve=true,radarAdvisory=true,cruiseAltitudeHold=true,verticalCoordinated=true,
+    speedLimit=3,approachSpeedTarget=1.6+1.4*(1-math.min(1,math.abs(error)/90)),approachRemaining=dist,
+    approachSampleX=s.x,approachSampleZ=s.z,approachEndX=d.x,approachEndZ=d.z,approachCurvature=0,approachStatus='ROLLING_JOIN'},false)
+   g.descentLimit=0;return g
+  end
+  return nil
+ end
  local function pause(reason)
   m.departCurveStatus=reason;m.departConcurrentSince=nil;m.departCurvePausedAt=m.departCurvePausedAt or s.time
   m.departCurveStarted=nil
@@ -393,6 +418,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
  local q=Path.track(plan,s)
  if q.crossTrack>C.approachCurveMaxError or math.abs(A.angle(q.heading,s.heading))>35 then
   Path.releaseLeg(m,'DEPARTURE','TRACKING_ERROR');m.departCurveStarted=nil;m.departCruising=nil;m.departCurveRetryAt=s.time+4
+  if full then m.departCurveStatus='ROLLING_JOIN';return departureCurve(m,s,d,dist,course,canDepart,gas,radarOK) end
   return pause('REPLAN_TRACKING')
  end
  if (q.finalStraight or m.departCurveStarted and math.abs(A.angle(q.heading,course))<=C.alignExit)
@@ -617,7 +643,7 @@ function G.navigate(M,m,s,gas)
    return profile(s,g,false)
   end
  end
- if m.balloonCruise=='CRUISE' and not m.approachCurve and not m.departCurveComplete and (m.departCurve or courseError>C.alignEnter) then
+ if m.balloonCruise=='CRUISE' and not m.approachCurve and not m.departCurveComplete and (m.departCurve or m.departCurveStatus=='ROLLING_JOIN' or courseError>C.alignEnter) then
   local ready=radar and radar.ready and (ground or radar.kind=='NO RETURN')
   local exit=departureCurve(m,s,d,dist,course,ready and (not ground or radar.clearance>=C.takeoffClearance),gas,ready)
   if exit then if m.departCurve then m.phase='REALIGN' end;return exit end
