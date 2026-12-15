@@ -278,7 +278,7 @@ local function stabilize()
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    recordMotionEvidence(s,g,decision,h)
-   if ran and good and not stale and motorGen==flight.generation and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end
+   if ran and good and not stale and motorGen==flight.generation and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then if not flight:terrainContact(s,decision.safetyResult) then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end end
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)

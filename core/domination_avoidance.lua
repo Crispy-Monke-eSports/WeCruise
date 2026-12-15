@@ -59,6 +59,15 @@ function D.reset(m,all)
  m.avoid=nil
  if all then m.avoidAttempts=nil;m.avoidBlocked=nil;m.avoidReason=nil end
 end
+function D.begin(m,s)
+ if not C.avoidEnabled or not m.dest or m.testFlight or m.siteSearch or m.localManeuver or m.arrivalReposition or m.avoidBlocked then return false end
+ if m.avoid then return true end
+ local a={x=s.x,z=s.z,y=s.y,start=s.time,initialDistance=distance(s,m.dest)};m.avoid=a
+ if not attempt(m,s,a) then fail(m,s,a,'Detour attempt budget exhausted') end
+ m.phase='CRUISE';m.arrivalAligned=false;m.dwell=nil
+ m.departCurve=nil;m.departCurveComplete=true;m.approachCurve=nil;m.approachCurvePause=nil;m.approachCurveCommitted=nil;m.approachExecution=nil
+ return true
+end
 function D.step(m,s,normal)
  if not C.avoidEnabled or not m.dest then return end
  if m.avoidBlocked then return hold(s) end
@@ -66,14 +75,19 @@ function D.step(m,s,normal)
  local a=m.avoid;local r=snapshot(s)
  if not a then
   if not normal or not normal.travel or not r or r.ship or not warning(s,r) or m.liftHold then return end
-  if P.advisoryTransit(normal) and s.speed>.3 and not R.protect(s,normal).emergencyBrake then return end
-  a={x=s.x,z=s.z,y=s.y,start=s.time,initialDistance=distance(s,m.dest)};m.avoid=a
-  if not attempt(m,s,a) then return fail(m,s,a,'Detour attempt budget exhausted') end
-  m.phase='CRUISE';m.arrivalAligned=false;m.dwell=nil
+  if not D.begin(m,s) then return end
+  a=m.avoid;if not a then return hold(s) end
+ end
+ if not r then
+  a.unknownSince=a.unknownSince or s.time;a.interrupted=true;a.stable=nil
+  local g=hold(s,a);g.maneuverCoast=true;return g
+ end
+ if a.unknownSince then
+  local dt=math.max(0,s.time-a.unknownSince);a.start=a.start+dt;a.since=a.since+dt;a.unknownSince=nil
  end
  if s.time-a.start>C.avoidTimeout or distance(s,a)>C.avoidMaxDistance then return fail(m,s,a,'Detour time/distance limit') end
  if (a.stage=='TURN_OUT' or a.stage=='TURN_BACK') and s.time-a.since>C.avoidTurnTimeout then return fail(m,s,a,'Turn could not be completed safely') end
- if not r or r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then
+ if r.ship or m.liftHold or r.down<C.takeoffClearance or r.up<4 then
   a.interrupted=true;a.stable=nil;return hold(s,a)
  end
  if a.interrupted then
@@ -85,10 +99,13 @@ function D.step(m,s,normal)
    if not a.side and not r.terrain then D.reset(m,true);return end
    local margin=r.radius+10
    if not a.side then a.side=r.port>=r.starboard and 1 or -1 end
-   if math.min(r.fore,r.aft,r.port,r.starboard)<margin then return fail(m,s,a,'Insufficient measured turning clearance') end
-   local sidegap=a.side==1 and r.port or r.starboard
-   if sidegap<margin+15 then return fail(m,s,a,'No usable lateral passage') end
-   a.heading=course(s,m.dest)+a.side*90
+   local found=false
+   for _,side in ipairs({a.side,-a.side}) do
+    a.heading=course(s,m.dest)+side*90
+    local sidegap=side==1 and r.port or r.starboard
+    if r.aft>=margin and sidegap>=margin+15 and not R.protect(s,turnGoal(s,a)).radarHold then a.side=side;found=true;break end
+   end
+   if not found then return fail(m,s,a,'No verified lateral passage') end
    state(a,'TURN_OUT',s)
   end
   return hold(s,a)

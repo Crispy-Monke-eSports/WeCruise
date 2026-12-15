@@ -205,6 +205,13 @@ function F:resume(pose)
  self.bootResume=false;self:clearIntent();self.store:publish(m)
  return true,'Saved flight cleared to resume'
 end
+function F:terrainContact(s,result)
+ local m=self.store:snapshot()
+ if not self:contract().movementAuthorized or result.kind~='terrain' or result.source~='OBSERVED_CONTACT' or not (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then return false end
+ if m.avoid then return true end
+ if not require('domination_avoidance').begin(m,s) then return false end
+ self.store:publish(m);return true
+end
 function F:arrivalLost()
  self:clearIntent();local m=self.store:snapshot()
  m.arrivalAligned=false;m.arrivalAlignSince=nil;m.dwell=nil
@@ -223,7 +230,7 @@ local function watchProgress(self,m,s,g)
  if not watch or watch.flightId~=m.flightId or watch.planRevision~=m.planRevision then
   watch={flightId=m.flightId,planRevision=m.planRevision};self.progressWatch=watch
  end
- if m.balloonCruise=='FILL' then pauseProgress(self);return end
+ if m.balloonCruise=='FILL' or m.avoid then pauseProgress(self);return end
  if g and g.coastHold and (s.brakeUnavailable or g.radarHoldReason=='RADAR_INCOMPLETE' or g.radarHoldReason=='PHYSICS_UNAVAILABLE') then pauseProgress(self);return end
  if not active or not g or (test and test.stage~='TRANSIT' and test.stage~='RETURN') then
   pauseProgress(self);return

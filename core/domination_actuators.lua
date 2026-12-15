@@ -24,14 +24,11 @@ function G.motor(name,target,lease,experiment)
  local limit=name=='T1' and C.sideMax or (C.liftSign[name] and C.liftMax or C.mainMax)
  if math.abs(target)>256 then return rejected('Motor target outside controller range') end
  if math.abs(target)>limit or (C.liftSign[name] and target*C.liftSign[name]<0) then
-  -- Exceptional output must match an exact fixed test-stage command AND
   local expected=experiment and type(lease)=='function' and require('domination_test_flight').motorOverride(experiment)
   if not expected or expected[name]~=target then return rejected('Motor target outside hard envelope') end
  end
  return apply(target,lease,function() peripheral.call(C.motorPrefix..id,'setTargetSpeed',target) end)
 end
--- A revoked horizontal drive needs a stop even if regular readback or
--- bearings have failed. A present controller and actual target readback
 -- are separate facts: writing zero alone is not verified zero.
 function G.stopMotor(name,lease)
  local id=C.motors[name]

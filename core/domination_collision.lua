@@ -116,7 +116,7 @@ local function advisory(s,g)
   safe.noTranslate=nil;safe.coastHold=nil;safe.advisoryHold=true;safe.radarHold=true;safe.emergencyBrake=true;safe.brakeOnly=true;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.rotationBlocked=true;safe.curvedApproach=nil;safe.transitDescent=nil;safe.climbTransit=nil
   safe.x,safe.z,safe.heading,safe.y=s.x,s.z,s.heading,s.y;safe.descentLimit=0
   safe.radarHoldReason='CONFIRMED_CONTACT_'..threat:upper()
-  safe.safetyResult={level='EMERGENCY',axis=threat,reason=safe.radarHoldReason,action='EMERGENCY_STOP',available=threatGap,required=threatStop,velocity=math.max(0,velocity[threat]),source='OBSERVED_CONTACT'}
+  safe.safetyResult={level='EMERGENCY',axis=threat,reason=safe.radarHoldReason,action='EMERGENCY_STOP',available=threatGap,required=threatStop,velocity=math.max(0,velocity[threat]),kind=kinds[threat],source='OBSERVED_CONTACT'}
  elseif standOff or g.advisoryHold then
   safe.advisoryHold=true;safe.travel=false;safe.fullCruise=false;safe.alignTurn=false;safe.curvedApproach=nil;safe.radarHold=true;safe.brakeOnly=true;safe.coastHold=true;safe.noTranslate=true;safe.rotationBlocked=true
   safe.radarHoldReason=standOff and 'OBSERVED_CONTACT_STANDOFF' or 'CONTACT_CLEARED'

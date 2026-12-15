@@ -39,8 +39,6 @@ function L.assess(s,target,heading,now)
   result.reason='POSITION_OR_HEADING_UNSETTLED';return result
  end
  local radar=s.radar;local gaps=E.clearances(s)
- -- The source pose of the rays, not merely the latest pose, must also
- -- correspond to the final approach. A scan from before a turn cannot
  -- establish a collision at the destination heading.
  if not A.finite(radar.x) or not A.finite(radar.z) or not radar.q then
   result.reason='RADAR_SOURCE_POSE_UNKNOWN';return result
@@ -79,8 +77,6 @@ function L.assess(s,target,heading,now)
      result.localTerrain[n]={final=final,current=current,requiredY=required,observedClearance=s.y+localLow-hit.y}
      if final.fallback or current.fallback then result.profileFallbackSensors[#result.profileFallbackSensors+1]=n end
      if wanted and required>wanted+1e-6 then limit(n) end
-     -- Exact static column only for collision evidence. Uncertainty and
-     -- measured rotor sweep constrain the approved height independently.
      if levelWanted and final.exactStaticOffset and levelWanted+final.exactStaticOffset-hit.y < -C.arrivalTerrainTolerance then
       terrainConflict=true;limit(n)
      end

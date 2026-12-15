@@ -25,13 +25,10 @@ function E.advance(m,s)
 end
 function E.audioLedger(m)
  local events={};for _,name in ipairs(m.announcements or {}) do
-  -- A schema-2 reserve still expects the original planning milestone in
-  -- a direct flight's checkpoint. It never becomes a playback occurrence.
   if m.departureMode~='direct' or name~='before_departure' then events[#events+1]=name end
  end
  return events
 end
--- Runtime-only schedule; durable flight milestones are not modified.
 local function asset(a)
  return type(a)=='table' and type(a.bytes)=='number' and a.bytes>0
   and a.bytes<=6000000 and a.bytes%1==0 and type(a.checksum)=='string'

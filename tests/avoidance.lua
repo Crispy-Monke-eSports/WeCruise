@@ -44,15 +44,15 @@ target=m.avoid.waypoint;tick(60,target.x,target.z,h,0);step(m);stage(m,'SETTLE')
 reset();m=new();mountain=nil;missing='port_1';tick(1,0,0,0,6);g=step(m);check(not m.avoid and g.travel and not g.radarHold,'missing radar alone does not stop transport')
 missing=nil;mountain={xmin=-65,xmax=65,zmin=175,zmax=320};tick(1,0,0,0,12);step(m);stage(m,'BRAKE');missing='fore_0';tick(1,0,0,0,0);g=step(m);check(g.brakeOnly and not g.alignTurn,'incomplete scan pauses active detour')
 missing=nil;tick(1);s.time=s.time+2;s.physics.time=s.time;g=step(m);check(g.brakeOnly and not g.alignTurn,'stale scan pauses active detour')
--- An interrupted turn needs a new stationary dwell; its original deadline
--- still expires even while the radar is offline.
+-- An interrupted turn needs a new stationary dwell; the maneuver timer
+-- excludes missing observations.
 reset();m=new();tick(1,0,0,0,12);step(m);tick(1,0,35,0,0);step(m);tick(2);step(m);stage(m,'TURN_OUT')
 missing='up_1';tick(1);g=step(m);check(g.brakeOnly and g.rotationBlocked,'upper beam lost during turn')
 missing=nil;tick(1,0,35,0,1);g=step(m);check(not g.alignTurn,'cannot resume turn while drifting')
 tick(1);g=step(m);check(not g.alignTurn,'first stationary scan does not authorize turn')
 tick(C.avoidSettle);g=step(m);check(not g.alignTurn,'reacquisition completes in hold')
 tick(1);g=step(m);check(g.alignTurn and not g.travel,'resume turn only after reacquisition')
-missing='up_0';tick(C.avoidTurnTimeout+1);g=step(m);check(m.avoidBlocked and g.rotationBlocked,'turn deadline expires during sensor loss')
+missing='up_0';tick(1);step(m);tick(C.avoidTurnTimeout+1);g=step(m);check(m.avoid and not m.avoidBlocked and g.rotationBlocked and not g.emergencyBrake,'missing observations do not exhaust turn deadline')
 -- A moving ship is never a terrain detour target.
 reset();m=new();ship=true;tick(1,0,0,0,12);g=step(m);check(not m.avoid and g.radarHold,'ship contact holds instead of detour')
 -- Narrow gorge: no turn, latch until captain re-plans. Persist without old waypoints.
@@ -74,3 +74,26 @@ mountain={xmin=-65,xmax=65,zmin=230,zmax=320};tick(1);g=step(m)
 check(g.radarSpeedLimit and g.speedLimit<=limit(s.radar.groups.fore.distance,5)+.0001,'observed terrain limits forward speed')
 check(M.validate({x=29999984,z=0,clearance=1})~=nil,'no new world border protection')
 print('PASS: '..count..' obstacle avoidance assertions.')
+
+-- Ordinary cruise must initiate a detour while there is still enough
+-- turning clearance, not wait for collision counterthrust.
+reset();m=new();tick(1,0,0,0,5)
+local ordinary={x=0,z=4000,y=s.y,heading=0,travel=true,fullCruise=true,radarAdvisory=true}
+local guarded=V.protect(s,ordinary)
+check(not guarded.emergencyBrake,'terrain ahead still outside emergency stopping corridor')
+g=D.step(m,s,ordinary);check(m.avoid and g.brakeOnly and not m.avoidBlocked,'observed mountain initiates planned detour early')
+-- Fast safety loop hands observed terrain to the same manager without
+-- revoking the captain's original movement authority or destination.
+local F=require('domination_flight_manager')
+reset();m=new();local manager=F.new(m);manager.bootResume=false
+local generation=manager.generation
+local contact={kind='terrain',source='OBSERVED_CONTACT',axis='fore',reason='CONFIRMED_CONTACT_FORE'}
+check(manager:terrainContact(s,contact),'fast contact hands off to detour')
+check(manager:contract().movementAuthorized and manager.generation==generation and not manager.faultLatched and manager:view().dest.z==4000,'contact retains route authority')
+check(manager:terrainContact(s,contact) and manager:view().avoidAttempts==1,'repeated contact does not restart maneuver')
+check(not manager:terrainContact(s,{kind='ship',source='OBSERVED_CONTACT'}),'ship contact not treated as terrain')
+missing='port_1';tick(1);local waiting,fault=manager:step(s,gas,diag,s.time)
+check(waiting and not fault and not manager.faultLatched and manager:view().avoidAttempts==1,'partial scan pauses detour, not mission')
+missing=nil;tick(1);manager:step(s,gas,diag,s.time)
+tick(C.avoidSettle+1);manager:step(s,gas,diag,s.time)
+check(manager:contract().movementAuthorized and not manager.faultLatched,'reacquisition retains original flight')

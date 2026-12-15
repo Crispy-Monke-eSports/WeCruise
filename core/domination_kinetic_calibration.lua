@@ -59,7 +59,6 @@ local function equal(a,b)
  for _,g in ipairs(groups) do if a[g]~=b[g] then return false end end
  return true
 end
--- Read the length-framed identity without treating absent live telemetry
 -- or an omitted optional anchor on the SAME observed network.
 local function identityRows(identity)
  if type(identity)~='string' then return {} end
@@ -79,7 +78,6 @@ local function identityRows(identity)
  end
  return rows,prefix,identity:sub(pos)
 end
--- Explicitly unknown idle controllers may gain a known identity later.
 -- Known network IDs and configuration must still match.
 local function compatible(a,b)
  if a==b then return true end
@@ -139,7 +137,6 @@ function K:observe(cfg,motors,caps,now)
   self.state='NETWORK_SAMPLE_PENDING';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  if not identity then
-  -- Missing coherent identity freezes upward probing and persistence;
   self.state='NETWORK_UNVERIFIED';self.candidate=nil;self.dirtySince=nil;self.networkUnverified=true;return
  end
  local restored=false
@@ -153,7 +150,6 @@ function K:observe(cfg,motors,caps,now)
   elseif old and compatible(old,identity) then
    self.state='REVALIDATED';restored=false
   elseif old or self.loadReason~='missing' or self.saved then
-   -- A mapping change/invalid file cannot buy a higher limit. Reprobe
    conservative(caps,self.limits)
    self.state=old and 'NETWORK_CHANGED' or self.saved and 'NETWORK_MISMATCH' or 'CALIBRATION_INVALID';restored=true
   else self.state='NO_CALIBRATION' end
@@ -193,7 +189,6 @@ function K:flush(now)
   local h=assert(fs.open(tmp,'w'));local wrote,why=pcall(h.write,encoded);h.close();assert(wrote,why)
   local checked=assert(fs.open(tmp,'r'));local read,raw=pcall(checked.read,4097);checked.close();assert(read and raw==encoded,'calibration readback')
   assert(valid(decode(raw),self.limits),'calibration schema')
-  -- A reboot during either move uses the previously committed backup.
   if fs.exists(self.path) then
    if self.loadReason=='backup' and fs.exists(bak) then
     -- Do not overwrite a validated backup with the corrupt primary.
