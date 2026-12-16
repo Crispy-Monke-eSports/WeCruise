@@ -25,7 +25,7 @@ function F:contract()
  local m,revision=self.store:view()
  return {missionPhase=phases[m.phase] or 'HOLD',subphase=m.phase,flightId=m.flightId,
   planRevision=m.planRevision,revision=revision,generation=self.generation,
-  movementAuthorized=m.dest~=nil and not self.bootResume and not self.holdPending and not self.faultLatched,
+  movementAuthorized=(m.dest~=nil or self.manualOverride~=nil) and not self.bootResume and not self.holdPending and not self.faultLatched,
   bootResume=self.bootResume,faultLatched=self.faultLatched}
 end
 function F:clearIntent()
@@ -33,6 +33,7 @@ function F:clearIntent()
 end
 function F:dropIntent() self.navigationIntent=nil end
 function F:publishIntent(goal,generation,now,sensorRevision,proposal)
+ if self.manualOverride then return false end
  if generation~=self.generation or self.holdPending then return false end
  if not goal then self.navigationIntent=nil;return true end
  self.intentRevision=self.intentRevision+1
@@ -41,16 +42,38 @@ function F:publishIntent(goal,generation,now,sensorRevision,proposal)
  return true
 end
 function F:intentView(now)
+ if self.manualOverride and not self.holdPending and not self.faultLatched and not self.bootResume and A.finite(now) then
+  return {generation=self.generation,revision=self.intentRevision,producedAt=now,validUntil=now+C.goalTimeout,goal=S.copy(self.manualOverride)}
+ end
  local i=self.navigationIntent
  if not i or i.generation~=self.generation or not A.finite(now) or now<i.producedAt or now>i.validUntil then return nil end
  return i
 end
 function F:intent(now) return S.copy(self:intentView(now)) end
-function F:hasIntent() return self.navigationIntent~=nil end
+function F:hasIntent() return self.manualOverride~=nil or self.navigationIntent~=nil end
+-- Manual thrust is volatile; the approved mission and its checkpoint are unchanged.
+function F:startManual(direction,pose)
+ if direction~='forward' and direction~='reverse' then return false,'Invalid manual direction' end
+ if self.bootResume or self.holdPending or self.faultLatched or self:view().testFlight then return false,'Manual authority unavailable' end
+ self:clearIntent();self.progressWatch=nil;self.intentRevision=self.intentRevision+1
+ self.manualOverride={manualOverride=direction,x=pose.x,y=pose.y,z=pose.z,heading=pose.heading,rotationBlocked=true,climbLimit=C.climbSpeed,descentLimit=C.descentNear}
+ return true,'Manual override '..direction
+end
+function F:stopManual(pose)
+ if not self.manualOverride then return false,'Manual override not active' end
+ self.manualOverride=nil;self:clearIntent();self.progressWatch=nil
+ local m=self.store:snapshot()
+ if m.dest then M.resume(m,pose)
+ elseif m.pending then m.hold={x=pose.x,y=pose.y,z=pose.z,heading=pose.heading}
+ else M.hold(m,pose,'Manual override off - HOLD') end
+ self.store:publish(m)
+ return true,m.dest and 'Manual override off - resuming route' or 'Manual override off'
+end
 function F:setMessage(msg)
  local m=self.store:snapshot();if m.message~=msg then m.message=msg;self.store:publish(m) end
 end
 function F:plan(data,pose,id)
+ if self.manualOverride then return false,'Disable manual override first' end
  if self.faultLatched then return false,'Kvittera systemfelet först' end
  local m=self.store:snapshot()
  local ok,msg=M.plan(m,data,pose,id)
@@ -63,6 +86,7 @@ function F:markRecordingStarted()
  m.recordingStarted=true;self.store:publish(m);return true
 end
 function F:startTest(pose,id)
+ if self.manualOverride then return false,'Disable manual override first' end
  local Test=require('domination_test_flight')
  if self.bootResume or self.holdPending or self.faultLatched or self:view().pending or (self:view().dest and self:view().phase~='ARRIVED') then return false,'Test requires idle authorized base' end
  if not Test.eligible(pose) then return false,'Test kräver stillastående skepp och friska sensorer' end
@@ -93,6 +117,7 @@ function F:abortTest(pose,reason)
  return self:fault(pose,'Test: '..reason)
 end
 function F:prepareDirect(data,pose,id)
+ if self.manualOverride then return nil,'Disable manual override first' end
  if self.bootResume or self.holdPending or self.faultLatched then return nil,'Flight authority unavailable' end
  local m=self.store:snapshot()
  local ok,msg=M.plan(m,data,pose,id)
@@ -112,6 +137,7 @@ function F:matches(data)
  return type(data)=='table' and type(m.flightId)=='string' and data.planId==m.flightId and data.planRevision==m.planRevision
 end
 function F:clearance(data,pose)
+ if self.manualOverride then return false,'Disable manual override first' end
  if self.faultLatched then return false,'Kvittera systemfelet först' end
  if not self:matches(data) or not self:view().pending then return false,'No matching pending flight plan revision' end
  local m=self.store:snapshot();local ok,msg=M.clearance(m,data.planId,pose)
@@ -119,21 +145,25 @@ function F:clearance(data,pose)
  return ok,msg
 end
 function F:changeArrivalHeight(data)
+ if self.manualOverride then return false,'Disable manual override first' end
  if self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
  local m=self.store:snapshot();local ok,msg=M.changeArrivalHeight(m,data)
  if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
 function F:authorizeSearch(data,utc)
+ if self.manualOverride then return false,'Disable manual override first' end
  if self.bootResume or self.holdPending or self.faultLatched or not self:matches(data) then return false,'No matching authorized arrival plan' end
  local m=self.store:snapshot();local ok,msg=M.authorizeSearch(m,data,utc)
  if ok then m.planRevision=m.planRevision+1;self:clearIntent();self.store:publish(m) end
  return ok,msg
 end
 function F:requestHold()
+ self.manualOverride=nil
  self:clearIntent();self.holdPending=true
 end
 function F:hold(pose,reason,clearFault)
+ self.manualOverride=nil
  self.progressWatch=nil;self:clearIntent();self.bootResume=false;self.holdPending=false
  if clearFault then self.faultLatched=false;self.faultReason=nil end
  local m=self.store:snapshot();M.hold(m,pose,reason);m.planRevision=nil;m.suspended=nil
@@ -154,6 +184,7 @@ function F:fault(pose,reason)
  local m=self.store:snapshot();m.suspended=saved or nil;self.store:publish(m);return true
 end
 function F:prepareFaultResume(pose)
+ if self.manualOverride then return nil,'Disable manual override first' end
  if self.faultLatched or self.holdPending or self.bootResume or not self:view().suspended then return nil,'No acknowledged interrupted flight' end
  local m,why=X.restore(self:view().suspended)
  if not m then return nil,why end
@@ -181,6 +212,7 @@ local function pauseProgress(self)
  if self.progressWatch then self.progressWatch.leg=nil;self.progressWatch.lastTime=nil end
 end
 function F:beginRecovery()
+ self.manualOverride=nil
  pauseProgress(self);self:clearIntent();local m=self.store:snapshot();resetDwell(m);self.store:publish(m)
 end
 function F:recover(pose)
@@ -275,6 +307,7 @@ local function watchProgress(self,m,s,g)
   reason=settling and 'ARRIVAL_NOT_SETTLED' or m.safetyStatus or m.arrivalBlocker or m.departBlocker or m.reserveReason or 'NO_PROGRESS'}
 end
 function F:step(pose,gas,diag,now,searchClock)
+ if self.manualOverride then return nil end
  if self.bootResume or self.holdPending or self.faultLatched then pauseProgress(self);return nil end
  local m=self.store:snapshot()
  local previous=self:view().dest;local priorTest=self:view().testFlight
@@ -299,3 +332,4 @@ function F:step(pose,gas,diag,now,searchClock)
  self.store:publish(m);return goal,nil,proposal
 end
 return F
+

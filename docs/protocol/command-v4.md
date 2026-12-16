@@ -19,6 +19,7 @@ The 16 ordinary queue slots are shared. HÅLL has priority and does not require 
 - `plan`: creates a pending route without movement permission.
 - `depart`: accepts the matching pending plan ID and revision. Any Bridge may send it.
 - `plan_and_depart`: stages and durably approves one route without a predeparture wait or call. The same hardware and motion safety gates apply.
+- `manual_override` with `data.direction` equal to `forward`, `reverse` or `off`: pauses navigation without revoking the approved route, requests full longitudinal thrust independently of horizontal radar limits, and on `off` revalidates the same mission from the current pose. Only Core accepts it with current session/revision and healthy pose/hardware; the mode is volatile, and HOLD, a fault, sensor recovery or restart terminates it. Status advertises `manualOverrideAvailable` and `manualOverride` (`forward` or `reverse`, absent when inactive). The ordinary hardware and altitude guards remain active. Link loss alone does not clear the mode.
 - `hold`: revokes the current route and any place-search authority while retaining safe stabilization.
 - `arrival.change_height` and `arrival.authorize_search`: require the current plan ID, plan revision and arrival decision ID. An accepted search may complete arrival within the existing limits without another confirmation.
 - `test_flight`, `set_announcements` and `ping`: use the same Core request/reply path.

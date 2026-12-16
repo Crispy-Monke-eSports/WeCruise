@@ -50,13 +50,14 @@ for i,name in ipairs(burnerNames) do local k=i;local zone=Z.lookup[name];gas[k]=
  isActive=function()return true end,hasBalloon=function()return not(badGas and k==1)end,getSignalStrength=function()return 15 end,
  getBalloonFilledVolume=function()return volume(zone)end,getBalloonTargetVolume=function()return volume(zone)end,getBalloonCapacity=function()return Z.zones[zone].capacity end,getBalloonLift=function()return volume(zone)*1.5 end} end
 local radarName='ship_radar_down_0'
-local obstacle,missingRadar;local obstacleKind='ship'
+local obstacle,missingRadar,aftObstacle;local obstacleKind='ship'
 for suffix,p in pairs(require('domination_radar').layout) do
  local n='ship_radar_'..suffix;local offset=p[2];local group=suffix:match('^(%a+)_')
  devices[n]={getRange=function()return 256 end,getContact=function()
   assert(missingRadar~=n,'RADAR OFFLINE')
   if group=='down' and terrainRefY then return {kind='terrain',distance=pose.position.y-terrainRefY+offset-.01} end
   if group=='fore' and obstacle then return {kind=obstacleKind,distance=obstacle} end
+  if group=='aft' and aftObstacle then return {kind=obstacleKind,distance=aftObstacle} end
  end}
 end
 peripheral={getNames=function()local list={radarName};for i=1,connected do list[#list+1]=burnerNames[i] end;for _,id in pairs(C.motors)do list[#list+1]=C.motorPrefix..id end;for _,n in ipairs(bearingNames) do list[#list+1]=n end;return list end,
@@ -118,6 +119,32 @@ local function flight(id,data)
 end
 local checks=0;local function check(ok,msg)assert(ok,msg);checks=checks+1 end
 local function noDrive()return targets.M1==0 and targets.M2==0 and targets.T1==0 end
+if arg and arg[1]=='manual' then
+ modem=true;run(5)
+ check(status.manualOverrideAvailable,'Core advertises manual mode')
+ check(flight('manual-route',{x=0,z=50000,clearance=1}),'route approved')
+ run(1)
+ local revision=status.planRevision
+ check(not command('invalid-manual','manual_override',{direction='invalid'}),'invalid manual direction rejected')
+ check(command('manual-forward','manual_override',{direction='forward'}),'full forward command accepted')
+ obstacle=1;run(3)
+ check(status.manualOverride=='forward' and status.flightId=='manual-route' and status.destination.z==50000,'manual mode reports paused route')
+ check(targets.M1*C.forwardSign>0 and targets.M2*C.forwardSign>0,'forward thrust despite fore obstacle')
+ check(not command('manual-new-route','plan',{x=10,z=20,clearance=1}),'new route cannot replace suspended route')
+ check(command('manual-reverse','manual_override',{direction='reverse'}),'full reverse command accepted')
+ aftObstacle=1;run(3)
+ check(status.manualOverride=='reverse' and targets.M1*C.forwardSign<0 and targets.M2*C.forwardSign<0,'reverse thrust despite aft obstacle')
+ obstacle=nil;aftObstacle=nil;run(1)
+ check(command('manual-off','manual_override',{direction='off'}),'manual off accepted')
+ run(2)
+ check(not status.manualOverride and status.flightId=='manual-route' and status.planRevision==revision and status.destination.z==50000 and status.movementAuthorized,'same route resumed with same authority')
+ check(command('manual-again','manual_override',{direction='forward'}),'re-enable manual')
+ run(1)
+ check(command('manual-hold','hold'),'urgent HOLD cancels manual and route')
+ run(2)
+ check(not status.manualOverride and not status.destination and noDrive(),'HOLD clears thrust and route')
+ console('PASS: '..checks..' manual override Core integration assertions.');return
+end
 if multi then
  modem=true;run(5)
  check(type(status.orderRevision)=='number','Core advertises current order revision')
@@ -448,3 +475,4 @@ check(command('ack-disk-fault','ack_fault'),'explicit acknowledgement repairs ch
 check(status.phase=='HOLD' and not status.resumeAvailable and noDrive(),'prior HOLD cannot resurrect revoked route')
 reboot();run(4);check(status.phase=='HOLD' and noDrive() and not status.movementAuthorized,'repaired HOLD persists across reboot')
 console('PASS: '..checks..' Core integration assertions (mock scheduler/peripherals'..(yielding and ', yielding writes' or '')..').')
+

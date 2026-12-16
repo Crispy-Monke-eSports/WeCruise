@@ -67,6 +67,8 @@ local resumeAltitude
 local function audioStatus(st)
  statusSequence=statusSequence+1
  st.buildId=C.buildId;st.gitCommit=wecruise_program_commit;st.commandVersion=B.commandVersion;st.coreSession=audioBoot;st.sessionStartedUtc=sessionStartedUtc;st.statusSequence=statusSequence;st.statusUtc=os.epoch('utc');st.coreId=os.getComputerID()
+ st.manualOverride=flight.manualOverride and flight.manualOverride.manualOverride or nil
+ st.manualOverrideAvailable=bootReady and not recovery and not flight.bootResume and not flight.faultLatched and not flight.holdPending and not flight:view().testFlight
  st.orderRevision=orderRevision;st.orderBusy=orderBusy or flight.holdPending==true;st.checkpointSchema=X.version;st.restoredCheckpointSchema=saved and saved.schema
  st.recorder=Rec.status();st.testJournal=testJournal:status();st.safetyDecision=safety:view();st.safetyMode=st.safetyDecision and st.safetyDecision.mode or 'RECOVERY'
  st.systemHealth=runtime:snapshot();st.systemMode=st.systemHealth.systemMode
@@ -203,7 +205,7 @@ end
 local liftRecovery
 local function safetyContext(s,g)
  local contract=flight:contract();local m=flight:view()
- return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=m.dest~=nil,
+ return {generation=contract.generation,movementAuthorized=contract.movementAuthorized,activeRoute=m.dest~=nil or flight.manualOverride~=nil,manualOverride=flight.manualOverride and flight.manualOverride.manualOverride,
   faultHoldY=m.hold and m.hold.y,faultContact=flight.faultReason and flight.faultReason:match('^CONFIRMED_CONTACT_'),liftRecovery=liftRecovery and liftRecovery.generation==contract.generation and liftRecovery or nil,
   bootResume=flight.bootResume,holdPending=flight.holdPending or directPending,faultLatched=flight.faultLatched,recovery=recovery,resumeAltitude=resumeAltitude,hasIntent=flight:hasIntent(),testStage=flight:view().testFlight and flight:view().testFlight.stage,health=E.healthForFlight(os.clock(),g)}
 end
@@ -278,21 +280,21 @@ local function stabilize()
    E.motorWork=os.clock()-motorStart
    Rec.record('safety',{replay=safetyInput,decision=decision,generation=flight.generation,goal=g,fault=flight.faultReason,recovering=recovery~=nil,health=h,radarTime=radar and radar.time,commandGeneration=motorGen,commandSuperseded=stale})
    recordMotionEvidence(s,g,decision,h)
-   if ran and good and not stale and motorGen==flight.generation and g and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then if not flight:terrainContact(s,decision.safetyResult) then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end end
+   if ran and good and not stale and motorGen==flight.generation and g and not g.manualOverride and g.emergencyBrake and decision.safetyResult and decision.safetyResult.source=='OBSERVED_CONTACT' and flight:view().dest then if not flight:terrainContact(s,decision.safetyResult) then fault(decision.safetyResult.reason or 'Bekräftad kollisionsrisk') end end
    Rec.record('timing',{sample=E.sampleWork,motor=E.motorWork,elapsed=os.clock()-start,dt=s.rawDt,poseToMotor=os.clock()-s.time,decisionToMotor=decision.producedAt and os.clock()-decision.producedAt or nil})
    if not ran or not good then
     report('Level',tostring(ran and why or good));fault('Motor write failed - propulsion stopped: '..tostring(ran and why or good));pcall(E.stopDrive)
    elseif stale then
     report('Level','Motor command superseded - propulsion corrected')
    elseif h.gyroFault then
-    report('Level','Gyro health unavailable or failed');if flight:view().dest and not h.transientOverstress and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
+    report('Level','Gyro health unavailable or failed');if (flight:view().dest or flight.manualOverride) and not h.transientOverstress and (not recovery or (E.health.time and E.health.gyroFault)) then fault(hardwareReason('Gyro fault - propulsion stopped')) end
    else
     report('Level',nil)
     if not bootReady and not flight.faultLatched and not checkpointError and not recovery and hardwareReady(os.clock()) then
      bootReady=true;runtime:setMode('READY');if type(wecruise_boot_ready)=='function' then wecruise_boot_ready() end
     end
    end
-   if ran and good and not stale and h.blockDrive and flight:view().dest and E.health.time and ((E.health.blockDrive and not E.health.transientOverstress) or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
+   if ran and good and not stale and h.blockDrive and (flight:view().dest or flight.manualOverride) and E.health.time and ((E.health.blockDrive and not E.health.transientOverstress) or E.gas.fault or (not recovery and E.gas.time and s.time-E.gas.time>math.max(4,C.gasInterval*4))) then fault(hardwareReason('Hardware fault - propulsion stopped'));pcall(E.stopDrive) end
   end
   if recovery and flight:view().dest and ((E.health.time and not E.health.transientOverstress and (E.health.blockDrive or E.health.gyroFault)) or E.gas.fault) then fault(hardwareReason('Hardware fault during sensor recovery')) end
   E.loopWork=os.clock()-start;runtime:heartbeat('Level',start)
@@ -326,7 +328,7 @@ local function navigate()
       end
      end
      local passed,g=true,nil;local navigationInput,stalled,proposal
-     if not flight.bootResume then
+     if not flight.bootResume and not flight.manualOverride then
       local now=os.clock();local searchUtc
       local q=flight:view().siteSearch
       if q and q.stage~='COMPLETE' then searchUtc=require('domination_site_search').clock() end
@@ -525,6 +527,18 @@ local function executeCommand(cmd)
  elseif cmd.command=='resume_fault' then
   ok,msg=faultHealthReady()
   if ok then ok,msg=approveDirect(cmd,true) end
+ elseif cmd.command=='manual_override' then
+  local direction=cmd.data and cmd.data.direction
+  if direction=='off' then
+   if not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:stopManual(sample) end
+  elseif direction~='forward' and direction~='reverse' then ok,msg=false,'Invalid manual direction'
+  else
+   ok,msg=faultHealthReady()
+   if ok and (not bootReady or not sample.hasPoseInterval) then ok,msg=false,'Core not ready' end
+   if ok then ok,msg=flight:startManual(direction,sample) end
+  end
+  if ok then E.controller.holdHeading=sample.heading end
+ elseif flight.manualOverride then ok,msg=false,'Disable manual override or HOLD first'
  elseif flight:view().suspended then ok,msg=false,'Välj fortsätt eller HOLD först'
  elseif cmd.command=='arrival.authorize_search' then
   if recovery or not poseFresh(sample) then ok,msg=false,'Fresh pose required' else ok,msg=flight:authorizeSearch(cmd.data,require('domination_site_search').clock()) end
@@ -616,7 +630,7 @@ local function status()
  st.reverseActive=E.diag and E.diag.reverseActive
  st.gasMin,st.gasMax=E.gasMin,E.gasMax
  st.burnersAt500=E.burnersAt500
- st.armed=flight:view().dest~=nil
+ st.armed=flight:view().dest~=nil or flight.manualOverride~=nil
  st.operator,st.group,st.ship=B.operator,B.group,B.ship
  local comm=gateway:status();st.communication=comm
  st.linkRx,st.linkRednet,st.linkRejected=comm.received,netCount,rejected+comm.rejected
@@ -743,3 +757,4 @@ local ok,why=pcall(parallel.waitForAny,retry('Health',monitorHealth),retry('Leve
  retry('Gas',gasLoop),retry('Receiver',receive),retry('Command',commandLoop),retry('Reply',replyLoop),retry('Display',display),retry('Bearings',bearings),retry('Pressure',pressure),retry('Recorder',recorderLoop))
 pcall(E.stopDrive) -- best effort on normal termination; S motors and gas retain last commands.
 if not ok then error(why,0) end
+

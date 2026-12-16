@@ -48,7 +48,7 @@ function V.draw(t,m)
  local compatible=m.session~=nil and s.commandVersion==commandVersion
  local allow=not not (compatible and m.fresh and not m.busy and not s.orderBusy)
  local faulted=s.phase=='FAULT' or s.phase=='ESTOP' or s.faultLatched==true;local choose=s.resumeAvailable==true and not faulted
- local plan=allow and not faulted and not choose and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
+ local plan=allow and not s.manualOverride and not faulted and not choose and not s.recovering and (not s.armed or s.phase=='ARRIVED' or s.departurePending)
  local hold=compatible and not m.holdBusy
  local poseOK=m.fresh and s.poseValid~=false and not s.recovering
  local width=w-2
@@ -97,16 +97,18 @@ function V.draw(t,m)
   elseif s.siteSearch and s.siteSearch.stage=='EXHAUSTED' then heading='Sökning avslutad'
   elseif s.testFlight and s.testFlight.stage then heading='Testflygning' end
  end
+ if s.manualOverride and not critical and not s.recovering then heading=s.manualOverride=='forward' and 'MANUELL FRAMÅT' or 'MANUELL BACK' end
  if critical then heading='Nödstoppat' elseif choose then heading='Nödstopp kvitterat' end
  local phaseColor=critical and C.red or (not m.fresh or s.recovering or s.phase=='WAIT_CAPTAIN_DECISION') and C.amber or C.white
  -- The selected bottom tab already identifies the page. Only subviews need
  -- a distinct title. Exceptional status is visible from every page.
- local header=d and ({input='Ny färd',height='Markfrigång',plan='Granska färd',arrival='Ankomstbeslut',search_confirm='Platsökning',height_confirm='Ny höjd',depart='Klartecken',test_confirm='Testflygning'})[d.kind]
+ local header=d and ({input='Ny färd',height='Markfrigång',plan='Granska färd',arrival='Ankomstbeslut',search_confirm='Platsökning',height_confirm='Ny höjd',depart='Klartecken',test_confirm='Testflygning',manual_confirm='Manual override'})[d.kind]
   or (page=='more' and ({system='Motorer & system',hardware='Ballonger & radar',recorder='Färdregistrering',diagnostic='Diagnostik',link='Anslutning',notice='Ordersvar'})[m.detail]) or 'WeCruise'
  paint(1,1,w,1,' '..header,C.white,C.head)
  local linkText,linkColor
  if not m.fresh then linkText=m.age and 'Gamla data' or 'Ingen anslutning';linkColor=C.amber
  elseif critical then linkText='Nödstoppat';linkColor=C.red
+ elseif s.manualOverride then linkText=s.manualOverride=='forward' and 'MANUELL FRAMÅT' or 'MANUELL BACK';linkColor=C.amber
  elseif choose then linkText='Välj fortsättning';linkColor=C.amber
  elseif s.recovering and (d or (page~='home' and page~='plan')) then linkText='Sensoråterhämtning';linkColor=C.amber
  elseif s.poseValid==false then linkText='Position saknas';linkColor=C.amber
@@ -150,12 +152,16 @@ function V.draw(t,m)
    target(nil,d.destination)
    confirm='Godkänn avgång'
    confirmEnabled=allow and not s.recovering and s.departurePending==true and d.planId==s.flightId and d.planRevision==s.planRevision
+  elseif d.kind=='manual_confirm' then
+   wrap('Full gas '..(d.direction=='forward' and 'framåt' or 'bakåt')..'. Hinderdetektering ignoreras. Tidigare rutt återtas när override stängs av.',C.amber)
+   confirm='Aktivera override';confirmEnabled=allow and s.manualOverrideAvailable==true
   elseif d.kind=='test_confirm' then
    wrap('Mäter fart, bromsning, sväng och lyft med ordinarie skydd. Skeppet återvänder till testbasen.',C.amber)
    confirm='Starta test';confirmEnabled=plan and not s.departurePending and s.testFlightAvailable==true
   else action('Tillbaka','cancel') end
  elseif page=='home' then
   row(heading,phaseColor)
+  if s.manualOverride then action('Återgå till rutt','manual_off',allow,true);action('Håll position (HOLD)','hold',hold) end
   if s.destination or s.interruptedDestination then wrap((s.destination or s.interruptedDestination).label or 'Destination') else row('Ingen färd planerad',C.muted) end
   if faulted or choose then row(choose and 'Välj tidigare färd eller HOLD' or 'Fel måste kvitteras',C.muted)
    if faulted and not s.faultAckReady and s.faultAckBlocker then wrap(s.faultAckBlocker,C.amber) end
@@ -189,6 +195,11 @@ function V.draw(t,m)
  elseif page=='more' then
   if not m.detail then
    action('Håll position (HOLD)','hold',hold)
+   if s.manualOverride then action('Stäng override','manual_off',allow,true) end
+   if s.manualOverrideAvailable then
+    action('Full gas framåt','manual_forward',allow)
+    action('Full gas bakåt','manual_reverse',allow)
+   end
    action('Utrop '..(s.announcementsEnabled==true and 'på' or s.announcementsEnabled==false and 'av' or '--'),'audio',allow and type(s.announcementsEnabled)=='boolean')
    action('Motorer & system','detail:system');action('Ballonger & radar','detail:hardware');action('Färdregistrering','detail:recorder');action('Diagnostik','detail:diagnostic');action('Anslutning','detail:link')
    action('Testflygning','test',plan and not s.departurePending and s.testFlightAvailable==true)
@@ -277,3 +288,4 @@ function V.draw(t,m)
  return buttons,offset
 end
 return V
+

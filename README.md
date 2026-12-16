@@ -16,6 +16,8 @@ Kör [preflight och följ kalibreringsguiden](CALIBRATION.md) innan ny eller än
 4. Följ flygningen under **Nav**. Om platsen inte kan nås säkert kan Core be om en ny ankomsthöjd eller behörighet att söka en alternativ plats. Godkänd sökning innebär att Core även får landa där när säkerhetsvillkoren är uppfyllda.
 5. **HÅLL** finns under **Plan** och **Mer** och återkallar färden och eventuell sökbehörighet. Det är inte ett strömavbrott; Core försöker stabilisera skeppet när det är säkert. Ett uteblivet svar betyder okänt resultat, inte att ordern gick igenom eller nekades.
 
+**Manual override:** öppna **Mer → Full gas framåt** eller **Full gas bakåt** och bekräfta. Autopiloten pausar rutten och begär maximalt fram-/backpådrag oavsett horisontella radarhinder. Motor-, lyft- och hårdvarubegränsningar gäller fortfarande. Välj **Stäng override** (eller **Återgå till rutt** på Hem) för att återvalidera samma godkända destination från aktuell position. HÅLL avbryter även rutten. Läget är inte beständigt och avslutas vid Core-omstart, sensoråterhämtning eller nödstopp; förlorad Bridge-länk avslutar inte läget.
+
 Förlorad Bridge-länk avbryter inte en godkänd färd. Efter omstart eller sensoravbrott får bara en tidigare godkänd, inte återkallad färd fortsätta automatiskt, efter säker återvalidering. En obekräftad plan får inte börja flyga vid omstart.
 
 ## Passenger, Audio och felsökning

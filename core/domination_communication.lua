@@ -18,6 +18,8 @@ local function trimData(cmd)
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil}
  elseif cmd.command=='arrival.change_height' or cmd.command=='arrival.authorize_search' then
   return {planId=type(d.planId)=='string' and d.planId:sub(1,101) or nil,planRevision=type(d.planRevision)=='number' and d.planRevision or nil,arrivalDecisionId=type(d.arrivalDecisionId)=='string' and d.arrivalDecisionId:sub(1,141) or nil,clearance=type(d.clearance)=='number' and d.clearance or nil}
+ elseif cmd.command=='manual_override' then
+  return {direction=(d.direction=='forward' or d.direction=='reverse' or d.direction=='off') and d.direction or nil}
  elseif cmd.command=='set_announcements' then
   if type(d.enabled)=='boolean' then return {enabled=d.enabled} end
   return {}
@@ -116,3 +118,4 @@ function G:status()
   bridges=self.sourceCount,responseDepth=#self.out+#self.priorityOut,droppedResponses=self.droppedResponses}
 end
 return G
+

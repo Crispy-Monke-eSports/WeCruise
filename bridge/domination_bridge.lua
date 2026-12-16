@@ -121,6 +121,9 @@ local function confirm()
    if not status.searchLimits or not d.searchLimits or status.searchLimits.radius~=d.searchLimits.radius or status.searchLimits.attempts~=d.searchLimits.attempts or status.searchLimits.seconds~=d.searchLimits.seconds then notice='Sökgränser ändrade';dialog=nil;return end
    perform('arrival.authorize_search',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId})
   else perform('arrival.change_height',{planId=d.planId,planRevision=d.planRevision,arrivalDecisionId=d.decisionId,clearance=d.clearance}) end
+ elseif d.kind=='manual_confirm' then
+  if not fresh() or status.recovering or commands.session~=d.session or status.manualOverrideAvailable~=true then dialog=nil;notice='Manual override ej tillgänglig';return end
+  perform('manual_override',{direction=d.direction})
  elseif d.kind=='test_confirm' then
   if not fresh() or status.recovering or commands.session~=d.session or not status.testFlightAvailable then dialog=nil;notice='Testbeslut utgånget';return end
   perform('test_flight')
@@ -190,6 +193,9 @@ local function ui()
     dialog.kind='search_confirm';dialog.destination=status.destination;offset=0
    elseif action=='height' and dialog and dialog.kind=='arrival' then
     dialog.kind='height';dialog.value='';dialog.cursor=0;dialog.prompt='Mittfrigång (b)';dialog.hint='1-255';offset=0
+   elseif action=='manual_forward' or action=='manual_reverse' then
+    if fresh() and status.manualOverrideAvailable then dialog={kind='manual_confirm',direction=action=='manual_forward' and 'forward' or 'reverse',session=commands.session,orderRevision=status.orderRevision};offset=0 end
+   elseif action=='manual_off' then perform('manual_override',{direction='off'})
    elseif action=='test' and not dialog then
     if fresh() and status.testFlightAvailable then dialog={kind='test_confirm',session=commands.session,orderRevision=status.orderRevision};offset=0 end
    elseif not dialog then
@@ -212,3 +218,4 @@ end
 parallel.waitForAny(receive,ui,sender)
 target.setBackgroundColor(colors.black);target.setTextColor(colors.white);target.clear();target.setCursorPos(1,1)
 if target.setCursorBlink then target.setCursorBlink(false) end
+

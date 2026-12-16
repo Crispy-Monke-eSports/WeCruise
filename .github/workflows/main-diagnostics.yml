@@ -42,7 +42,7 @@ jobs:
             lua5.3 "$script" || failed=1
             echo "::endgroup::"
           done
-          for mode in fixed yield direct multi; do
+          for mode in fixed yield direct multi manual; do
             lua5.3 tests/integration.lua "$mode" || failed=1
           done
           exit "$failed"
@@ -58,3 +58,4 @@ jobs:
           command -v lua5.3 && command -v luac5.3
       - run: python3 tools/packaging/check_roles.py --syntax
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+

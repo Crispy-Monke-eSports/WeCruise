@@ -31,6 +31,7 @@ function F.step(f,s,g,health)
   if not (g and g.reverseAuthorized) and s.vxWorld*math.sin(h)+s.vzWorld*math.cos(h)<=0.15 then f.main=0 end
  end
  local assist=not hard and turnAssist(s,g,health,err,f.yaw) or nil
+ local manual=g and (g.manualOverride=='forward' or g.manualOverride=='reverse')
  local brakeFirst=emergencyBrake and not (g and g.recoveryHold)
  local override=g and g.testActuation and not health.blockDrive and not health.gyroFault and Test.motorOverride(g.testActuation)
  local baseP,baseR=p,r
@@ -38,8 +39,13 @@ function F.step(f,s,g,health)
  local caps=health.stressCaps or {}
  local wantYaw=math.abs(A.round(f.yaw))
  local strongSide=translationDetail.strongSide
+ if manual then
+  driveCap=(not hardFault and not severe and health.capabilityAvailable~=false) and max or 0
+  f.main=driveCap*C.forwardSign*(g.manualOverride=='forward' and 1 or -1)
+  f.side,f.yaw=0,0;wantYaw=0;assist=nil;brakeFirst=true
+ end
  local room=(strongSide or g and g.curvedApproach) and driveCap+wantYaw or math.max(driveCap,wantYaw)
- if g and g.precisionDriveLimit then
+ if not manual and g and g.precisionDriveLimit then
   room=math.min(room,g.precisionDriveLimit+(strongSide and wantYaw or 0))
  end
  local mainCap=math.max(0,math.floor(math.min(C.mainMax,caps.main or C.mainMax,room)))
@@ -47,8 +53,12 @@ function F.step(f,s,g,health)
  local mode=translationDetail.longitudinalMode
  local forwardOnly=(mode=='COAST' or mode=='FORWARD_THRUST') and f.main*C.forwardSign>=0
   and g and g.travel and not g.radarHold and not g.rotationBlocked and not hard and (Perf.advisoryTransit(g) or not health.degraded and math.abs(err)<=20 and s.tilt<2)
- if g and g.coastHold and not emergencyBrake then f.main,f.side,f.yaw=0,0,0 end
+ if not manual and g and g.coastHold and not emergencyBrake then f.main,f.side,f.yaw=0,0,0 end
  local request=Mix.demand(f.main,forwardOnly and clamp(f.yaw,-math.abs(f.main),math.abs(f.main)) or f.yaw,f.side,p,r,collective)
+ if manual then
+  local w=Mix.wrench({M1=f.main,M2=f.main,T1=0})
+  request.forward,request.yaw=w.forward,w.yaw
+ end
  local initialYaw=request.yaw
  if assist then
   local unslewed=Mix.demand(f.main,d,f.side,p,r,collective).yaw
@@ -100,11 +110,13 @@ function F.step(f,s,g,health)
   end
   if allocation.assistRPM then f.side=0 end
  end
+ if manual then f.main,f.side,f.yaw=main,out.T1,actualYaw;f.yTrim=0 end
  attitudeDetail.trimConstrained=attitudeDetail.pitchTrimConstrained or attitudeDetail.rollTrimConstrained
  f.appliedMain=main;f.wasCruise=not not cruise
  verticalDetail.finalAllocatedForce=actual;verticalDetail.finalScale=scale
  attitudeDetail.finalPitchFF=ff.pitchMain*newForward+ff.pitchSide*newSide;attitudeDetail.finalRollFF=ff.rollMain*newForward+ff.rollSide*newSide
  translationDetail.mainAllocated=main;translationDetail.sideAllocated=out.T1;translationDetail.yawRoom=math.max(0,mainCap-math.abs(actualYaw))
- return out,{allocation=allocation,stressCaps=health.stressCaps and next(health.stressCaps) and health.stressCaps or nil,stressLimited=stressLimited or nil,testActuation=g and g.testActuation,testOverride=override or nil,components={attitude=attitudeDetail,vertical=verticalDetail,translation=translationDetail,yaw=yawDetail},speedGoal=speedGoal,trackingSpeedGoal=trackingGoal,destinationSpeedLimit=destinationSpeedLimit,radarSpeedLimit=g and g.radarSpeedLimit,forwardStoppingMargin=g and g.forwardStoppingMargin,emergencyBrake=not not emergencyBrake,emergencyBrakeFraction=emergencyBrakeFraction,cruisePowerFraction=cruisePowerFraction,cruiseBias=f.cruiseBias or 0,cruiseBiasActive=cruiseBiasActive,controlTime=s.time,verticalMode=g and g.arrivalAligned and 'ARRIVAL' or g and g.alignmentHold and 'ALIGN_HOLD' or 'OTHER',arrivalBraking=g and g.arrivalBraking or false,yawRateLimited=yawRateLimited,reverseActive=g and g.reverseAuthorized and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(math.max(0,actual)),requestedCollective=rpm(math.max(0,allocation.requested.collective)),collectiveShortfall=math.max(0,rpm(allocation.requested.collective)-rpm(actual)),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
+ return out,{allocation=allocation,stressCaps=health.stressCaps and next(health.stressCaps) and health.stressCaps or nil,stressLimited=stressLimited or nil,testActuation=g and g.testActuation,testOverride=override or nil,manualOverride=manual and g.manualOverride or nil,components={attitude=attitudeDetail,vertical=verticalDetail,translation=translationDetail,yaw=yawDetail},speedGoal=speedGoal,trackingSpeedGoal=trackingGoal,destinationSpeedLimit=destinationSpeedLimit,radarSpeedLimit=g and g.radarSpeedLimit,forwardStoppingMargin=g and g.forwardStoppingMargin,emergencyBrake=not not emergencyBrake,emergencyBrakeFraction=emergencyBrakeFraction,cruisePowerFraction=cruisePowerFraction,cruiseBias=f.cruiseBias or 0,cruiseBiasActive=cruiseBiasActive,controlTime=s.time,verticalMode=g and g.arrivalAligned and 'ARRIVAL' or g and g.alignmentHold and 'ALIGN_HOLD' or 'OTHER',arrivalBraking=g and g.arrivalBraking or false,yawRateLimited=yawRateLimited,reverseActive=g and (g.reverseAuthorized or manual and g.manualOverride=='reverse') and main*C.forwardSign<0 or false,radarHold=g and g.radarHold or false,collective=rpm(math.max(0,actual)),requestedCollective=rpm(math.max(0,allocation.requested.collective)),collectiveShortfall=math.max(0,rpm(allocation.requested.collective)-rpm(actual)),utilization=use,saturated=scale<1,limit=f.limit,learnedCap=f.learnedCap,headingGoal=heading,desiredV=desiredV,verticalTarget=verticalTarget,pitchSoft=pitchSoft,appliedMain=main,goalY=g and g.y,warning=warning,severe=severe,pTrim=f.pTrim,rTrim=f.rTrim,yTrim=f.yTrim,pressureGain=pressure,pitchDemand=p,rollDemand=r,precisionLimit=f.precisionLimit,cruise=not not cruise,driveCap=driveCap,mainDemand=m,sideDemand=t,yawDemand=d,yawError=yawError,yawRateGoal=rateGoal,yawBudget=yawMax,alignTurn=not not turn,headingError=err,verticalError=eV,vTrim=f.vTrim,stable=f.stable,stressTime=f.stressTime,throttleStage=stage,episodeRPM=f.episode and f.episode.at,learningEvents=f.learningEvents or 0,accelScale=accelScale,mainFF=pressure*ff.pitchMain*newForward}
 end
 return F
+

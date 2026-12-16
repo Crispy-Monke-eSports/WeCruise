@@ -104,6 +104,17 @@ function S:evaluate(pose,intent,ctx,now)
  d.requestedGoal=State.copy(g)
  local lost=g and g.arrivalAligned and not V.arrivalSafe(pose,g)
  local safe=V.protect(pose,g)
+ -- Only a generation-fenced, explicitly authorized manual goal bypasses horizontal radar limits.
+ local manual=usingIntent and ctx.movementAuthorized and not ctx.holdPending and not ctx.faultLatched and not ctx.recovery and not ctx.bootResume
+  and not h.blockDrive and not h.gyroFault and h.capabilityAvailable~=false and safe and not safe.seaRecovery and not safe.recovery
+  and g.manualOverride==ctx.manualOverride and (ctx.manualOverride=='forward' or ctx.manualOverride=='reverse')
+ if g and g.manualOverride and not manual and safe and not safe.seaRecovery and not safe.recovery then
+  safe=V.protect(pose,stopGoal(pose));reason('MANUAL_OVERRIDE_INHIBITED')
+ end
+ if safe then
+  safe.manualOverride=manual and ctx.manualOverride or nil
+  if manual then reason('MANUAL_OVERRIDE');safe.noTranslate=nil end
+ end
  local mode=experimental(safe,ctx,h,now,usingIntent and intent or nil)
  if mode then reason('DESTRUCTIVE_TEST_'..mode) end
  if usingIntent and capabilityRestricted(safe,ctx) then
@@ -132,16 +143,18 @@ function S:evaluate(pose,intent,ctx,now)
  local drive=p.stabilize and not h.blockDrive and not (safe and (safe.recovery or safe.seaRecovery))
  p.brake=not not (drive and not (safe and safe.noTranslate))
  p.positionHold=not not (drive and safe and not safe.noTranslate and not safe.brakeOnly and not ctx.movementAuthorized)
- p.translate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.brakeOnly and not safe.radarHold)
+ p.translate=not not (drive and ctx.movementAuthorized and safe and (manual or not safe.noTranslate and not safe.brakeOnly and not safe.radarHold))
  p.rotate=not not (drive and ctx.movementAuthorized and safe and not safe.noTranslate and not safe.rotationBlocked)
- if p.translate then d.limits.maxHorizontalSpeed=safe.speedLimit;d.limits.axisLimits=State.copy(safe.axisLimits) end
+ if p.translate then
+  d.limits.maxHorizontalSpeed=not manual and safe.speedLimit or nil;d.limits.axisLimits=not manual and State.copy(safe.axisLimits) or nil
+ end
  if p.stabilize and safe and safe.y then
   d.limits.maxClimbSpeed=safe.climbLimit or safe.vlimit or C.climbSpeed
   d.limits.maxDescentSpeed=math.min(safe.descentLimit or safe.vlimit or C.descentNear,V.seaSinkLimit(pose))
   p.climb=d.limits.maxClimbSpeed>0 and not safe.radarClimbBlocked
   p.descend=d.limits.maxDescentSpeed>0 and not safe.radarDescentBlocked and not safe.recovery and not safe.seaRecovery
  end
- d.mode=ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume or ctx.liftRecovery) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
+ d.mode=manual and 'MANUAL_OVERRIDE' or ctx.faultLatched and 'FAULT_LATCHED' or (ctx.recovery or ctx.bootResume or ctx.liftRecovery) and 'RECOVERY' or #reasons>0 and 'RESTRICTED' or 'NORMAL'
  d.validUntil=math.min(pose.time+C.sensorTimeout,now+C.goalTimeout,usingIntent and intent.validUntil or math.huge)
  if safe and pose.liftReserve and ((safe.curvedApproach or safe.climbTransit) and pose.liftReserve.quality=='RETAINED' or (p.translate or p.rotate or p.climb) and pose.liftReserve.source=='COMMAND_KINETIC_INTERVAL') then
   d.validUntil=math.min(d.validUntil,pose.liftReserve.validUntil or now)
@@ -159,6 +172,15 @@ function S.valid(d,pose,generation,now,health,out)
  if health and ((d.healthDriveAllowed and health.blockDrive) or (d.healthGyroAllowed and health.gyroFault)) then return false,'HARDWARE_AUTHORITY' end
  if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and (d.goal.testActuation or d.goal.arrivalVerticalOnly and not health.blockDrive and not health.gyroFault and not health.transientOverstress)) and not P.advisoryCapability(d.goal,health) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
  if d.goal and d.goal.testActuation then return true end
+ if d.goal and d.goal.manualOverride then
+  -- Radar revisions may still revoke vertical authority, but not manual longitudinal thrust.
+  if pose.radarRevision==d.radarRevision and not P.brakeWeaker(d.braking,pose.braking) then return true end
+  local safe=V.protect(pose,d.goal)
+  if not safe or safe.seaRecovery then return false,'SEA_FLOOR_RECOVERY' end
+  if not d.goal.radarClimbBlocked and safe.radarClimbBlocked then return false,'CLIMB_BLOCKED' end
+  if not d.goal.radarDescentBlocked and safe.radarDescentBlocked then return false,'DESCENT_BLOCKED' end
+  return true
+ end
  if (pose.radarRevision~=d.radarRevision or P.brakeWeaker(d.braking,pose.braking)) and d.goal then
   local safe=V.protect(pose,d.goal)
   if safe and safe.axisLimits then
@@ -294,3 +316,4 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
  return true
 end
 return S
+
