@@ -19,6 +19,13 @@ På Passenger eller Audio kan du vid behov spara skärmens eller högtalarens na
 
 ## Befintlig installation
 
+### Uppdatering som stannar på föregående SHA
+
+Revision 7 höjer tidsgränsen för hämtning till 120 sekunder (enskilda HTTP-anrop till 8 sekunder) och visar den permanenta uppdateringsstatusen i `/.wecruise/update-status.txt`. Filen anger vald commit, faktisk körande commit och eventuell felorsak, även om flygprogrammet sedan rensar terminalen. Vid fel på disken behålls det bekräftade paketet och checkpointen.
+
+En installerad revision 6 med för kort hämtningstid kan behöva uppdateras manuellt en gång: följ proceduren nedan för att ladda ned den nya rotbootloadern och validera den innan filbytet. Slå på automatisk uppdatering med `set wecruise.autoupdate true` och kör bootloadern när skeppet är säkrat. Kontrollera statusfilen via CraftOS Lua om den ändå återgår till en tidigare commit.
+
+
 ### Uppgradering när Core-paketet överskrider 512 KiB
 
 Revision 6 höjer den validerade totala paketgränsen till 640 KiB; filgränsen och maximalt antal medlemmar är oförändrade. Äldre bootloaders med 512 KiB-gränsen kan inte automatiskt installera den större Core-versionen. Säkra och parkera skeppet före uppdatering. Avsluta Core, hämta den nya bootloadern till en separat fil, kontrollera Lua-syntax, behåll en kopia av den gamla och ersätt sedan rotfilen:

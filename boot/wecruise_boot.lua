@@ -1,5 +1,5 @@
 -- wecruise-bootstrap-api: 1
--- wecruise-bootstrap-revision: 6
+-- wecruise-bootstrap-revision: 7
 -- The revision header is only for the old A/B loader to reach this migration.
 local API="https://api.github.com/repos/Crispy-Monke-eSports/WeCruise"
 local RAW="https://raw.githubusercontent.com/Crispy-Monke-eSports/WeCruise/"
@@ -84,9 +84,12 @@ local function confirmed(exclude)
  return best,gen
 end
 local function get(url,limit)
- local h,why,failed=http.get({url=url,binary=true,redirect=false,timeout=4,
-  headers={["User-Agent"]="WeCruise-boot",["Accept"]="application/vnd.github+json"}})
- if not h then close(failed);error("HTTP: "..tostring(why),0) end
+ local h,why,failed=http.get({url=url,binary=true,redirect=false,timeout=8,
+  headers={["User-Agent"]="WeCruise-boot",["Accept"]="application/vnd.github+json",["Cache-Control"]="no-cache"}})
+ if not h then
+  local code;if failed then local ok,value=pcall(failed.getResponseCode);if ok then code=value end end
+  close(failed);error("HTTP "..(code and tostring(code).." " or "")..tostring(why).." ("..url..")",0)
+ end
  local ok,s=pcall(function()
   assert(h.getResponseCode()==200,"Unexpected HTTP status")
   local chunks,size={},0
@@ -124,8 +127,9 @@ local function validBootstrap(body)
   body:match("^%-%- wecruise%-bootstrap%-api: 1\n") and
   (tonumber(body:match("\n%-%- wecruise%-bootstrap%-revision: (%d+)\n")) or 0)>=4
 end
+local targetCommit
 local function prepare(commit)
- commit=commit or getMain();assert(hash(commit),"Invalid commit")
+ targetCommit=commit;commit=commit or getMain();assert(hash(commit),"Invalid commit");targetCommit=commit
  if readyGeneration(commit) then return commit end
  assert(not rejected(commit),"Previous start failed for "..commit)
  local dest=join(root,commit)
@@ -163,6 +167,10 @@ local function prepare(commit)
  fs.makeDir(root)
  if fs.exists(stage) then fs.delete(stage) end
  fs.makeDir(stage)
+ if fs.getFreeSpace then
+  local free=fs.getFreeSpace(stage);local needed=total+#loader+8192
+  assert(type(free)~="number" or free>=needed,"Insufficient disk space: "..tostring(free).." free, "..needed.." needed for update; retained package and flight data untouched")
+ end
  for first=1,#files,4 do
   local jobs={}
   for i=first,math.min(first+3,#files) do
@@ -186,7 +194,7 @@ end
 local function boundedPrepare(commit)
  local selected,why
  local ok,e=pcall(function()
-  parallel.waitForAny(function() selected=prepare(commit) end,function()sleep(12);why="deadline" end)
+  parallel.waitForAny(function() selected=prepare(commit) end,function()sleep(120);why="update deadline (120 seconds)" end)
  end)
  if not ok and e=="Terminated" then error(e,0) end
  return selected,ok and why or e
@@ -387,6 +395,11 @@ end
 
 local request=join(root,".requested")
 local previous,generation=confirmed()
+local function updateStatus(running,state,detail)
+ local message=table.concat({"role="..role,"target="..tostring(targetCommit or "unknown"),"previous="..tostring(previous or "root"),"running="..tostring(running or "root"),"state="..state,"detail="..tostring(detail or "")},"\n").."\n"
+ local ok,e=pcall(function()fs.makeDir("/.wecruise");write("/.wecruise/update-status.txt",message)end)
+ if not ok then log("Cannot save update status: "..tostring(e)) end
+end
 local selected,why
 if autoEnabled() then
  if fs.exists(request) then
@@ -394,7 +407,7 @@ if autoEnabled() then
    local target=read(request);fs.delete(request)
    if hash(target) and not rejected(target) and manifest(join(root,target)) then return target end
   end)
-  if ok then selected=commit else log("Ignoring invalid staged request: "..tostring(commit)) end
+  if ok then selected=commit;targetCommit=commit else log("Ignoring invalid staged request: "..tostring(commit)) end
  end
  if not selected then selected,why=boundedPrepare() end
 end
@@ -410,8 +423,9 @@ local function workingVersion(commit)
  return not d and not err
 end
 if role=="core" and not workingVersion(chosen) then
+ if not previous or not compatible(previous) then updateStatus(nil,"blocked","No compatible Core package; checkpoint untouched") end
  assert(previous and compatible(previous),"No compatible Core package; checkpoint untouched")
- chosen=previous
+ why="Selected package cannot read current checkpoint schema";chosen=previous
 end
 local candidate=chosen and not readyGeneration(chosen)
 if candidate then
@@ -419,9 +433,10 @@ if candidate then
  if not marked then
   assert(previous and (role~="core" or compatible(previous)),e)
   log("Cannot record trial; retaining confirmed version")
-  chosen,candidate=previous,false
+  why=tostring(e);chosen,candidate=previous,false
  end
 end
+updateStatus(chosen,not autoEnabled() and "disabled" or why and "deferred" or candidate and "trial" or "confirmed",why)
 local dir=chosen and join(root,chosen) or ""
 local path=join(dir,entry)
 local modern=role=="core" or read(path):find("-- wecruise-auto-discovery",1,true)
@@ -458,7 +473,7 @@ local function runApplication()
 end
 local function maintain()
  while not ready do sleep(.1) end
- if candidate then activate(chosen,generation) end
+ if candidate then activate(chosen,generation);updateStatus(chosen,"confirmed") end
  -- Inform a legacy selector only after confirming the app; it must
  -- never run a second Core in this same startup process.
  local confirm=rawget(_ENV,"wecruise_boot_confirm")
@@ -499,7 +514,7 @@ local function coordinate()
      if target and (current==id or (discovered and current==known)) then
       local saved,e=pcall(write,request,target)
       if saved then os.reboot() else log("Client sync deferred: "..tostring(e)) end
-     elseif why then log("Client sync deferred: "..tostring(why)) end
+     elseif why then log("Client sync deferred: "..tostring(why));updateStatus(chosen,"deferred",why) end
     end
    end
   end
@@ -527,6 +542,7 @@ shell.setDir(cwd)
 -- durably rejected; only a compatible, confirmed reserve may restart.
 if candidate and (ok or e~="Terminated") and not readyGeneration(chosen)
  and previous and (role~="core" or (select(2,checkpointInfo())==nil and compatible(previous))) then
+ updateStatus(previous,"trial_failed",e or "New package did not initialize")
  log("New package did not initialize, rebooting to reserve")
  os.reboot()
 end

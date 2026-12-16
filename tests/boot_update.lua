@@ -32,6 +32,7 @@ local function machine(role)
   table.sort(result);return result
  end
  function fs.getSize(p)return #assert(files[norm(p)]) end
+ function fs.getFreeSpace() return m.freeSpace or "unlimited" end
  function fs.delete(p)
   p=norm(p);for k in pairs(files) do if k==p or k:sub(1,#p+1)==p.."/" then files[k]=nil end end
   for k in pairs(dirs) do if k==p or k:sub(1,#p+1)==p.."/" then dirs[k]=nil end end
@@ -201,9 +202,15 @@ boot("unsafe",B,A)
 boot("partial",B,A)
 boot("syntax",B,A)
 boot("disk",B,A)
+m.freeSpace=100
+boot("ok",B,A)
+check(m.files["/.wecruise/update-status.txt"]:find("Insufficient disk space",1,true),"free-space failure is explicit")
+m.freeSpace=nil
 boot("timeout",B,A)
+check(m.files["/.wecruise/update-status.txt"]:find("state=deferred",1,true) and m.files["/.wecruise/update-status.txt"]:find("120 seconds",1,true),"timeout survives application clearing terminal")
 check(m.fs.exists(m.root.."/"..A.."/.ready"),"all failures retain A")
 boot("ok",B,B)
+check(m.files["/.wecruise/update-status.txt"]:find("state=confirmed",1,true) and m.files["/.wecruise/update-status.txt"]:find("running="..B,1,true),"successful installation status persisted")
 check(m.fs.exists(m.root.."/"..A.."/.ready") and m.fs.exists(m.root.."/"..B.."/.ready"),"A retained as confirmed reserve after B confirmed")
 boot("offline",C,B)
 local ok=m.boot("crash",C);check(not ok and m.rebooted,"candidate crash requests a reboot into previous version")
