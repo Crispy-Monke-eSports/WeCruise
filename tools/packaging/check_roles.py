@@ -28,7 +28,21 @@ LEGACY = {
 }
 
 
+def validate_checkpoint_metadata(source):
+    """The bootstrap reads these comment declarations as runtime metadata."""
+    readable = re.search(r"^-- wecruise-checkpoint-readable: ([0-9]+(?:,[0-9]+)*)$", source, re.M)
+    writable = re.search(r"^-- wecruise-checkpoint-write: ([0-9]+)$", source, re.M)
+    runtime = re.search(r"local X=\{[^\n}]*\bversion=(\d+)\b", source)
+    if not readable or not writable or not runtime:
+        raise ValueError("core/domination_blackbox.lua: missing checkpoint schema metadata")
+    supported = {int(v) for v in readable.group(1).split(",")}
+    written = int(writable.group(1))
+    if written not in supported or written != int(runtime.group(1)):
+        raise ValueError("core/domination_blackbox.lua: checkpoint metadata does not match runtime schema")
+
+
 def inspect(root=ROOT, syntax=False):
+    validate_checkpoint_metadata((root / "core/domination_blackbox.lua").read_text(encoding="utf-8"))
     boot = (root / "boot/wecruise_boot.lua").read_text()
     report = {}
     shared = root / "src/shared" / BUS

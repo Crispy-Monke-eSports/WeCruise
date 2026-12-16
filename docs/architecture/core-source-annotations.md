@@ -101,14 +101,7 @@ Lines 1–2:
 
 ## `core/domination_blackbox.lua`
 
-Lines 1–3:
-
-```lua
--- Single replaceable checkpoint. Never executes saved data or restores motor commands.
--- wecruise-checkpoint-readable: 1,2
--- wecruise-checkpoint-write: 2
-```
-
+The original header remains in the runtime source. `wecruise-checkpoint-readable` and `wecruise-checkpoint-write` are machine-readable release metadata used by the bootstrap; never strip them or move them into documentation.
 
 ## `core/domination_collision.lua`
 

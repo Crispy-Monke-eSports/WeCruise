@@ -1,6 +1,6 @@
-
-
-
+-- Single replaceable checkpoint. Never executes saved data or restores motor commands.
+-- wecruise-checkpoint-readable: 1,2
+-- wecruise-checkpoint-write: 2
 local A=require('domination_math')
 local C=require('domination_config')
 local M=require('domination_mission');local Search=require('domination_site_search');local Test=require('domination_test_flight')

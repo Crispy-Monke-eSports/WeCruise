@@ -298,6 +298,21 @@ core.readable='1,2'
 ok,why=core.boot('ok',C);check(ok,tostring(why))
 check(core.files['/data/blackbox.txt']=='checkpoint','same authority data retained when compatible software starts')
 
+-- The installed package must advertise the current schema in its actual
+-- source header. A mocked header alone misses comment-stripping regressions.
+local actualFile=assert(io.open('core/domination_blackbox.lua','r'))
+local actualBlackbox=actualFile:read('*a');actualFile:close()
+local declared=assert(actualBlackbox:match('%-%- wecruise%-checkpoint%-readable: ([%d,]+)'),'missing shipped checkpoint metadata')
+local upgrade=machine('core')
+upgrade.files['/blackbox.txt']='checkpoint'
+upgrade.checkpoint={schema=2,phase='HOLD',authorized=false}
+upgrade.readable='1,2'
+ok,why=upgrade.boot('ok',A);check(ok,tostring(why))
+upgrade.readable=declared
+ok,why=upgrade.boot('ok',B);check(ok,tostring(why))
+check(upgrade.launches[1][1]==B and upgrade.fs.exists(upgrade.root..'/'..B..'/.ready'),'shipped schema metadata permits upgrading a schema-2 saved flight')
+check(upgrade.files['/data/blackbox.txt']=='checkpoint','schema-2 checkpoint retained across upgrade')
+
 -- Use the actual historical root loaders, not a mock reimplementation.
 for i,rev in ipairs({'e4bc0e5','1b028af'}) do
  local old=arg and arg[i] and io.open(arg[i],"r") or io.popen('git show '..rev..':boot/wecruise_boot.lua','r')
