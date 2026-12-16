@@ -1,5 +1,5 @@
--- LZ 01 confirmed underside and independently measured rotor swept envelopes.
--- Rotation point and world pose are not the radar's physical mounting point.
+
+
 local A=require('domination_math');local C=require('domination_config');local H=require('domination_static_hull');local B=require('domination_rotor_profile');local G={}
 G.profileId=H.profileId;G.profileSourceSha256=H.sourceSha256;G.rotorProfileId=B.profileId;G.rotorProfile=B.rotors
 G.origin=C.radarOrigin
@@ -53,7 +53,7 @@ function G.envelope(s)
  lastEnvelope={p[1],p[2],p[3],q.w,q.x,q.y,q.z,low,high,radius}
  return low,high,radius
 end
--- unobserved volume is free.
+
 local sweepCache;local sweepHits,sweepMisses=0,0
 local function copySweep(v)local out={};for n,x in pairs(v)do out[n]=x end;return out end
 function G.sweepStats()return {hits=sweepHits,misses=sweepMisses} end
@@ -113,7 +113,7 @@ local function axisDistance(a,b,r) return math.max(0,math.abs(a-b)-r) end
 local function overlaps(a,center,b,r)
  return a+r>=center+b.axialMin and a-r<=center+b.axialMax
 end
--- Lowest point of a signed full-block swept cylinder intersecting a
+
 local function rotorLow(b,lx,lz,radius)
  local ax,az=axisDistance(lx,b.x,radius),axisDistance(lz,b.z,radius)
  local r2=b.radius*b.radius

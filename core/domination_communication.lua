@@ -1,5 +1,5 @@
--- Communication gateway: validates, fences, queues and acknowledges orders.
--- The flight manager alone applies logical effects. Network sends are external.
+
+
 local B=require('domination_bus')
 local A=require('domination_math')
 local G={};G.__index=G
@@ -73,7 +73,7 @@ function G:admit(cmd,utc,source)
   self:queueResponse(request,'receipt',self:response(request,'RECEIVED','Order köad'));return false
  end
  if expired(cmd,utc) then return reject('Ordern är för gammal') end
- -- replace a newer one. A restarted bridge starts at sequence one.
+
  for id,fence in pairs(self.senders) do
   if utc-fence.latest>B.commandFreshness then
    self.senders[id]=nil;self.sourceCount=self.sourceCount-1

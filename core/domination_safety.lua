@@ -1,4 +1,4 @@
--- Safety Supervisor: evaluates current observations and expiring navigation
+
 local C=require('domination_config')
 local A=require('domination_math')
 local V=require('domination_vertical')
@@ -104,7 +104,7 @@ function S:evaluate(pose,intent,ctx,now)
  d.requestedGoal=State.copy(g)
  local lost=g and g.arrivalAligned and not V.arrivalSafe(pose,g)
  local safe=V.protect(pose,g)
- -- Only a generation-fenced, explicitly authorized manual goal bypasses horizontal radar limits.
+
  local manual=usingIntent and ctx.movementAuthorized and not ctx.holdPending and not ctx.faultLatched and not ctx.recovery and not ctx.bootResume
   and not h.blockDrive and not h.gyroFault and h.capabilityAvailable~=false and safe and not safe.seaRecovery and not safe.recovery
   and g.manualOverride==ctx.manualOverride and (ctx.manualOverride=='forward' or ctx.manualOverride=='reverse')
@@ -173,7 +173,7 @@ function S.valid(d,pose,generation,now,health,out)
  if health and health.capabilityAvailable==false and d.permissions and (d.permissions.translate or d.permissions.rotate or d.permissions.descend and d.goal and d.goal.arrivalAligned) and not (d.goal and (d.goal.testActuation or d.goal.arrivalVerticalOnly and not health.blockDrive and not health.gyroFault and not health.transientOverstress)) and not P.advisoryCapability(d.goal,health) then return false,'CAPABILITY_INTERVAL_UNAVAILABLE' end
  if d.goal and d.goal.testActuation then return true end
  if d.goal and d.goal.manualOverride then
-  -- Radar revisions may still revoke vertical authority, but not manual longitudinal thrust.
+
   if pose.radarRevision==d.radarRevision and not P.brakeWeaker(d.braking,pose.braking) then return true end
   local safe=V.protect(pose,d.goal)
   if not safe or safe.seaRecovery then return false,'SEA_FLOOR_RECOVERY' end

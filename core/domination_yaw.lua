@@ -1,10 +1,10 @@
--- Heading rate loop and anti-windup; differential yaw is mixed by the coordinator.
+
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local P=require('domination_performance');local M={}
 function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  local ff=C.feedforward
- -- Heading hold is active even in standby, independent of translation.
+
  local turn=g and g.alignTurn
  local normalTurn=g and (g.avoidance or g.arrivalPrecision or g.searchMovement)
  local testProfile=g and g.testTurn and g.testTurnProfile
@@ -45,7 +45,7 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  if g and g.curvedApproach and A.finite(g.approachCurvature) then
   rateBound=rateCap
   local feed=math.deg(g.approachCurvature*math.min(s.speed,g.speedLimit or C.approachCurveSpeed))
-  -- Do not keep turning into an opposite heading error near capture.
+
   if err*feed<0 then feed=feed*clamp(1-math.abs(err)/8,0,1) end
   local wanted=clamp(C.yawKp*err+feed,-rateBound,rateBound)
   f.approachRate=clamp(slew(f.approachRate or s.yawRate,wanted,C.alignAccel*P.turn(s)^2,dt),-rateBound,rateBound)
@@ -59,9 +59,9 @@ function M.step(f,s,g,dt,heading,err,hard,max,use,strongSide,health)
  f.yawHeading=heading
  if g and g.rotationBlocked then rateGoal=0;f.yTrim=0 end
  local yawError=rateGoal-s.yawRate
- -- Full-power T1 produces about 1.36 deg/s steady yaw versus roughly
- -- 7 deg/s from full differential mains. This is not a torque
- -- measurement; start with a conservative local-only coefficient.
+
+
+
  local trimCap=strongSide and C.localSideYawTrimMax or C.yawTrimMax
  f.yTrim=clamp(f.yTrim,-trimCap,trimCap)
  local trimUsed=f.yTrim

@@ -1,4 +1,4 @@
--- Best-effort calibration only. This file never carries mission authority.
+
 local A=require('domination_math')
 local K={};K.__index=K
 local names={'M1','M2','S1','S2','S3','S4','T1'}
@@ -59,7 +59,7 @@ local function equal(a,b)
  for _,g in ipairs(groups) do if a[g]~=b[g] then return false end end
  return true
 end
--- or an omitted optional anchor on the SAME observed network.
+
 local function identityRows(identity)
  if type(identity)~='string' then return {} end
  local pos=1
@@ -78,7 +78,7 @@ local function identityRows(identity)
  end
  return rows,prefix,identity:sub(pos)
 end
--- Known network IDs and configuration must still match.
+
 local function compatible(a,b)
  if a==b then return true end
  local ar,ap,at=identityRows(a);local br,bp,bt=identityRows(b)
@@ -191,7 +191,7 @@ function K:flush(now)
   assert(valid(decode(raw),self.limits),'calibration schema')
   if fs.exists(self.path) then
    if self.loadReason=='backup' and fs.exists(bak) then
-    -- Do not overwrite a validated backup with the corrupt primary.
+
     fs.delete(self.path)
    else
     if fs.exists(bak) then fs.delete(bak) end

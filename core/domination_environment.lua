@@ -1,5 +1,5 @@
--- Pure radar environment projection and observed-clearance model.
--- Inputs are detached driver rows and the associated pose; no peripheral I/O.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local G=require('domination_geometry');local State=require('domination_state');local E={}
 function E.project(s,readings)
@@ -17,7 +17,7 @@ function E.project(s,readings)
   local row=State.copy(readings[n] or {kind='UNKNOWN',error='Missing observation'})
   row.mount=p;row.direction=v;out.readings[n]=row
   local d,k=row.raw,row.kind
-  -- A read returns a cached beam. The source tick is not exported by
+
   local age=period
   if A.finite(row.contactStarted) and A.finite(row.contactFinished) and row.contactFinished>=row.contactStarted then
    age=age+math.max(math.abs(row.contactStarted-s.time),math.abs(row.contactFinished-s.time))
@@ -63,7 +63,7 @@ function E.project(s,readings)
  if not out.ready then out.kind='DOWN RADAR INCOMPLETE' elseif surface and math.abs(s.y-surface-lower)<.0001 then out.kind='terrain';out.surfaceRefY=surface;out.surfaceWorldY=surface+low;out.clearance=lower;out.measured=lower else out.kind='NO RETURN' end
  return out
 end
--- ray segments, never a voxel/volume clearance certificate.
+
 local function memoryNear(row,s,ttl)
  return A.finite(row.time) and s.time>=row.time and s.time-row.time<=ttl and A.norm(row.x-s.x,row.z-s.z)<=300
 end
@@ -89,7 +89,7 @@ function E.observeMemory(previous,scan,s,generation)
      local key=kind=='terrain' and kind..':'..cell(h.x,h.y,h.z) or kind..':'..n
      contacts[key]={key=key,kind=kind,x=h.x,y=h.y,z=h.z,time=src.time,poseRevision=src.poseRevision,beam=n}
     end
-    -- endpoint. Unknown readings never imply a free segment.
+
     if row.kind=='NO RETURN' or row.kind=='terrain' or row.kind=='ship' then
      local key=n..':'..cell(x,y,z);local d=math.max(0,row.raw-1)
      rays[key]={key=key,x=x,y=y,z=z,ex=x+dx*d,ey=y+dy*d,ez=z+dz*d,time=src.time,poseRevision=src.poseRevision,beam=n}
@@ -156,7 +156,7 @@ function E.centerClearance(s)
  local _,y=G.centerReference(s)
  if A.finite(y) then return y-hit.y end
 end
--- Downward radar may see the seabed rather than the water surface.
+
 function E.hoverClearance(s)
  local center=E.centerClearance(s)
  if not A.finite(center) then return nil end

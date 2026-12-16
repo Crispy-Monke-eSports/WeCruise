@@ -1,4 +1,4 @@
--- Bounded-curvature, forward-only terminal path in X/Z. Pure geometry:
+
 local A=require('domination_math');local C=require('domination_config');local B={}
 local pi=math.pi;local tau=2*pi
 local function mod(x)return x%tau end
@@ -7,7 +7,7 @@ local function norm(x,z)return A.norm(x,z) end
 local function add(t,k,a,b,c)
  if a and b and c then t[#t+1]={kinds=k,amount={a,b,c},length=a+b+c} end
 end
--- All six Dubins words. Angles use ordinary mathematical orientation,
+
 function B.candidates(s,d,r)
  if not A.finite(r) or r<=0 then return nil end
  local dx,dz=d.x-s.x,d.z-s.z
@@ -34,7 +34,7 @@ function B.candidates(s,d,r)
   local p={x=s.x,z=s.z,heading=s.heading,endX=d.x,endZ=d.z,endHeading=d.heading,radius=r,
    kinds=v.kinds,segments={v.amount[1]*r,v.amount[2]*r,v.amount[3]*r},length=v.length*r,progress=0}
   local e=B.sample(p,p.length)
-  -- Endpoint verification catches degenerate or numerically unstable words.
+
   if norm(e.x-d.x,e.z-d.z)<.001 and math.abs(A.angle(e.heading,d.heading))<.001 then valid[#valid+1]=p end
  end
  return valid
@@ -58,7 +58,7 @@ local function rawSample(p,distance)
  if distance>=p.length-1e-6 then curvature=0 end
  return {x=x,z=z,heading=math.deg(pi/2-theta),curvature=curvature}
 end
--- Quintic Hermite transitions match position, tangent AND curvature
+
 local function coefficients(p0,p1,d0,d1,a0,a1)
  local a=a0/2;local u=p1-p0-d0-a;local v=d1-d0-2*a;local w=a1-2*a
  return {p0,d0,a,10*u-4*v+.5*w,-15*u+7*v-w,6*u-3*v+.5*w}

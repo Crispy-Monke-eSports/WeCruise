@@ -1,5 +1,5 @@
--- Owned state values. Writers publish whole tables; readers treat published
--- views as read-only. copy() is used at legacy mutating-module boundaries.
+
+
 local S={}
 function S.copy(value,seen)
  if type(value)~='table' then return value end

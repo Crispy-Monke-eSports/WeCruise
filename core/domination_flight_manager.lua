@@ -1,4 +1,4 @@
--- Flight Manager: owns mission, authority, generation and NavigationIntent.
+
 local M=require('domination_mission')
 local S=require('domination_state')
 local C=require('domination_config')
@@ -51,7 +51,7 @@ function F:intentView(now)
 end
 function F:intent(now) return S.copy(self:intentView(now)) end
 function F:hasIntent() return self.manualOverride~=nil or self.navigationIntent~=nil end
--- Manual thrust is volatile; the approved mission and its checkpoint are unchanged.
+
 function F:startManual(direction,pose)
  if direction~='forward' and direction~='reverse' then return false,'Invalid manual direction' end
  if self.bootResume or self.holdPending or self.faultLatched or self:view().testFlight then return false,'Manual authority unavailable' end

@@ -1,8 +1,8 @@
--- Optional predictive stress budget for a surveyed, measured network.
+
 local A=require('domination_math')
 local C=require('domination_config')
 local K={}
--- Parallel writes cannot spend a pending reduction. Check the peak of
+
 function K.forCommands(budgets,commanded)
  if not budgets then return nil end
  local out={}
@@ -93,7 +93,7 @@ function K.limit(out,budgets,override,liftOnly)
    local fraction=room/normal
    for n,extra in pairs(reducible) do if extra>0 then
     local value,m=out[n],group.motors[n]
-    -- No credit for pending decreases: writes run in parallel.
+
     out[n]=(value<0 and -1 or 1)*math.floor(m.prior+(math.abs(value)-m.prior)*fraction)
    end end
    limited=true

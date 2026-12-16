@@ -1,4 +1,4 @@
--- Pure lift force conversion and actuator allocation.
+
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round=A.clamp,A.round
 local M={}
@@ -207,7 +207,7 @@ function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
  return result
 end
 
--- V2 sole allocation path. All seven commands share the same wrench
+
 local function copy(t) local o={};for k,v in pairs(t or {}) do o[k]=v end;return o end
 local function available(n,op)return not op.available or op.available[n]~=false end
 local function limit(n,op)
@@ -232,7 +232,7 @@ local function liftError(d,out)
  local w=M.wrench(out)
  return (w.collective-d.collective)^2+16*((w.pitch-d.pitch)^2+(w.roll-d.roll)^2)
 end
--- Project the inverse wrench onto the common lift feasible set. A
+
 local function liftProjection(d,op,held)
  local out=copy(held);local delta,lo,hi={},{},{}
  for i,n in ipairs(lift) do
@@ -364,7 +364,7 @@ local function solveMainPolygon(d,op,out)
  out.M1,out.M2=best and best[1] or op.override.M1 or 0,best and best[2] or op.override.M2 or 0
 end
 local function mainProjection(d,op,out)
- -- Most healthy allocations fit the measured budget without another
+
  local unconstrained=copy(op);unconstrained.kinetic=nil
  solveMainPolygon(d,unconstrained,out)
  if feasible(out,op) then return false end
@@ -429,7 +429,7 @@ local function predictive(d,op,out)
  local function cost(v)
   local error=0;for i=1,6 do error=error+weights[i]*((v[i]-goal[i])/normalizer[i])^2 end;return error
  end
- -- For a shared uncertain offset, the difference of two squared
+
  local function worstDelta(before,after)
   local delta=cost(after)-cost(before)
   for i=1,6 do delta=delta+2*weights[i]*math.abs(after[i]-before[i])*uncertainty[i]/normalizer[i]^2 end

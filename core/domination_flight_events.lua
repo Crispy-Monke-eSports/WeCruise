@@ -1,5 +1,5 @@
--- Ordered announcement names are both durable milestones and sound keys.
--- Ordinal within a flight identifies each playback occurrence.
+
+
 local A=require('domination_math');local C=require('domination_config');local E={maxAnnouncements=128}
 function E.validName(name)
  return type(name)=='string' and #name<=64 and name:match('^[a-z][a-z0-9_%-]*$')~=nil
@@ -34,8 +34,8 @@ local function asset(a)
   and a.bytes<=6000000 and a.bytes%1==0 and type(a.checksum)=='string'
   and #a.checksum<=32 and a.checksum:match('^%d+:%d+$')~=nil
 end
--- Metadata only, derived from the supplied local DFPWM assets.
--- Never bundle or download the actual music or speech in WeCruise.
+
+
 function E.defaultAudioManifest()
  return {version=1,music={bytes=716000,checksum='15409:23712'},voices={
   arrival={bytes=301172,checksum='2564:48894'},

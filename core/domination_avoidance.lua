@@ -1,5 +1,5 @@
--- Bounded local detours using only Domination's existing fixed radar groups.
--- No claimed free volume, no reverse search, no change to the authorized destination.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local R=require('domination_radar')
 local D={}

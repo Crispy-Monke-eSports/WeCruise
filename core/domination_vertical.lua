@@ -1,11 +1,11 @@
--- Common vertical target for mission, fast gyro and slow gas regulator.
+
 local A=require('domination_math');local C=require('domination_config');local V={};local R=require('domination_radar');local P=require('domination_performance')
--- The floor is independent of the downward radar's terrain return.
+
 function V.floorY(s)
  local low=s and R.lowest(s)
  return C.seaLevelY+C.seaClearance+(low and math.max(0,-low) or C.seaHullOffset)
 end
--- One stopping model for sea floor, arrival and gas planning. Actual
+
 function V.stopping(s,gap,climbing,delay)
  local reserve=P.lift(s)
  local a=(climbing and C.climbBrake or C.descentBrake)*P.factor(s)
@@ -93,7 +93,7 @@ function V.limits(s,y,arrival)
  local _,_,_,climbBrake=V.stopping(s,-gap,true,0)
  climb=math.min(climb,climbBrake)
  if arrival then
-  -- Include the same reaction delay used by the sea-floor guard.
+
   local _,_,_,braking=V.stopping(s,gap-C.descentCushion,false,C.seaBrakeDelay)
   sink=gap<=2 and C.descentFinal or gap<=C.descentCushion and C.descentNear or math.max(C.descentNear,math.min(sink,braking))
  else local _,_,_,braking=V.stopping(s,gap,false,0);sink=math.min(sink,braking) end
@@ -161,7 +161,7 @@ function V.liftRecovery(previous,s,intent,ctx,now)
   local _,_,stopping=V.stopping(s,math.huge,false,C.seaBrakeDelay)
   y=math.min(C.guardY,s.y+math.min(1,stopping))
  end
- -- An arrest-only correction may rejoin a live, safely stoppable
+
  local stable=not overspeed and (s.vyWorld>=-.10 or arrestOnly and not transit and s.vyWorld>=-permitted)
   and s.tilt<2 and math.abs(s.pitchRate or 0)<1 and math.abs(s.rollRate or 0)<1
  local since=stable and (previous and previous.since or now) or nil
@@ -200,7 +200,7 @@ function V.controlDiag(diag,s,g,generation,now)
  if diag.verticalMode~=mode then return nil end
  return diag
 end
--- Shared deficit policy for gas planning and the live write lease.
+
 function V.liftDeficit(s,g,diag,desired)
  if not s or not g or not A.finite(g.y) then return false,false,nil,false end
  desired=desired or V.goal(s,g)

@@ -1,9 +1,9 @@
--- Collision policy over the latest observed environment and braking envelope.
--- Extended implementation notes: docs/core-implementation-notes.md.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance');local E=require('domination_environment');local G=require('domination_geometry')
 local L=require('domination_arrival');local Motion=P.motionPolicy;local K={}
--- A low-clearance exception only for bounded final-position corrections.
+
 function K.arrivalPrecision(s,g,gaps)
  if not g.arrivalPrecision or g.travel or g.alignTurn or g.avoidance or g.noTranslate or g.recovery or g.seaRecovery or g.brakeOnly then return false end
  if not A.finite(g.arrivalX) or not A.finite(g.arrivalZ) or not A.finite(g.arrivalHeading) then return false end

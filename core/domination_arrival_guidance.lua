@@ -1,5 +1,5 @@
--- Arrival sequencing: assessment, reapproach, descent permission and completion dwell.
--- Mission state is owned by Flight Manager; this module mutates only its supplied draft.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local finite,clamp=A.finite,A.clamp
 local V=require('domination_vertical');local P=require('domination_performance');local R=require('domination_radar');local L=require('domination_arrival')

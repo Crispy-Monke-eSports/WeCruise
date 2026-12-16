@@ -1,5 +1,5 @@
--- Hardware boundary: only the flight coroutine writes motors, only the gas coroutine writes burners.
--- Extended implementation notes: docs/core-implementation-notes.md.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local P=require('domination_performance')
 local F=require('domination_control');local S=require('domination_sensors');local Z=require('domination_balloons')
@@ -548,7 +548,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
   if count~=#spec.names then state.degraded=true end
  end
  state.totalTarget=total
- -- Count each surveyed chamber once, not once per burner.
+
  local volume=0;local volumeKnown=true
  for _,key in ipairs(Z.order) do local z=state.zones[key];if z.volume then volume=volume+z.volume else volumeKnown=false end end
  state.volume=volumeKnown and volume or nil

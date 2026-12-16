@@ -1,4 +1,4 @@
--- Attitude demand and trim; mutable state belongs to the controller instance.
+
 local A=require('domination_math');local C=require('domination_config')
 local clamp,round,slew=A.clamp,A.round,A.slew
 local Mix=require('domination_mixer');local M={}
@@ -17,7 +17,7 @@ local function trim(old,error,rate,output,capacity,k,dt)
 end
 function M.step(f,s,g,health,dt)
  local heading=headingTo(s,g,f) or s.heading
- -- q^-1 * desired level heading: local shortest-path quaternion error.
+
  local h=math.rad(heading)/2
  local qGoal={w=math.cos(h),x=0,y=math.sin(h),z=0}
  local ux,uy,uz=A.rot(A.conj(s.q),0,1,0)

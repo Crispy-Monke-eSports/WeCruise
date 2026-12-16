@@ -55,6 +55,11 @@ def inspect(root=ROOT, syntax=False):
             deps = {n + ".lua" for n in REQUIRE.findall(path.read_text(encoding="utf-8"))}
             if deps - legacy.keys():
                 raise ValueError(f"{role}/{name}: old bootstrap missing {sorted(deps - legacy.keys())}")
+        # Deployed older bootstraps download the role directory itself. A
+        # package that fits only after canonical-file substitution cannot migrate.
+        legacy_total = sum(p.stat().st_size for p in legacy.values())
+        if legacy_total > 655360:
+            raise ValueError(f"{role}: legacy bootstrap byte budget exceeded: {legacy_total}/655360")
         files = {n: p for n, p in legacy.items() if n not in {BUS, BRIDGE_ALIAS}}
         files[BUS] = shared
         if role in {"audio", "passenger"}:
@@ -81,7 +86,7 @@ def inspect(root=ROOT, syntax=False):
             modules[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                              "literalDependencies": deps}
         if total > 655360:
-            raise ValueError(f"{role}: package exceeds bootloader byte budget")
+            raise ValueError(f"{role}: package exceeds bootloader byte budget: {total}/655360")
         report[role] = {"files": len(files), "bytes": total, "members": modules}
     return report
 

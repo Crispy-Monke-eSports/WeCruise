@@ -1,6 +1,6 @@
--- Exclusive boundary for flight-critical motor and burner writes.
--- The caller owns controller policy. This gateway enforces physical target
--- bounds and a caller-supplied generation/freshness lease at write time.
+
+
+
 local C=require('domination_config');local A=require('domination_math')
 local G={}
 local burners={}
@@ -29,7 +29,7 @@ function G.motor(name,target,lease,experiment)
  end
  return apply(target,lease,function() peripheral.call(C.motorPrefix..id,'setTargetSpeed',target) end)
 end
--- are separate facts: writing zero alone is not verified zero.
+
 function G.stopMotor(name,lease)
  local id=C.motors[name]
  if not id or C.liftSign[name] then return rejected('Invalid propulsion motor') end

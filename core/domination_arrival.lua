@@ -1,6 +1,6 @@
--- Arrival assessment for LZ01. Central radar defines the order; all other
--- observations constrain feasibility. A SAFE result covers observed rays and
--- the configured conservative envelope, not unobserved volume.
+
+
+
 local C=require('domination_config');local A=require('domination_math')
 local G=require('domination_geometry');local E=require('domination_environment')
 local P=require('domination_performance')
@@ -39,7 +39,7 @@ function L.assess(s,target,heading,now)
   result.reason='POSITION_OR_HEADING_UNSETTLED';return result
  end
  local radar=s.radar;local gaps=E.clearances(s)
- -- establish a collision at the destination heading.
+
  if not A.finite(radar.x) or not A.finite(radar.z) or not radar.q then
   result.reason='RADAR_SOURCE_POSE_UNKNOWN';return result
  end

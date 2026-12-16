@@ -1,5 +1,5 @@
--- State Estimator: independent acquisition stamps and atomic composite views.
--- Native position is borrowed read-only for the existing pressure driver.
+
+
 local C=require('domination_config')
 local A=require('domination_math')
 local R=require('domination_radar');local Environment=require('domination_environment')
@@ -30,7 +30,7 @@ function E:invalidatePose(reason,now)
  end
  return self:view()
 end
--- with the newer pose manufactured a moving ground surface.
+
 local function sameTerrain(previous,scan,reference,generation)
  if not previous or previous.generation~=generation
   or not previous.ready or not scan.ready or previous.kind~='terrain' or scan.kind~='terrain'
@@ -56,7 +56,7 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  local repeated=identical and math.abs(reference.y-prior.y)>=C.radarRepeatVertical
  local r=State.copy(scan)
  if repeated then
-  -- Retain the original downward source; fresh side and roof contacts
+
   r.downSource={time=prior.time,x=prior.x,y=prior.y,z=prior.z,q=State.copy(prior.q),lowest=prior.lowest,poseRevision=prior.poseRevision,cacheAgeBound=prior.groups.down.cacheAgeBound}
   for _,k in ipairs({'ready','kind','surfaceRefY','surfaceWorldY','clearance','measured','range','localClearance','hullProfileId','limitingRadar','localLimitingRadar','down0Distance','downReadings'}) do
    r[k]=State.copy(prior[k])
@@ -76,8 +76,8 @@ function E:publishRadar(scan,reference,generation,currentGeneration,started,fini
  if not identical then self.downAnchor=r end
  return true,repeated and 'REPEATED_DOWN_RANGES_RETAINED' or nil
 end
--- Current pose projection of retained observations, not a new scan.
--- Nested tables in published views are read-only by contract.
+
+
 function E:view()
  if not self.pose then return nil end
  local s=shallow(self.pose);s.sensorRevision=self.revision

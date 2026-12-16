@@ -1,5 +1,5 @@
--- Bounded, deterministic alternative-site search. Pure except injected clock.
--- The original clearance/heading stay fixed. No terrain map is fabricated.
+
+
 local A=require('domination_math');local C=require('domination_config')
 local L=require('domination_arrival');local R=require('domination_radar')
 local V=require('domination_vertical');local P=require('domination_performance')
@@ -75,7 +75,7 @@ function S.step(m,s,utc,gas,diag)
   if a.assessmentStatus=='BLOCKED' or a.assessmentStatus=='UNREACHABLE' or (a.assessmentStatus=='UNKNOWN' and a.reason=='OBSTACLE_CLEARANCE') then
    S.reject(m,a.reason,a);return hold(s)
   end
-  -- but does not consume an otherwise valid selected candidate.
+
   return nil
  end
  if q.stage=='NEXT' then
@@ -106,7 +106,7 @@ function S.step(m,s,utc,gas,diag)
   return g
  end
  if q.stage=='MOVE' then
-  -- adequate attitude/collective reserve before translation.
+
   local observed=s.observedAt or s.time
   if not gas or not gas.ready or (gas.time and (observed<gas.time or observed-gas.time>4)) or not diag or not finite(diag.collective) or diag.saturated or diag.collective>=C.liftReserveCollective or math.abs(s.vyWorld)>.25 or s.tilt>=2 or not finite(s.pressure) or s.pressure<C.pressureMin then
    m.arrivalBlocker='SEARCH_LIFT_RESERVE';return hold(s)

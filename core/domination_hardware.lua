@@ -1,6 +1,6 @@
--- Read-only HAL for the seven rotation controllers, bearings and 42 burners.
--- No actuator writes or health/mission decisions. The caller owns timestamps
--- around the complete device/revision observation and partial row on error.
+
+
+
 local C=require('domination_config')
 local H={}
 local function optional(dev,k)
@@ -86,7 +86,7 @@ function H.burner(name,row,onTarget,acceptTarget,shared)
  end
  if not ok then error(target,0) end
  row.target=target
- -- caller-side policy callback and receives no peripheral handle.
+
  if onTarget then onTarget(row.target) end
  parallelJobs({function() row.active=optional(b,'isActive') end,
   function() row.attached=optional(b,'hasBalloon') end,

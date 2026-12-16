@@ -1,5 +1,5 @@
--- Only Core writes propulsion and burner targets.
--- Extended implementation notes: docs/core-implementation-notes.md.
+
+
 local B=require('domination_bus')
 local E=require('domination_engine')
 local M=require('domination_mission');local Flight=require('domination_flight_manager')
@@ -96,7 +96,7 @@ local checkpointError=loadError
 local directPending,checkpointWriting=false,false
 local function checkpoint(draft)
  while checkpointWriting do sleep(.05) end
- -- Never overwrite a staged approval with an unrelated checkpoint.
+
  if directPending and not draft then return true end
  if flight.holdPending and not draft then return true end -- HOLD owns the next durable state.
  if checkpointError then return false,checkpointError end
@@ -161,7 +161,7 @@ local function hardwareReady(now)
  return E.health.time and now-E.health.time<=C.healthTimeout and not E.health.blockDrive and not E.health.gyroFault
   and E.gas.time and now-E.gas.time<=math.max(4,C.gasInterval*4) and not E.gas.fault
 end
--- Acknowledgement never grants movement authority.
+
 local function faultHealthReady(reason)
  if recovery or flight.bootResume or not poseFresh(sample) then return false,'Sensoråterhämtning pågår' end
  if flight.holdPending or directPending then return false,'HÅLL eller avgång behandlas' end
@@ -421,7 +421,7 @@ local function gasLoop()
  while true do
   local cycleStarted=os.clock()
   local staleVent=gasCycle()
-  -- Once, without sleeping or reusing the revoked intent. A second
+
   if staleVent then gasCycle(staleVent) end
   runtime:heartbeat('Gas',cycleStarted);sleep(math.max(0,C.gasInterval-(os.clock()-cycleStarted)))
  end
