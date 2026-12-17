@@ -120,4 +120,33 @@ check(not gas.fullChamberPoll and Z.zones.MID_A.capacity==1500,'representative p
 gas=poll(false)
 check(gas.fullChamberPoll and gas.ready and Z.zones.MID_A.capacity==1500,'next poll revalidates all burners')
 
+
+-- 9. Extra burners added to a balloon are found by their shared chamber and adopted.
+local function addBurner(id,key,target)
+ values[id]=target;names[#names+1]=id;table.sort(names)
+ devices[id]={getTargetAmount=function()return values[id]end,
+  setTargetAmount=function(t) assert(t>=0 and t<=C.gasMax and t==math.floor(t));values[id]=t end,
+  getBalloonCapacity=function()return cap[key] end,isActive=function()return true end,hasBalloon=function()return true end,getSignalStrength=function()return 15 end,
+  getBalloonFilledVolume=function()return key=='NONE' and 1234.5 or groupSum(key)end,getBalloonTargetVolume=function()return key=='NONE' and 77 or groupSum(key)end,
+  getBalloonLift=function()return 1 end}
+end
+local foreBefore=#Z.zones.FORE.names
+addBurner('ship_hot_air_burner_fore_2','FORE',0)
+gas=poll(true)
+check(not gas.fault and gas.degraded,'new burner is not a fault; one cycle degraded while adopting')
+check(Z.lookup.ship_hot_air_burner_fore_2=='FORE' and #Z.zones.FORE.names==foreBefore+1,'new burner adopted into its balloon')
+gas=poll(true)
+check(gas.ready and not gas.fault and gas.rows.ship_hot_air_burner_fore_2.zone=='FORE','adopted burner is polled as part of FORE')
+live.validUntil=pose.time+10
+for i=1,6 do pose.time=pose.time+.75;F.scan(pose,70);live.validUntil=pose.time+10
+ gas=E.setGas(S.gasGoal(pose,live,ctx,pose.time),pose,function()return true end);check(not gas.fault,'regulated with extra burner') end
+check(values.ship_hot_air_burner_fore_2>=C.gasMinTarget,'adopted burner receives commands')
+local G=require('domination_actuators')
+check(not G.burner('ship_not_a_burner',10).ok,'gateway still rejects non-burner peripherals')
+-- A burner that matches no known balloon blocks readiness but is not a fault.
+cap.NONE=999;addBurner('ship_hot_air_burner_99','NONE',0)
+gas=poll(true)
+check(not gas.fault and gas.degraded and not Z.lookup.ship_hot_air_burner_99,'unmatched burner is reported, not guessed')
+local said=false;for _,m in ipairs(gas.issues) do said=said or m:find('ship_hot_air_burner_99',1,true)~=nil end
+check(said,'unmatched burner named in issues')
 print('PASS: '..n..' dynamic balloon capacity assertions')

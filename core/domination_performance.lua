@@ -31,7 +31,7 @@ function P.observeLift(state,s,gas,health,diag,now,bearings,generation,interval,
  local p=P.physics(s,now)
  local up=P.upProjection(s)
  if not gas or not gas.ready or not A.finite(gas.time) or gas.time>now or now-gas.time>4 or not A.finite(gas.volume) then return reject('GAS_UNQUALIFIED') end
- result.gasVolume=gas.volume;result.gasCapacity=gas.capacity
+ result.gasVolume=gas.volume
  if not p or not A.finite(s.pressure) or s.pressure<C.pressureMin or not up or not health or health.gyroFault
   or health.blockDrive or health.degraded or not A.finite(health.time) or health.time>now or now-health.time>C.healthTimeout then return reject('PHYSICS_OR_HEALTH_UNQUALIFIED') end
  if not bearings or not A.finite(bearings.time) or now<bearings.time or now-bearings.time>=C.bearingMaxAge or not bearings.rows then return reject('BEARING_BATCH_UNQUALIFIED') end

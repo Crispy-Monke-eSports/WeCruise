@@ -464,7 +464,7 @@ function E.pollBearings()
  return E.bearingState
 end
 function E.setGas(g,s,stillValid,refresh,reconcile,generation)
- local measured={}
+ local measured,new={},{}
  local list=H.burnerNames();local state={time=os.clock(),count=#list,targetsAt500=0,knownFill=0,filled=0,tracking=0,rows={},zones={},degraded=false,ready=false,fault=false,issues={}}
  local jobs={}
  local full=not chamberValidation.time or state.time-chamberValidation.time>=10 or reconcile~=nil
@@ -472,13 +472,13 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  local representatives={};for _,key in ipairs(Z.order) do representatives[Z.zones[key].names[1]]=true end
  state.fullChamberPoll=full and true or false
  local function issue(n,msg) state.fault=true;state.issues[#state.issues+1]=n..': '..msg end
- if #list~=C.burnerCount then issue('Burners',#list..'/'..C.burnerCount..' connected') end
+ if #list<C.burnerCount then issue('Burners',#list..'/'..C.burnerCount..' connected') end
  for _,key in ipairs(Z.order) do state.zones[key]={commanded=0,count=0,capacity=Z.zones[key].capacity} end
  for _,n in ipairs(list) do
   local bn=n;jobs[#jobs+1]=function()
    local row={name=bn,started=os.clock()};state.rows[bn]=row
    local ok,err=pcall(function()
-    local key=assert(Z.lookup[bn],'unexpected burner name');row.zone=key
+    local key=Z.lookup[bn];if not key then state.rows[bn]=nil;new[bn]=row;return H.burnerChamber(bn,row) end;row.zone=key
     local pending=pendingGas[bn]
     local function validTarget(value) return A.finite(value) and value>=0 and value<=C.gasMax end
     H.burner(bn,row,function(target)
@@ -492,7 +492,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
       end
      end
     end,function(target)return validTarget(target) and (not pending or target==pending.target) end,full or representatives[bn]==true)
-    if row.sharedStarted and row.capacity~=nil then assert(Z.validCapacity(row.capacity),'invalid balloon capacity') end
+    if row.sharedStarted and row.capacity~=nil then assert(Z.okCap(row.capacity),'invalid balloon capacity') end
     assert(row.attached~=false,'no balloon');assert(row.active~=false or row.target==0,'inactive burner')
     assert(not A.finite(row.signal) or row.signal>0,'no redstone signal')
     if row.signal~=15 or type(row.attached)~='boolean' or type(row.active)~='boolean' or (row.sharedStarted and (not A.finite(row.volume) or not A.finite(row.volumeTarget))) then state.degraded=true end
@@ -503,7 +503,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
  parallelJobs(jobs)
  for _,key in ipairs(Z.order) do
   local spec=Z.zones[key];local shared
-  local function valid(r) return r and not r.error and Z.validCapacity(r.capacity) and A.finite(r.volume) and A.finite(r.volumeTarget) end
+  local function valid(r) return r and not r.error and Z.okCap(r.capacity) and A.finite(r.volume) and A.finite(r.volumeTarget) end
   for _,n in ipairs(spec.names) do local r=state.rows[n];if valid(r) then shared=r;break end end
   if not shared and not full then
    chamberValidation={}
@@ -619,7 +619,11 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
   end end
   z.commanded=math.min(sum,z.capacity);state.totalTarget=state.totalTarget+z.commanded
  end
- state.ready=not state.fault and state.knownFill==C.burnerCount and not state.degraded
+ for n,r in pairs(new) do local c,k=0
+  for _,z in ipairs(Z.order) do local v=state.zones[z] if r.volume==v.volume and r.volumeTarget==v.targetVolume then c=c+1;k=z end end
+  state.degraded=true;if c==1 then Z.adopt(n,k);Rec.event('gas.burner_adopted',{burner=n,zone=k}) else state.issues[#state.issues+1]=n..': zone?' end
+ end
+ state.ready=not state.fault and state.knownFill>=C.burnerCount and not state.degraded
  state.full=state.ready and state.volume~=nil and state.volume>=Z.capacity*0.98
  state.publishedAt=os.clock();state.measuredAt=state.time;E.gas=state;E.gasMin,E.gasMax,E.burnersAt500=state.min,state.max,state.targetsAt500
  E.cruiseReady=state.full==true

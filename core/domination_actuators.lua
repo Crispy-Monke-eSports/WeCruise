@@ -3,8 +3,6 @@
 
 local C=require('domination_config');local A=require('domination_math')
 local G={}
-local burners={}
-for _,zone in pairs(C.burnerZones) do for _,suffix in ipairs(zone.suffixes) do burners['ship_hot_air_burner_'..suffix]=true end end
 local function permitted(lease)
  if not lease then return true end
  local ok,valid=pcall(lease);return ok and not not valid
@@ -61,7 +59,7 @@ function G.stopMotor(name,lease)
  return result
 end
 function G.burner(name,target,lease)
- if not burners[name] or not integer(target) or target<0 or target>C.gasMax then return rejected('Invalid burner target') end
+ if not name:match(C.burnerPrefix) or not integer(target) or target<0 or target>C.gasMax then return rejected('Invalid burner target') end
  target=math.max(C.gasMinTarget,target)
  return apply(target,lease,function() local b=assert(peripheral.wrap(name),'missing burner');b.setTargetAmount(target) end)
 end

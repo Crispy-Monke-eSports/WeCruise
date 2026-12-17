@@ -1,4 +1,4 @@
--- Geometry-specific zone map from the 42-burner survey. MID_A forward, MID_B aft.
+-- Balloon zones; MID_A forward, MID_B aft.
 local A=require('domination_math');local C=require('domination_config');local V=require('domination_vertical')
 local Z={order=C.burnerZoneOrder,zones={},lookup={}}
 local function group(key,cap,suffixes)
@@ -8,13 +8,13 @@ end
 for _,key in ipairs(Z.order) do local spec=assert(C.burnerZones[key],'Missing burner zone '..key);group(key,spec.capacity,spec.suffixes) end
 Z.capacity=C.burnerCapacity
 local function caps() local q=Z.zones;return q.FORE.capacity,q.AFT.capacity,q.MID_A.capacity,q.MID_B.capacity end
-function Z.validCapacity(v) return A.finite(v) and v>0 end
--- Live sizes of rebuilt balloons
+function Z.adopt(n,k) local g=Z.zones[k];g.names[#g.names+1]=n;Z.lookup[n]=k end
+function Z.okCap(v) return A.finite(v) and v>0 end
 function Z.setCapacities(m)
- for _,k in ipairs(Z.order) do if not Z.validCapacity(m[k]) then return end end
+ for _,k in ipairs(Z.order) do if not Z.okCap(m[k]) then return end end
  local changed;local t=0
  for _,k in ipairs(Z.order) do local g=Z.zones[k];local v=math.min(m[k],#g.names*C.gasMax)
-  if g.capacity~=v then changed=changed or {};changed[k]={from=g.capacity,to=v,measured=m[k]} end
+  if g.capacity~=v then changed=changed or {};changed[k]={g.capacity,v} end
   g.capacity=v;t=t+v
  end
  Z.capacity=t;return changed
@@ -130,6 +130,7 @@ function Z.departureGasStep(s,g,diag,previous,dt,step,projected)
  return trim,filtered
 end
 Z.validDiag=V.controlDiag
+local function held(state) local m=0;for _,k in ipairs(Z.order) do local z=state.zones[k];if not z or not A.finite(z.volume) then return end;m=m+z.volume end;return m end
 function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end
  local mode=g and g.testActuation and require('domination_test_flight').gasMode(g.testActuation)
@@ -190,12 +191,7 @@ function Z.plan(state,s,g,diag,previous,dt)
   filtered=filtered+(effort-filtered)*dt/(4+dt)
   step=A.clamp(C.gasFineCollectiveGain*filtered,-C.gasFineRate,C.gasFineRate)
   if math.abs(filtered)<.5 then step=0 end
-  local measured=0
-  for _,key in ipairs(Z.order) do
-   local zone=state.zones[key];local vol=zone and zone.volume
-   if not A.finite(vol) then measured=nil;break end
-   measured=measured+vol
-  end
+  local measured=held(state)
   if measured and not state.degraded and mode=='ARRIVAL' then
    local lead=C.gasFineRate*C.gasInterval
    if step>0 then step=math.min(step,math.max(0,measured+lead-total)/dt)
@@ -259,8 +255,7 @@ function Z.plan(state,s,g,diag,previous,dt)
  elseif not coordinated then offload=nil end
  if protectLift then
   offload=math.max(0,offload or 0)
-  local measured=0
-  for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
+  local measured=held(state)
   step=math.max(0,step)
   if needsLift and not g.radarClimbBlocked then
    step=math.max(step,math.min(C.gasOffloadRate,C.gasFineCollectiveGain*math.max(1,A.finite(shortfall) and shortfall or 0)))
@@ -268,8 +263,7 @@ function Z.plan(state,s,g,diag,previous,dt)
   if measured and not state.degraded and not g.radarClimbBlocked then step=math.max(step,math.min(C.gasOffloadRate,math.max(0,measured-total)/dt)) end
  end
  if coordinated or g.recoveryArrestOnly or protectLift then
-  local measured=0
-  for _,key in ipairs(Z.order) do local z=state.zones[key];if not z or not A.finite(z.volume) then measured=nil;break end;measured=measured+z.volume end
+  local measured=held(state)
   if measured and not state.degraded then
    local lead=C.gasOffloadLead
    if step<0 then step=math.max(step,-math.max(0,total-measured+lead)/dt)
