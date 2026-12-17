@@ -689,7 +689,7 @@ local function display()
    print(string.format('XYZ %.1f %.1f %.1f',st.x,st.y,st.z))
    print('Radar: '..st.radarKind..' | AGL '..B.num(st.groundClearance,'%.2f'))
    print('Burner targets (m3): '..B.num(st.gasMin,'%.0f')..' / '..B.num(st.gasMax,'%.0f'))
-   print('Burners '..B.num(st.burnerCount,'%.0f')..'/'..C.burnerCount..' | Gas '..B.num(st.gasVolume,'%.0f')..'/13500')
+   print('Burners '..B.num(st.burnerCount,'%.0f')..'/'..C.burnerCount..' | Gas '..B.num(st.gasVolume,'%.0f')..'/'..B.num(Z.capacity,'%.0f'))
    local z=st.gasZones or {};local fore,ma,mb,aft=z.FORE or {},z.MID_A or {},z.MID_B or {},z.AFT or {}
    print('F/MA/MB/A: '..B.num(fore.volume,'%.0f')..'/'..B.num(ma.volume,'%.0f')..'/'..B.num(mb.volume,'%.0f')..'/'..B.num(aft.volume,'%.0f'))
    print('Drive cap '..B.num(st.driveLimit,'%.0f')..' | Gyro '..B.num(st.gyroUse and st.gyroUse*100,'%.0f')..'%')

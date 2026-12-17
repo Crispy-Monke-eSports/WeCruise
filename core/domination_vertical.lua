@@ -83,7 +83,7 @@ function V.limits(s,y,arrival)
    and gaps.ready and A.finite(gaps.up) and gaps.up>15 and s.tilt<2 then
    local lift=A.clamp(reserve.headroom/4,0,1)
    if A.finite(reserve.observedAcceleration) and reserve.observedAcceleration>0 and s.vyWorld>.25
-    and A.finite(reserve.gasVolume) and reserve.gasVolume>=10000 then
+    and A.finite(reserve.gasVolume) and reserve.gasVolume>=(reserve.gasCapacity or 13500)/1.35 then
     climb=math.min(C.climbMax,climb+.15*lift)
    elseif s.vyWorld<.1 then
     climb=C.climbSpeed+(climb-C.climbSpeed)*lift

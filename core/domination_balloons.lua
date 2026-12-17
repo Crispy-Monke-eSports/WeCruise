@@ -7,6 +7,18 @@ local function group(key,cap,suffixes)
 end
 for _,key in ipairs(Z.order) do local spec=assert(C.burnerZones[key],'Missing burner zone '..key);group(key,spec.capacity,spec.suffixes) end
 Z.capacity=C.burnerCapacity
+local function caps() local q=Z.zones;return q.FORE.capacity,q.AFT.capacity,q.MID_A.capacity,q.MID_B.capacity end
+function Z.validCapacity(v) return A.finite(v) and v>0 end
+-- Live sizes of rebuilt balloons
+function Z.setCapacities(m)
+ for _,k in ipairs(Z.order) do if not Z.validCapacity(m[k]) then return end end
+ local changed;local t=0
+ for _,k in ipairs(Z.order) do local g=Z.zones[k];local v=math.min(m[k],#g.names*C.gasMax)
+  if g.capacity~=v then changed=changed or {};changed[k]={from=g.capacity,to=v,measured=m[k]} end
+  g.capacity=v;t=t+v
+ end
+ Z.capacity=t;return changed
+end
 local centers=C.balloonCentroids
 local endLever=centers.FORE[3]-centers.AFT[3]
 Z.geometricLever=(centers.MID_A[3]-centers.MID_B[3])/endLever
@@ -42,25 +54,26 @@ end
 
 function Z.allocate(total,trim,reserve)
  total=A.clamp(total,0,Z.capacity)
- local v=total*5147/Z.capacity;local mid=total*1603/Z.capacity
+ local cf,ca,cA,cB=caps();local T=Z.capacity
+ local f,a,mid=total*cf/T,total*ca/T,math.min(total*(cA+cB)/2/T,cA,cB)
  local cut=0
  if reserve and reserve>0 then
-  cut=math.min(reserve,math.max(0,math.min(math.abs(trim),C.gasPitchMax)-(5147-v)),math.max(0,v-2573.5))
-  v=v-cut
+  cut=math.min(reserve,math.max(0,math.min(math.abs(trim),C.gasPitchMax)-math.min(cf-f,ca-a)),math.max(0,math.min(f-cf/2,a-ca/2)))
+  f,a=f-cut,a-cut
  end
- local room=math.min(v,5147-v,C.gasPitchMax)
+ local room=math.min(f,a,cf-f,ca-a,C.gasPitchMax)
  local bias=A.clamp(trim,-room,room)
- return {FORE=v-bias,MID_A=mid,MID_B=mid,AFT=v+bias},bias,2*cut
+ return {FORE=f-bias,MID_A=mid,MID_B=mid,AFT=a+bias},bias,2*cut
 end
 function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  total=A.clamp(total,0,Z.capacity)
- local endCap,midCap=Z.zones.FORE.capacity,Z.zones.MID_A.capacity
- local e0,m0=total*endCap/Z.capacity,total*midCap/Z.capacity
+ local cf,ca,cA,cB=caps();local T=Z.capacity
+ local f0,a0,m0,n0=total*cf/T,total*ca/T,total*cA/T,total*cB/T
  local lever=A.clamp(effectiveLever or C.gasMidLever or Z.geometricLever,0.05,0.95)
- local maxEnd,maxMid=C.gasPitchMax,A.clamp(C.gasMidTrimMax or 250,0,midCap/2)
- local er=math.min(e0,endCap-e0,maxEnd);local mr=math.min(m0,midCap-m0,maxMid)
- local em=er+math.min(math.max(0,e0-endCap/2),maxEnd-er)
- local mm=mr+math.min(math.max(0,m0-midCap/2),maxMid-mr)
+ local maxEnd,maxMid=C.gasPitchMax,A.clamp(C.gasMidTrimMax or 250,0,math.min(cA,cB)/2)
+ local er=math.min(f0,a0,cf-f0,ca-a0,maxEnd);local mr=math.min(m0,n0,cA-m0,cB-n0,maxMid)
+ local em=er+math.min(math.max(0,math.min(f0-cf/2,a0-ca/2)),maxEnd-er)
+ local mm=mr+math.min(math.max(0,math.min(m0-cA/2,n0-cB/2)),maxMid-mr)
  local t=math.min(math.abs(trim),maxEnd);local sign=trim<0 and -1 or 1
  local budget=A.clamp(reserve or 0,0,C.gasReservePerEnd)
  local function interval(q,b)
@@ -81,7 +94,7 @@ function Z.allocateIndependent(total,trim,reserve,effectiveLever)
  local e=math.max(0,t-lever*m)
  local ce,cm=math.max(0,e-er),math.max(0,m-mr)
  e,m=e*sign,m*sign
- return {FORE=e0-ce-e,MID_A=m0-cm-m,MID_B=m0-cm+m,AFT=e0-ce+e},e+lever*m,2*(ce+cm),e,m,ce,cm
+ return {FORE=f0-ce-e,MID_A=m0-cm-m,MID_B=n0-cm+m,AFT=a0-ce+e},e+lever*m,2*(ce+cm),e,m,ce,cm
 end
 function Z.targets(key,volume)
  local g=Z.zones[key];local n=#g.names;local total=A.clamp(A.round(volume),0,math.min(g.capacity,n*C.gasMax))

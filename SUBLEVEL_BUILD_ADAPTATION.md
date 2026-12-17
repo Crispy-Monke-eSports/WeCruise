@@ -14,4 +14,6 @@ Den gällande källan är [världssavens inventering 2026-12-10](docs/hardware/l
 
 ## Uppdatering
 
+Ballongstorlek anpassas automatiskt: kärnan läser varje kammares kapacitet live och fördelar gas, trim och full fyllning efter den. Ändras bara storleken behöver ingenting uppdateras. Flyttas en ballong långt, byts brännare eller ändras zonindelningen gäller fortfarande stegen nedan, inklusive `balloonCentroids` och `burnerZones`.
+
 Efter ändrad konstruktion: ersätt inventering, block- och rotorprofiler och berörda konfigurationsmappningar; kör dataverifieringen och regressionstesterna, sedan säkra prov i spelet. Se [CALIBRATION.md](CALIBRATION.md). Inga äldre fysiska profiler är gällande parallellt.
