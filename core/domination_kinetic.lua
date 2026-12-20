@@ -106,7 +106,7 @@ function K.commandInterval(m,history,revision,from,now,name)
   or not A.finite(m.started) or not A.finite(m.finished or m.readFinished)
   or m.started>now or (m.finished or m.readFinished)>now or now-m.started>C.capabilityMaxAge
   or not A.finite(from) or not A.finite(revision) or revision<0 or revision%1~=0 then return nil,'SOURCE_STALE_OR_INVALID' end
- local cap=C.liftSign[name] and C.liftMax or name=='T1' and C.sideMax or C.mainMax
+ local cap=C.liftSign[name] and C.collisionLiftMax or name=='T1' and C.sideMax or C.mainMax
  local function valid(v) return A.finite(v) and math.abs(v)<=cap and (not C.liftSign[name] or v*C.liftSign[name]>=0) end
  if not valid(m.target) or not valid(m.expected) then return nil,'TARGET_UNKNOWN' end
  local lo,hi=m.expected,m.expected

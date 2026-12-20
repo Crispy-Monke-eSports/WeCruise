@@ -254,6 +254,8 @@ if fixedSuite then
  missingRadar='ship_radar_aft_0';run(3);check(targets.M1<0 and status.destination.z==50000,'missing aft radar does not stop airborne cruise')
  missingRadar=nil;run(15);check(targets.M1<0,'restored aft radar releases hold')
  obstacleKind='terrain';obstacle=110;run(1);check(status.avoidanceStage=='BRAKE' and status.destination.z==50000 and noDrive(),'terrain starts bounded detour with same route')
+ for n,sign in pairs(C.liftSign) do check(targets[n]*sign>=64,'detour lift '..n) end
+ for i=1,connected do check(gas[i]==500,'immediate detour burner '..i) end
  run(4);check(status.avoidanceStage=='TURN_OUT' and targets.M1~=targets.M2,'settled ship commands yaw before detour')
  missingRadar='ship_radar_port_1';run(3);check(noDrive() and status.destination.z==50000,'missing side radar stops detour turn')
  missingRadar=nil;check(command('cancel-detour','hold'),'a Bridge can cancel detour');run(3);check(not status.avoidanceStage and not status.destination and noDrive(),'hold cancels detour and authorization')

@@ -1,6 +1,6 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local R=require('domination_radar');local T=require('domination_test_flight');local F=require('domination_flight_manager');local X=require('domination_blackbox')
-local s={x=433,z=63,y=185,time=1,dt=.1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vxWorld=0,vyWorld=0,vzWorld=0,pressure=1,q={w=1,x=0,y=0,z=0},pivot={20481039.5,118.854527,20485128.5},unitScale=true}
+local s={x=433,z=63,y=C.cruiseY,time=1,dt=.1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,speed=0,vxWorld=0,vyWorld=0,vzWorld=0,pressure=1,q={w=1,x=0,y=0,z=0},pivot={20481039.5,118.854527,20485128.5},unitScale=true}
 local function scan()
  local rows={};for n,p in pairs(R.layout)do local down=n:match('^down');rows[n]={raw=down and 100+p[2]-.01 or 256,range=256,kind=down and 'terrain' or 'NO RETURN'} end
  s.radar=R.project(s,rows);s.physics={time=s.time,mass=C.referenceMass,inertia={{1,0,0},{0,C.referenceYawInertia,0},{0,0,1}}}
@@ -64,7 +64,7 @@ assert(saved:resume(s) and saved:view().testFlight.stage=='REVALIDATE' and saved
 saved:hold(s,'operator HOLD',true);assert(not saved:view().testFlight and not saved:contract().movementAuthorized)
 -- Drive the rest of the staged test with synthetic observations. This
 -- checks state transitions, not a simulator or measured performance.
-s.y=185;s.x,s.z=433,63;s.heading=0;scan()
+s.y=C.cruiseY;s.x,s.z=433,63;s.heading=0;scan()
 m={dest=T.base(),testFlight=T.new(s),depart={x=s.x,z=s.z,y=s.y,heading=0},reserveReady=true,phase='DEPART'}
 step()
 for i=1,4 do
@@ -91,11 +91,11 @@ step();assert(m.testFlight.stage=='NAV_CRAB');g=step();assert(g.localTranslation
 s.x=m.testFlight.nav.x;s.z=m.testFlight.nav.z;step();assert(m.testFlight.stage=='NAV_TURN')
 s.heading=math.deg(math.atan2(m.testFlight.nav.x-s.x,m.testFlight.nav.z-s.z))%360;s.q={w=math.cos(math.rad(s.heading)/2),x=0,y=math.sin(math.rad(s.heading)/2),z=0}
 step();assert(m.testFlight.stage=='NAV_FORWARD');s.x=m.testFlight.nav.x;s.z=m.testFlight.nav.z;step();assert(m.testFlight.stage=='UP' and #m.testFlight.navResults==2)
-g=step();assert(g.y==240 and g.climbLimit>C.climbMax)
-s.y=240;step();assert(m.testFlight.stage=='DOWN')
-g=step();assert(g.y==165 and g.descentLimit>C.descentMax)
-s.y=165;step();assert(m.testFlight.stage=='TRIAL_PREP' and #m.testFlight.results==4)
-s.y=185;step();assert(m.testFlight.stage=='FULL_FORWARD')
+g=step();assert(g.y==C.cruiseY+55 and g.climbLimit>C.climbMax)
+s.y=g.y;step();assert(m.testFlight.stage=='DOWN')
+g=step();assert(g.y==C.cruiseY-20 and g.descentLimit>C.descentMax)
+s.y=g.y;step();assert(m.testFlight.stage=='TRIAL_PREP' and #m.testFlight.results==4)
+s.y=C.cruiseY;step();assert(m.testFlight.stage=='FULL_FORWARD')
 -- Pulse proceeds even at an attitude that would stop an ordinary flight.
 s.tilt=30;s.yawRate=15;g=step();assert(g.testStage=='FULL_FORWARD')
 -- End full forward at the fixed timeout; brake immediately at attained speed.
@@ -118,7 +118,7 @@ local loaded={collective=56,saturated=true}
 assert(T.step(m,s,full,loaded,s.time) and m.testFlight.stage=='UP')
 s.time=229;scan();T.step(m,s,full,loaded,s.time);assert(m.testFlight.stage=='UP')
 s.time=231;scan();g=T.step(m,s,full,loaded,s.time)
-assert(m.testFlight.stage=='DOWN' and g.y==165 and m.testFlight.verticalResults[1].reason=='ALTITUDE_PLATEAU')
+assert(m.testFlight.stage=='DOWN' and g.y==C.cruiseY-20 and m.testFlight.verticalResults[1].reason=='ALTITUDE_PLATEAU')
 assert(m.testFlight.verticalResults[1].bestY==224.5 and m.testFlight.verticalResults[1].gasVolume==13500)
 -- Progress resets the plateau timer even if movement is extremely slow.
 s.time=300;s.y=220;scan();m.testFlight=T.new(s);m.testFlight.stage='UP';m.testFlight.y=240
@@ -176,16 +176,16 @@ T.step(comparison,s,gas,loaded,s.time)
 assert(comparison.testFlight.stage=='TURN' and comparison.testFlight.index==2 and comparison.testFlight.results[1].interrupted)
 assert(T.valid(comparison.testFlight))
 -- New campaigns skip the recorded comparisons and the first three destructive trials.
-s.x,s.z,s.y,s.time=433,63,185,1000;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0;scan()
+s.x,s.z,s.y,s.time=433,63,C.cruiseY,1000;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0;scan()
 radar.clearances=originalClearances
 local remaining={dest=T.base(),testFlight=T.new(s,true),depart={x=s.x,z=s.z,y=s.y,heading=s.heading},reserveReady=true,phase='DEPART'}
 assert(T.valid(remaining.testFlight) and remaining.testFlight.trial==9 and remaining.testFlight.repeatLowAltitude)
 T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.stage=='TRIAL_PREP')
 s.time=1001;scan();T.step(remaining,s,gas,diag,s.time);assert(remaining.testFlight.stage=='ROLL_PORT' and #remaining.testFlight.results==0)
--- After a drop, attempt to regain Y185; never wait indefinitely.
+-- After a drop, attempt to regain cruise altitude; never wait indefinitely.
 remaining.testFlight.stage='TRIAL_RECOVER';remaining.testFlight.trial=22;remaining.testFlight.stageSince=1001
 s.y=95;s.time=1012;scan();local climb=T.step(remaining,s,gas,diag,s.time)
-assert(remaining.testFlight.stage=='TRIAL_RECOVER' and climb.y==185 and climb.climbLimit>0)
+assert(remaining.testFlight.stage=='TRIAL_RECOVER' and climb.y==C.cruiseY and climb.climbLimit>0)
 s.time=1092;scan();T.step(remaining,s,gas,diag,s.time)
 assert(remaining.testFlight.stage=='TRIAL_RECOVER','extra time to regain altitude in repeat campaign')
 s.time=1182;scan();T.step(remaining,s,gas,diag,s.time)
@@ -193,7 +193,7 @@ assert(remaining.testFlight.stage=='TRIAL_PREP' and remaining.testFlight.trial==
 -- Verify the complete historic trial order, skipping previously successful
 -- power cuts and keeping loss-of-lift trials last.
 local order={9,10,11,12,13,14,15,19,20,21,22,18,23}
-s.y=185;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0
+s.y=C.cruiseY;s.speed=0;s.vyWorld=0;s.yawRate=0;s.tilt=0
 for i=1,#order-1 do
  remaining.testFlight.stage='TRIAL_RECOVER';remaining.testFlight.trial=order[i]
  remaining.testFlight.stageSince=s.time;scan()

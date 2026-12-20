@@ -55,7 +55,7 @@ end
 local function faultRecoveryGoal(p,ctx)
  if ctx.faultContact then
   local g=V.protect(p,{x=p.x,y=p.y,z=p.z,heading=p.heading,travel=true,radarAdvisory=true,climbLimit=0,descentLimit=0})
-  if g.emergencyBrake then return g end
+  if g.emergencyBrake then g.inhibitLift=true;g.collisionLift=nil;return g end
  end
  local y=A.finite(ctx.faultHoldY) and ctx.faultHoldY or p.y
  if not p.hasPoseInterval then
@@ -111,6 +111,7 @@ function S:evaluate(pose,intent,ctx,now)
  if g and g.manualOverride and not manual and safe and not safe.seaRecovery and not safe.recovery then
   safe=V.protect(pose,stopGoal(pose));reason('MANUAL_OVERRIDE_INHIBITED')
  end
+ if safe and (not ctx.movementAuthorized or ctx.holdPending or ctx.faultLatched or ctx.bootResume or ctx.recovery) then safe.inhibitLift=true;safe.collisionLift=nil end
  if safe then
   safe.manualOverride=manual and ctx.manualOverride or nil
   if manual then reason('MANUAL_OVERRIDE');safe.noTranslate=nil end
@@ -196,6 +197,7 @@ function S.valid(d,pose,generation,now,health,out)
    end
   end
   if not safe then return false,'NO_SAFE_GOAL' end
+  if d.goal.collisionLift~=safe.collisionLift then return false,'COLLISION_LIFT' end
   if d.goal.arrivalVerticalOnly and not safe.arrivalVerticalOnly then return false,'ARRIVAL_VERTICAL_LEASE' end
   if not d.goal.radarHold and safe.radarHold then return false,'RADAR_HOLD' end
   if not d.goal.rotationBlocked and safe.rotationBlocked then return false,'ROTATION_BLOCKED' end
@@ -277,6 +279,7 @@ function S.gasValid(pose,original,latest,g,ctx,now,increasing,correcting)
   or not g or g.testActuation) then return false end
  local safe=S.gasGoal(pose,latest,ctx,now)
  if not safe or not g then return false end
+ if safe.collisionLift or g.collisionLift then return safe.collisionLift and g.collisionLift and increasing~=false end
  if safe.testActuation~=g.testActuation then return false end
  if g.testActuation then return true end
  if increasing==false and safe.motionConstraint=='CAPABILITY_INTERVAL' then return false end

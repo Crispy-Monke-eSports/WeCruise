@@ -85,6 +85,7 @@ local function machine(role)
    if n=='domination_blackbox' and m.readable then body='-- wecruise-checkpoint-readable: '..m.readable..'\nreturn {}\n' end
    if m.mode=="syntax" and i==1 then body="!!" end
    if m.mode=="dependency" and i==1 then body="require('domination_missing'); "..body end
+   if m.pad and n~='domination_bus' then body=body..string.rep(' ',m.pad-#body) end
    contents[name]=body
    list[#list+1]={name=name,path=role.."/"..name,type="file",size=#body,sha=A}
   end
@@ -182,6 +183,16 @@ local function machine(role)
  end
 
  return m
+end
+do
+ local large=machine('core')
+ large.pad=80000 -- 13 role files plus the shared bus, just below 1 MiB.
+ local ok,why=large.boot('ok',A);check(ok,tostring(why))
+ check(large.launches[1][1]==A,'larger package installed')
+ large.pad=81000
+ ok,why=large.boot('ok',B);check(ok,tostring(why))
+ check(large.launches[1][1]==A and not large.fs.exists(large.root..'/'..B..'/.ready'),'oversize update keeps confirmed package')
+ ok,why=large.boot('offline');check(ok and large.launches[1][1]==A,'large package validates offline')
 end
 local m=machine("audio");m.requirePrevious=true
 local function boot(mode,head,expected)

@@ -12,7 +12,7 @@ local function validConfig()
  local seen={}
  for _,n in ipairs(names) do local id=C.motors[n];assert(A.finite(id) and id>=0 and id==math.floor(id) and not seen[id],'Invalid/duplicate motor ID '..n);seen[id]=true end
  for _,n in ipairs({'S1','S2','S3','S4'}) do assert(math.abs(C.liftSign[n])==1,'Invalid lift sign '..n) end
- assert(C.liftMin>=0 and C.liftMin<C.liftLow and C.liftLow<=C.liftNeutral and C.liftNeutral<=C.liftHigh and C.liftHigh<=C.liftMax and C.liftMax<=256,'Invalid lift limits')
+ assert(C.liftMin>=0 and C.liftMin<C.liftLow and C.liftLow<=C.liftNeutral and C.liftNeutral<=C.liftHigh and C.liftHigh<=C.liftMax and C.liftMax<=C.collisionLiftMax and C.collisionLiftRPM>=C.liftMin and C.collisionLiftRPM<C.collisionLiftMax and C.collisionLiftMax<=256,'Invalid lift limits')
  assert(C.motorTolerance>=0 and C.motorSettle>=0 and C.motorMismatchDwell>0 and C.motorMismatchPolls>=2 and C.driveLossDwell>0,'Invalid motor verification limits')
  assert(C.mainMax>0 and C.mainMax<=256 and C.yawMax>=0 and C.alignYawMax>=0 and C.alignYawMax<=256 and C.sideMax<=256 and C.thrustExponent>0,'Invalid motor limits')
  if C.gasIndependentZones then
@@ -73,7 +73,8 @@ local function derate(snapshot,now)
  end
  snapshot.stressCaps=calibration:effectiveCaps(stressCaps)
 end
-local function apply(out,refresh,lease,experiment,stop)
+local pendingGas,boosting={},false
+local function apply(out,refresh,lease,experiment,stop,boost)
  local jobs,errors={},{};local stale=false
  local function valid()
   if not lease then return true end
@@ -98,7 +99,7 @@ local function apply(out,refresh,lease,experiment,stop)
     rows[entry.revision%C.capabilityJournalSize]=entry;commandEpoch=commandEpoch+1
     local result
     if safeZero then result=Gateway.stopMotor(motor,lease)
-    else result=Gateway.motor(motor,target,lease,experiment) end
+    else result=Gateway.motor(motor,target,lease,experiment,boost) end
     local ok,err=result.ok,result.error;writing[motor]=nil
     if entry then entry.pending=false;entry.ok=ok;entry.attempted=result.attempted;entry.stale=result.stale;entry.finished=result.finished or os.clock();commandEpoch=commandEpoch+1 end
     if result.stale then stale=true end
@@ -126,6 +127,19 @@ local function apply(out,refresh,lease,experiment,stop)
     elseif not prior or math.abs(prior)<C.bearingDemandMin or prior*target<0 then bearingSince[motor]=changedAt[motor] end
     if not ok then E.cmd[motor]=nil;errors[#errors+1]=motor..': '..tostring(err) end
     Rec.record('motors',{motor=motor,requested=target,prior=prior,commanded=E.cmd[motor],revision=revisions[motor],started=result.started,finished=changedAt[motor],ok=ok,attempted=result.attempted,stale=result.stale,error=not ok and tostring(err) or nil,readback=result.readback,stopRetried=result.stopRetried,verified=result.verified,writeAccepted=result.writeAccepted,verificationUnavailable=result.verificationUnavailable},result.stale or not ok)
+   end
+  end
+ end
+ -- Issue the first fill with the motors, ahead of the slower gas poll.
+ local start=boost and not boosting
+ boosting=boost
+ if start then
+  E.gasPlan=nil
+  for _,name in ipairs(H.burnerNames()) do
+   jobs[#jobs+1]=function()
+    local result=Gateway.burner(name,C.gasMax,lease)
+    if result.ok and not result.stale then pendingGas[name]={target=C.gasMax,misses=0}
+    else boosting=false;Rec.event('gas.collision_retry',{burner=name,error=result.error}) end
    end
   end
  end
@@ -379,7 +393,7 @@ function E.update(s,g,lease,decision,generation)
  h.bearing=nil;h.rotorJournal=nil;h.rotorRevisions=nil -- independently recorded; never duplicate live journal in control rows
  diag.generation=generation
  local leaseReason
- local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end,h.capabilityValidUntil),diag.testOverride and diag.testActuation or nil)
+ local ok,err,stale=apply(out,false,allocationLease(healthSnapshot,out,lease,h.degraded,function(reason)leaseReason=reason end,h.capabilityValidUntil),diag.testOverride and diag.testActuation or nil,nil,diag.collisionLift)
  local observation=Replay.actuation(s,decision,h,diag,ok,stale,healthTime)
  local motion={verticalReference=diag.desiredV,referenceAcceleration=diag.components and diag.components.vertical and diag.components.vertical.referenceAcceleration}
  local prior=lastMotion;local elapsed=prior and s.time-prior.time
@@ -437,7 +451,6 @@ function E.performanceStatus(now,generation,s,ctx)
   caps=caps,overloadRecoverable=overload or nil,kineticRoom=knownKinetic and kinetic.room or nil,
   kineticPartial=knownKinetic and (kinetic.complete~=true or kinetic.provisional==true) or nil}
 end
-local pendingGas={}
 local chamberValidation={}
 function E.pollBearings()
  local started=os.clock();local commands=State.copy(E.cmd);local rev=State.copy(revisions);local inFlight=State.copy(writing)
@@ -485,6 +498,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
      assert(validTarget(target),'invalid target')
      if pending then
       row.expected=pending.target
+      if pendingGas[bn]~=pending then return end
       if target==pending.target then pendingGas[bn]=nil
       else
        pending.misses=pending.misses+1;row.mismatch=pending.misses
@@ -571,8 +585,8 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
    jobs={}
    for _,row in pairs(state.rows) do local r=row;jobs[#jobs+1]=function()
     local ok,err=pcall(function()
-     local target=plan.testActuation and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
-     if reconcile then
+     local target=(plan.collisionLift or plan.testActuation) and targets[r.name] or A.round(A.slew(r.target,targets[r.name],math.max(8,35*dt),1))
+     if reconcile and not plan.collisionLift then
       local vent=reconcile.rows[r.name]
       if not vent or r.target~=vent.target or plan.testActuation or g.radarClimbBlocked then return end
       target=math.min(target,vent.previous)
@@ -582,6 +596,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
      target=math.max(C.gasMinTarget,(g.recoveryFillOnly or plan.arrivalGasHold) and r.target or 0,target)
      local lease=stillValid and function()return stillValid(target>r.target,reconcile~=nil)end or nil
      if target==r.target then return end
+     if plan.collisionLift then pendingGas[r.name]=nil end
      if pendingGas[r.name] then superseded=true;return end
      if lease and not lease() then superseded=true;r.writeRejected=true;return end
      if target~=r.target and not pendingGas[r.name] then
@@ -593,6 +608,7 @@ function E.setGas(g,s,stillValid,refresh,reconcile,generation)
       if result.ok then
        r.changed=true
        if result.stale then
+        if target<C.gasMax then boosting=false end
         if target<r.target then
          state.staleVent=state.staleVent or {rows={},dt=dt}
          state.staleVent.rows[r.name]={target=result.target,previous=r.target}

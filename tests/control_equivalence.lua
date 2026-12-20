@@ -57,7 +57,7 @@ for i=1,1800 do
  end
  assert(b.pressureGain==y.pressureGain,'pressure gain unchanged')
  for n,rpm in pairs(x)do
-  local max=n=='T1' and C.sideMax or C.liftSign[n] and C.liftMax or C.mainMax
+  local max=n=='T1' and C.sideMax or C.liftSign[n] and (y.collisionLift and C.collisionLiftMax or C.liftMax) or C.mainMax
   assert(math.abs(rpm)<=max and (not C.liftSign[n] or rpm*C.liftSign[n]>=0),'normal actuator bound '..n)
  end
  if health.blockDrive or health.gyroFault then assert(x.M1==0 and x.M2==0 and x.T1==0,'fault fences propulsion') end

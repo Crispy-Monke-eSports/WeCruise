@@ -83,6 +83,16 @@ local function advisory(s,g)
   sweep=G.yawSweep(s,math.min(0,A.angle(g.heading,s.heading)),math.max(0,A.angle(g.heading,s.heading)))
  end
  local threat,threatGap,threatStop,limited,standOff
+ safe.sinkRisk=nil
+ if g.cruiseClearance then
+  local gaps=E.clearances(s)
+  local floor=gaps.ready and gaps.down and s.y-gaps.down+C.dynamicCruiseBuffer or s.y
+  if not gaps.fore or contacts.fore and contacts.fore<C.dynamicCruiseLookahead then floor=math.max(floor,s.y) end
+  safe.y=math.max(safe.y,math.min(C.guardY,floor))
+  if safe.y>s.y and g.y<=s.y and gaps.up and gaps.up>5 then safe.climbLimit=C.climbSpeed end
+  if safe.y>=s.y then safe.descentLimit=0
+  else safe.descentLimit=math.min(safe.descentLimit or 0,C.transitSinkMax) end
+ end
  local caps={fore=1000000,aft=1000000,port=1000000,starboard=1000000}
  for _,axis in ipairs({'fore','aft','port','starboard','up','down'}) do
   local gap=contacts[axis]
@@ -93,7 +103,7 @@ local function advisory(s,g)
    if vertical then
     local cap=P.stopSpeed(gap-2,decel,1)
     if axis=='up' then safe.climbLimit=math.min(safe.climbLimit or C.climbSpeed,cap);safe.radarClimbBlocked=cap==0 or nil;if cap==0 then safe.y=math.min(s.y,safe.y or s.y) end
-    else safe.descentLimit=math.min(safe.descentLimit or C.descentNear,cap);safe.radarDescentBlocked=cap==0 or nil;if cap==0 then safe.y=math.max(s.y,safe.y or s.y) end end
+    else safe.sinkRisk=v>.05 and gap<=stop+2 or nil;safe.descentLimit=math.min(safe.descentLimit or C.descentNear,cap);safe.radarDescentBlocked=cap==0 or nil;if cap==0 then safe.y=math.max(s.y,safe.y or s.y) end end
    else
     caps[axis]=P.stopSpeed(gap-5,P.navigationBrake(s,false,axis),C.brakeDelay);limited=axis
     if axis=='fore' then
@@ -138,12 +148,16 @@ local function maneuverCoast(s,g,reason)
  if not safe.emergencyBrake then safe.radarHoldReason=reason or 'MANEUVER_REVALIDATING';safe.safetyResult.reason=safe.radarHoldReason;safe.safetyResult.action='COAST_REVALIDATE' end
  return safe
 end
-function K.protect(s,g)
+local function headroom(s)
+ local up=E.clearances(s).up
+ return up and math.min(up,C.guardY-s.y)>4+P.stopDistance(math.max(0,s.vyWorld or 0,s.motionBounds and s.motionBounds.up or 0),C.climbBrake*P.factor(s),C.ceilingBrake)
+end
+local function protect(s,g)
  if not g then return g end
  if g.maneuverCoast then return maneuverCoast(s,g,g.radarHoldReason) end
  if g.balloonFill and not g.seaRecovery and not g.recovery and not g.arrivalAligned then
-  local safe=advisory(s,g);local gaps=E.clearances(s);local room=4+P.stopDistance(math.max(0,s.vyWorld or 0),C.climbBrake*P.factor(s),C.ceilingBrake)
-  safe.balloonFillBlocked=not A.finite(gaps.up) or gaps.up<=room or C.guardY-s.y<=room or safe.radarClimbBlocked or safe.emergencyBrake or nil
+  local safe=advisory(s,g)
+  safe.balloonFillBlocked=not headroom(s) or safe.radarClimbBlocked or nil
   if safe.balloonFillBlocked then safe.radarClimbBlocked=true;safe.climbLimit=0;safe.y=math.min(safe.y or s.y,s.y) end
   return safe
  end
@@ -615,6 +629,24 @@ function K.protect(s,g)
   if contact.emergencyBrake then return contact end
   safe.emergencyBrake=false;safe.noTranslate=true;safe.coastHold=true;safe.descentLimit=0
   safe.safetyResult.level='LIMITED';safe.safetyResult.action='COAST_REVALIDATE'
+ end
+ return safe
+end
+function K.protect(s,g)
+ local safe=protect(s,g)
+ if not safe then return end
+ safe.collisionLift=nil
+ local r=safe.safetyResult
+ local axis=r and r.axis
+ local risk=safe.emergencyBrake and axis and axis~='up' and (axis~='down' or (s.vyWorld or 0)<-.05) and A.finite(r.available) and A.finite(r.required) and r.available<=r.required
+ if not (risk or safe.sinkRisk or safe.terrainBrake) or g.inhibitLift or safe.radarClimbBlocked or g.testStage or g.testActuation or g.measurementStage or g.manualOverride or g.recovery or g.recoveryHold or g.arrivalAligned then return safe end
+ if not headroom(s) then return safe end
+ for n,hit in pairs(s.radar.hits or {}) do
+  local dir=G.group(n)
+  if (hit.kind=='terrain' or hit.kind=='ship') and (risk and dir==axis or safe.sinkRisk and dir=='down' or safe.terrainBrake and dir=='fore' and hit.kind=='terrain') then
+   safe.collisionLift=true;safe.descentLimit=0;safe.y=math.max(s.y,safe.y or s.y)
+   break
+  end
  end
  return safe
 end

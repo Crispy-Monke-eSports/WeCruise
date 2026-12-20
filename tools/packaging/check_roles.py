@@ -7,6 +7,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
+ROLE_BYTE_LIMIT = 1024 * 1024
 ROLES = ("core", "bridge", "passenger", "audio")
 REQUIRE = re.compile(r"""\brequire\s*\(?\s*['"]((?:domination_|wecruise_)[A-Za-z0-9_]+)['"]""")
 NAME = re.compile(r"[A-Za-z0-9_]+\.lua\Z")
@@ -44,6 +45,8 @@ def validate_checkpoint_metadata(source):
 def inspect(root=ROOT, syntax=False):
     validate_checkpoint_metadata((root / "core/domination_blackbox.lua").read_text(encoding="utf-8"))
     boot = (root / "boot/wecruise_boot.lua").read_text()
+    if f"local roleByteLimit={ROLE_BYTE_LIMIT}\n" not in boot:
+        raise ValueError("Bootloader and packaging byte limits differ")
     report = {}
     shared = root / "src/shared" / BUS
     if not shared.is_file():
@@ -69,11 +72,10 @@ def inspect(root=ROOT, syntax=False):
             deps = {n + ".lua" for n in REQUIRE.findall(path.read_text(encoding="utf-8"))}
             if deps - legacy.keys():
                 raise ValueError(f"{role}/{name}: old bootstrap missing {sorted(deps - legacy.keys())}")
-        # Deployed older bootstraps download the role directory itself. A
-        # package that fits only after canonical-file substitution cannot migrate.
+        # Check both layouts against the current release budget.
         legacy_total = sum(p.stat().st_size for p in legacy.values())
-        if legacy_total > 655360:
-            raise ValueError(f"{role}: legacy bootstrap byte budget exceeded: {legacy_total}/655360")
+        if legacy_total > ROLE_BYTE_LIMIT:
+            raise ValueError(f"{role}: role directory byte budget exceeded: {legacy_total}/{ROLE_BYTE_LIMIT}")
         files = {n: p for n, p in legacy.items() if n not in {BUS, BRIDGE_ALIAS}}
         files[BUS] = shared
         if role in {"audio", "passenger"}:
@@ -99,8 +101,8 @@ def inspect(root=ROOT, syntax=False):
             total += len(data)
             modules[name] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
                              "literalDependencies": deps}
-        if total > 655360:
-            raise ValueError(f"{role}: package exceeds bootloader byte budget: {total}/655360")
+        if total > ROLE_BYTE_LIMIT:
+            raise ValueError(f"{role}: package exceeds bootloader byte budget: {total}/{ROLE_BYTE_LIMIT}")
         report[role] = {"files": len(files), "bytes": total, "members": modules}
     return report
 

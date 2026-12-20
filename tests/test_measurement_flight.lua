@@ -24,7 +24,7 @@ local function step(dt)
 end
 local q=m.testFlight
 step();assert(q.stage=='BAND')
-local heights={185,165,165,185}
+local heights={C.cruiseY,C.cruiseY-20,C.cruiseY-20,C.cruiseY}
 for i,y in ipairs(heights) do
  assert(q.stage=='BAND' and q.y==y and q.index==i)
  s.y=y
@@ -122,7 +122,7 @@ assert(#q.navResults==2 and #q.verticalResults==2 and #q.results==4 and not q.tr
 
 -- A descent to a lower test band is not authorized by target height alone.
 m=new();q=m.testFlight;s.y=C.cruiseY
-step();q.index=1;q.y=165;gaps.down=64
+step();q.index=1;q.y=C.cruiseY-20;gaps.down=64
 local stopped=step()
 assert(q.stage=='ABORT' and q.reason=='BAND_CLEARANCE' and stopped.emergencyBrake and stopped.descentLimit==0)
 assert(q.results[1].interrupted)
@@ -139,11 +139,11 @@ print('PASS: protected ABBA measurements, qualification, return, clearance and l
 -- It invalidates the attempt, not the mission or its clearance.
 local FM=require('domination_flight_manager');local M=require('domination_mission')
 local V=require('domination_vertical');local H=dofile('tests/fixtures/fixed_flight.lua')
-local pose=H.pose({x=433.11,z=64.065,y=185.09,heading=168.5,time=500,speed=0,vyWorld=0,yawRate=.39,tilt=.22,poseValid=true,hasPoseInterval=true})
+local pose=H.pose({x=433.11,z=64.065,y=C.cruiseY+.09,heading=168.5,time=500,speed=0,vyWorld=0,yawRate=.39,tilt=.22,poseValid=true,hasPoseInterval=true})
 H.scan(pose,70);gaps={ready=true,up=200,down=96,fore=237,aft=240,port=233,starboard=233}
 local manager=FM.new();pose.yawRate=0;assert(manager:startTest(pose,'yaw-gap'));pose.yawRate=.39
 local mission=manager:snapshot();mission.phase='REALIGN';mission.testFlight=T.newMeasurement(pose);local yaw=mission.testFlight
-yaw.stage='YAW_AB';yaw.yawTrial=1;yaw.yawOrigin=0;yaw.yawResults={};yaw.yawProbe={started=420,target=170,entry={x=433,z=63,y=185},peakYaw=3,peakTilt=.3,overshoot=0,maxDrift=1,assistRPM=0};yaw.started=400;yaw.stageSince=420;yaw.heading=170;manager.store:publish(mission)
+yaw.stage='YAW_AB';yaw.yawTrial=1;yaw.yawOrigin=0;yaw.yawResults={};yaw.yawProbe={started=420,target=170,entry={x=433,z=63,y=C.cruiseY},peakYaw=3,peakTilt=.3,overshoot=0,maxDrift=1,assistRPM=0};yaw.started=400;yaw.stageSince=420;yaw.heading=170;manager.store:publish(mission)
 local original=M.step
 M.step=function(m,s,gas,diag,now)return T.step(m,s,gas,diag,now) end
 pose.brakeUnavailable=true

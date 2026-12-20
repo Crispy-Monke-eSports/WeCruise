@@ -17,7 +17,7 @@ return {
   MID_B={capacity=1603,suffixes={'0','port_0','starboard_0','1','port_1','starboard_1','2','port_2','starboard_2'}},
   AFT={capacity=5147,suffixes={'aft_0','aft_1','aft_2','aft_3','aft_port_0','aft_port_1','aft_port_2','aft_port_3','aft_starboard_0','aft_starboard_1','aft_starboard_2','aft_starboard_3'}},
  },
- bearings={}, -- optional legacy single-bearing map, not used for safety decisions
+ bearings={},
  bearingGroups={M1={'aft_port_1'},M2={'aft_starboard_2'},T1={'aft_port_0','aft_starboard_3'},
   S1={'fore_port_0','fore_port_1'},S2={'fore_starboard_0','fore_starboard_1'},
   S3={'aft_port_2','aft_port_3'},S4={'aft_starboard_0','aft_starboard_1'}},
@@ -33,7 +33,7 @@ return {
  bearingLayout={aft_port_0={3,13,-36},aft_port_1={10,13,-32},aft_port_2={25,12,-30},aft_port_3={25,14,-30},aft_starboard_0={-25,12,-30},aft_starboard_1={-25,14,-30},aft_starboard_2={-10,13,-32},aft_starboard_3={-3,13,-36},fore_port_0={25,12,30},fore_port_1={25,14,30},fore_starboard_0={-25,12,30},fore_starboard_1={-25,14,30}},
 
  thrustExponent=1,
- brakeAccel=0.45, emergencyBrakeAccel=0.60, brakeDelay=3, referenceSpeed=8, -- conservative service/emergency models; real trials 1.6-1.8 b/s^2
+ brakeAccel=0.45, emergencyBrakeAccel=0.60, brakeDelay=3, referenceSpeed=8,
  nativeAngular='auto',nativeLinear='auto',
  bodyStateMode='qualified',bodyStateMaxSkew=.10,bodyStateQualifyingSamples=3,
  bodyLinearAgreementFloor=.025,bodyLinearAgreementFraction=.05,bodyLinearAgreementCap=.08,
@@ -65,8 +65,8 @@ return {
  altitudeKp=0.25,verticalKp=12,verticalKi=1.2,verticalTrimMax=15,
 
  mainMax=256, sideMax=256, yawMax=40, alignYawMax=192, degradedMax=96,
- liftMin=1, liftMax=64, liftNeutral=48, liftLow=20, liftHigh=56,
- gasMinTarget=5,gasMax=500, -- surveyed burner controller minimum
+ liftMin=1, liftMax=64, collisionLiftRPM=64, collisionLiftMax=128, liftNeutral=48, liftLow=20, liftHigh=56,
+ gasMinTarget=5,gasMax=500,
  guardY=295,minY=-64,ceilingBrake=5,climbSpeed=0.6,
  seaLevelY=63,seaClearance=1,seaBrakeDelay=1,
  takeoffRise=5,takeoffClearance=6, minTravelClearance=3,
@@ -80,11 +80,11 @@ return {
  sensorTimeout=0.6,sensorRecoveryStable=3,sensorRecoveryTimeout=10,goalTimeout=0.8,healthInterval=0.5,healthTimeout=3,
  gasInterval=0.75,pressureInterval=1,physicsMaxAge=4,
  arrivalTilt=0.8,arrivalRate=0.6,arrivalMargin=0.0,
- cruiseY=185,fullBalloonDeparture=true,
+ cruiseY=180,fullBalloonDeparture=true,
  cruiseAltitudeEvidence=false,
  arrivalHeadingTolerance=1.5,arrivalYawRate=0.25,arrivalAlignDwell=3,arrivalAlignSpeed=0.25,arrivalAlignVertical=0.15,arrivalHoldLimit=0.10,
- arrivalHullClearance=1, -- minimum swept-hull clearance, in blocks
- arrivalTerrainTolerance=.5,arrivalConflictDwell=3, -- measurement uncertainty, never a reduction of the commanded hull margin
+ arrivalHullClearance=1,
+ arrivalTerrainTolerance=.5,arrivalConflictDwell=3,
  localManeuverDistance=8,localManeuverHeading=15,localManeuverSpeed=.35,localManeuverRPM=48,localSideRPM=256,localSideKp=800,localSideSlew=96,localSideYawMax=96,
  localSideFFPositive=430,localSideFFNegative=540,localSideReferenceFactor=.60,localSideFFBand=.05,
  localSideYawFF=-.23,localSideYawSlew=64,localSideYawTrimMax=24,
@@ -95,7 +95,7 @@ return {
  arrivalTargetLowerRate=.35,arrivalControlMargin=.20,gasGoalMatchTolerance=.75,gasControlMaxAge=.35,
  cruiseSpeedMargin=.25,cruiseSpeedIntegral=12,cruiseSpeedBiasMax=256,cruiseBiasRelease=80,
  maneuverSoftTilt=3,maneuverSoftRate=3,maneuverMinClearance=18,
- dynamicCruiseDistance=350,dynamicCruiseRolling=true,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
+ dynamicCruiseDistance=350,dynamicCruiseRolling=false,dynamicCruiseLookahead=100,dynamicCruiseBuffer=30,dynamicCruiseMinY=115,approachDescentDistance=60,approachDescentSpeed=2,
  approachCurveDistance=420,approachPlanningMax=900,approachCurveMinDistance=35,approachCurveRadius=32,approachCurveLookahead=10,
  approachCurveSpeed=1.6,approachCurveDriveMax=256,approachCurveMaxRatio=3.5,approachCurveMaxError=6,
  approachCurveMaxSpeed=5,approachFinalStraight=32,approachComfortDecel=.16,approachComfortAccel=.18,approachCaptureDistance=6,approachYawShare=.55,approachStraightMax=8,approachYawRPMPerRate=45,approachForwardRPMPerSpeed=36,
@@ -104,13 +104,13 @@ return {
  gasSinkLookahead=9,gasBrakeRise=450,gasBrakeCollective=53,gasBrakeMinStep=100,
  arrivalCorrectionEnter=.35,arrivalCorrectionExit=.20,arrivalCorrectionSettleSpeed=.08,
  emergencyBrakeFullSpeed=.6,emergencyBrakeReleaseSpeed=.15,
- radarRepeatVertical=.10,radarRepeatHorizontal=.20, -- detect reused terrain ranges during near-vertical movement
- arrivalVerifiedDwell=5,arrivalSettleTimeout=300, -- continuous central and hull evidence; bounded extra settling grace
+ radarRepeatVertical=.10,radarRepeatHorizontal=.20,
+ arrivalVerifiedDwell=5,arrivalSettleTimeout=300,
  searchRadius=24,searchSpacing=12,searchAttempts=8,searchSeconds=1200,searchCandidateSeconds=180,searchSpeed=.35,searchRPM=24,
  avoidEnabled=true,avoidSpeed=2,avoidLeg=120,avoidProgress=40,avoidSettle=2,
  avoidMaxAttempts=4,avoidTimeout=1200,avoidTurnTimeout=240,avoidMaxDistance=600,
  liftReserveCollective=52,liftReserveMinimum=2,liftReserveDwell=5,liftPlateauDwell=30,liftAltitudeReserve=15,
- departAltitudeTolerance=1.5, -- cruise settling only; terrain and all rate/reserve limits unchanged
+ departAltitudeTolerance=1.5,
  requireRadarDeparture=true,
  bearingDemandMin=20,bearingStopDegPerTick=0.3,bearingGrace=3,bearingStallDwell=3,
  bearingMaxAge=4,bearingRotationPerRPM=.3,bearingMinimumFraction=.5,

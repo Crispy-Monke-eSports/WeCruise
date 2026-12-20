@@ -1,7 +1,7 @@
 package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local M=require('domination_mission');local V=require('domination_vertical');local P=require('domination_performance')
 local H=dofile('tests/fixtures/fixed_flight.lua')
-local s=H.pose({x=0,z=0,y=185,time=1,heading=0,poseValid=true,hasPoseInterval=true,
+local s=H.pose({x=0,z=0,y=C.cruiseY,time=1,heading=0,poseValid=true,hasPoseInterval=true,
  pitchRate=0,rollRate=0,vyWorld=0,vxWorld=0,vzWorld=4,speed=4,dt=.1})
 H.scan(s,70)
 local d={x=0,z=700,heading=0,clearance=10}
@@ -37,10 +37,10 @@ local approach=M.new();assert(M.start(approach,d,s));approach.phase='ALT_HOLD';a
 M.resume(approach,s)
 assert(approach.phase=='ALT_HOLD' and approach.approachTransitY==120 and not approach.arrivalAligned)
 s.y=100;s.vyWorld=0;s.speed=0;s.vzWorld=0;s.liftReserve=nil;s.time=4;H.refresh(s)
+local fixed=C.dynamicCruiseRolling;C.dynamicCruiseRolling=true
 local rolling=M.new();assert(M.start(rolling,d,s));assert(rolling.departY<C.cruiseY,'long clear route must not select unnecessary high cruise')
-local fixed=C.dynamicCruiseRolling;C.dynamicCruiseRolling=false
-local high=M.new();assert(M.start(high,d,s));assert(high.departY==C.cruiseY,'optional fixed long-route policy selects standard altitude')
 C.dynamicCruiseRolling=fixed
+local high=M.new();assert(M.start(high,d,s));assert(high.departY==C.cruiseY,'default long-route policy selects standard altitude')
 s.y=185;s.time=5;H.refresh(s)
 local straight={x=0,z=700,y=185,heading=0,travel=true,fullCruise=true}
 s.radar.groups.port.distance=5

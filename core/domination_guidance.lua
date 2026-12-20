@@ -105,6 +105,9 @@ function G.approachTerrainFloor(s,plan,baseline)
  end
  return result
 end
+local function clearDescent(m)
+ m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+end
 local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
  local active=m.approachCurve
  if m.testFlight or m.avoid or m.avoidBlocked or m.arrivalReposition or m.localManeuver or (m.liftHold and not active) or parked or m.siteSearch then
@@ -152,8 +155,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachExecution=execution
   if execution.mode=='FALLBACK' then
    Path.releaseLeg(m,'TERMINAL','BOUNDED_FALLBACK');m.approachCurvePause=nil;m.approachCurveFailed=true;m.approachCurveRecoveryPending=nil
-   m.approachCurveReadySince=nil;m.approachPauseHard=nil;m.approachPauseY=nil;m.approachTransitY=nil
-   m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+   m.approachCurveReadySince=nil;m.approachPauseHard=nil;m.approachPauseY=nil;clearDescent(m)
    m.effectiveCruiseY=math.max(P.cruise(m),s.y)
    m.approachCurveAbortReason='RESOURCE_FALLBACK';m.phase='REALIGN';m.aligned=false;m.alignSince=nil
    return {x=s.x,z=s.z,y=s.y,heading=s.heading,brakeOnly=true,rotationBlocked=true,descentLimit=0,climbLimit=.35,
@@ -229,7 +231,7 @@ local function curvedApproach(m,s,d,dist,courseError,ground,floor,parked)
   m.approachCurveAbortReason='REPLANNED_'..mismatch;replanned=true
  end
  if dist<=C.approachCaptureDistance and s.speed<=.3 and math.abs(A.angle(m.arrivalHeading,s.heading))<=C.localManeuverHeading then
-  Path.releaseLeg(m,'TERMINAL','CAPTURE');m.approachExecution=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+  Path.releaseLeg(m,'TERMINAL','CAPTURE');m.approachExecution=nil;m.approachCurveComplete=true;m.approachCurveAbortReason=nil;clearDescent(m)
   m.phase='ALIGN';m.holdY=nil;m.arrivalAligned=false;m.arrivalAlignSince=nil;m.approachCapture=true;m.approachCaptureY=s.y;m.approachCaptureSince=s.time;return nil
  end
  if q.remaining<.5 and dist>C.approachCaptureDistance then return abort('TERMINAL_TRACK',true) end
@@ -402,7 +404,7 @@ local function departureCurve(m,s,d,dist,course,canDepart,gas,radarOK)
   local g=profile(s,{x=s.x,z=s.z,y=target,heading=s.heading,brakeOnly=true,rotationBlocked=true,
    departureCurvePaused=true,departureVertical=true,verticalCoordinated=true},false)
   if reason=='WAIT_LIFT_RESERVE' and gas and gas.ready and radarOK and canDepart and s.y<target-3 then g.climbLimit=math.min(g.climbLimit,.65);g.vlimit=g.climbLimit end
-  if full then g.maneuverCoast=true;g.balloonFill=true end
+  if full then g.maneuverCoast=true end
   g.descentLimit=0;return g
  end
  if not plan then
@@ -544,7 +546,7 @@ function G.navigate(M,m,s,gas)
   if radarOK then m.departRadarHold=nil end
   if m.balloonCruise=='FILL' then
    if m.balloonReady and canDepart and s.tilt<2 then
-    m.balloonCruise='CRUISE';m.effectiveCruiseY=math.min(C.guardY,math.ceil((s.y+math.max(0,s.vyWorld)*2)/2)*2);m.departY=m.effectiveCruiseY
+    m.balloonCruise='CRUISE';m.effectiveCruiseY=C.cruiseY;m.departY=C.cruiseY
     m.phase='CRUISE';m.liftHold=nil;m.departBraking=nil;m.aligned=true
    else
     m.departBlocker=m.balloonReady and 'CLEARANCE_OR_ATTITUDE' or 'BALLOON_FILL';m.message='Filling all balloons to capacity'
@@ -789,7 +791,7 @@ function G.navigate(M,m,s,gas)
    if m.approachTransitY and not g.transitDescent then profiled.descentLimit=0 end
    return profiled
   end
-  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.approachPrebrake=nil
+  m.phase='ALIGN';m.arrivalReposition=nil;m.arrivalRepositionY=nil;clearDescent(m)
  end
  return Arrival.step(M,m,s,g,d,dist,radar,ground,floor,target,seaLimited,validTarget,gap,parked,centerOK,centerReason)
 end

@@ -2,7 +2,7 @@ package.path='core/?.lua;'..package.path;math.atan2=math.atan2 or math.atan
 local C=require('domination_config');local G=require('domination_guidance');local M=require('domination_mission')
 local P=require('domination_performance');local R=require('domination_radar');local V=require('domination_vertical')
 local H=dofile('tests/fixtures/fixed_flight.lua')
-local s={x=0,z=0,y=185,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,
+local s={x=0,z=0,y=C.cruiseY,time=1,heading=0,tilt=0,pitch=0,roll=0,pitchRate=0,rollRate=0,yawRate=0,rate=0,
  speed=0,vyWorld=0,vxWorld=0,vzWorld=0,pressure=.65,dt=.1}
 local function scan(y) H.pose(s);H.scan(s,y or 70) end
 scan()

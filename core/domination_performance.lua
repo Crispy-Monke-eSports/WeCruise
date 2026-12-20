@@ -445,7 +445,7 @@ function P.update(m,s,gas,diag,floor,now)
  m.reserveSince,m.reservePauseAt,m.reserveLastAt=admission.since,admission.paused,admission.last
  m.reserveSeconds,m.reserveReady,m.reserveReason=admission.seconds,admission.ready,admission.reason
  if m.balloonCruise then m.plateauSince=nil;m.liftHold=nil;m.performance='FULL_BALLOON';return end
- local plateau=gasFresh and gas.full and diag and A.finite(diag.collective) and (diag.saturated or diag.collective>=C.liftReserveCollective) and math.abs(s.vyWorld)<=.08 and s.tilt<2 and s.speed<=.3
+ local plateau=gasFresh and gas.full and diag and not diag.collisionLift and A.finite(diag.collective) and (diag.saturated or diag.collective>=C.liftReserveCollective) and math.abs(s.vyWorld)<=.08 and s.tilt<2 and s.speed<=.3
  if plateau then m.plateauSince=m.plateauSince or s.time else m.plateauSince=nil end
  if m.plateauSince and s.time-m.plateauSince>=C.liftPlateauDwell then
   local r=s.radar

@@ -1,6 +1,16 @@
-# Full-balloon departure policy
+# Full-balloon departure and cruise
 
-Normal departures (excluding local precision relocation and measurement campaigns) command all surveyed balloon chambers to their capacities, without requiring the old dynamic Y115/Y185 target. Chamber volume must be freshly measured within one unit of each chamber capacity; a 98% aggregate or a burner target alone is not enough. Once full and safely clear of the ground, ordinary cruise/heading regulation takes over immediately; there is no altitude/collective dwell. Natural continued ascent is allowed and the coarse cruise reference tracks it. Full chamber targets are maintained until an approach/descent is planned, subject to roof/absolute ceiling clearance and ordinary hardware protection. Actual equilibrium altitude is not inferred solely from filling percentage; the ship may still be ascending. The existing per-burner rate limiter and write leases remain active. Local corrections and calibrated test profiles retain their previous altitude policies. Real integration tests with fixed-height mock gas are explicitly configured for the legacy mode, with a separate full-balloon regression using measured chamber volumes. No live flight has verified this mode. The preceding checkpoint regression compared decimal values for exact equality after Lua text serialization; tolerance corrected.
+Normal departures fill all four chambers to their measured capacities. Each chamber must be within one unit of full before release. At safe ground clearance, cruise and rolling turns can begin immediately. The cruise reference then returns to Y 180 and normal gas regulation takes over. The checkpoint value `CRUISE` preserves rolling departure guidance without commanding continuous fill.
+
+## Collision response
+
+The fast controller requests 500 m³ on each connected burner in the same batch as the motor commands. The gas loop checks readback and retains the individual targets while the risk persists. Reported chamber totals stay capped at physical capacity. The lift mixer reserves 64 rpm in the configured lift direction for each stabilizer and uses the range up to 128 rpm for pitch and roll. Hardware availability, stress limits, the shared kinetic budget and overhead stopping clearance still apply.
+
+Terrain avoidance retains the authorized destination. After the maneuver, fresh downward and forward clearance allow a return toward Y 180. The controller maintains a 30-block terrain buffer and limits the requested cruise descent to 0.8 blocks/s. Arrival guidance controls the final descent separately.
+
+## Configuration notes
+
+The legacy single-bearing map is optional. Safety decisions use bearing groups. Service and emergency braking coefficients are conservative compared with the recorded 1.6–1.8 blocks/s². The surveyed burner minimum is 5 m³. Arrival terrain tolerance represents measurement uncertainty and never reduces the minimum swept-hull clearance. Repeated radar ranges during vertical movement require freshness checks. Arrival dwell requires continuous central and hull evidence. Departure altitude tolerance only governs settling.
 
 ## Relocated core/domination_config.lua comments
 

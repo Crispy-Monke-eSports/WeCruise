@@ -133,6 +133,11 @@ Z.validDiag=V.controlDiag
 local function held(state) local m=0;for _,k in ipairs(Z.order) do local z=state.zones[k];if not z or not A.finite(z.volume) then return end;m=m+z.volume end;return m end
 function Z.plan(state,s,g,diag,previous,dt)
  if g then g=V.protect(s,g) end
+ if g and g.collisionLift then
+  local targets={}
+  for n in pairs(Z.lookup) do targets[n]=C.gasMax end
+  return targets,{collisionLift=true,total=Z.capacity,allocatedTotal=Z.capacity}
+ end
  local mode=g and g.testActuation and require('domination_test_flight').gasMode(g.testActuation)
  if mode=='HOLD' then return nil,previous or {} end
  if mode=='DRAIN' or mode=='FILL' then

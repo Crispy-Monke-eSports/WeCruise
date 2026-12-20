@@ -9,18 +9,19 @@ local m=M.new();assert(M.start(m,{x=0,z=5000,heading=0,clearance=1},s))
 local g=M.step(m,s,gas,{collective=48,saturated=false},s.time)
 assert(m.phase=='DEPART' and m.balloonCruise=='FILL' and g.balloonFill and not g.travel and not g.emergencyBrake)
 assert(not P.fullBalloons(gas,s.time),'98 percent is not 100 percent')
+local fill=g
 local targets,plan=Z.plan(gas,s,g,nil,nil,.75);assert(plan.fullBalloon and plan.total==C.burnerCapacity)
 local sum=0;for _,rpm in pairs(targets) do sum=sum+rpm end;assert(sum==C.burnerCapacity)
 for key,spec in pairs(C.burnerZones) do gas.zones[key].volume=spec.capacity;gas.zones[key].commanded=spec.capacity end
 gas.volume=C.burnerCapacity;gas.totalTarget=C.burnerCapacity
 s.time=s.time+.1;gas.time=s.time;H.refresh(s)
 g=M.step(m,s,gas,{collective=56,saturated=true},s.time)
-assert(m.phase~='DEPART' and g.travel and g.fullCruise and g.balloonFill and not g.emergencyBrake,'full measured volume releases cruise without fixed altitude or reserve dwell')
-assert(m.effectiveCruiseY<C.cruiseY,'observed height, not fixed Y185')
+assert(m.phase~='DEPART' and g.travel and g.fullCruise and not g.balloonFill and not g.emergencyBrake,'full measured volume releases cruise without reserve dwell')
+assert(m.effectiveCruiseY==180 and g.y==180,'target cruise altitude after fill')
 s.y=150;s.time=s.time+.1;gas.time=s.time;H.refresh(s);g=M.step(m,s,gas,{collective=48},s.time)
-assert(g.travel and g.balloonFill and m.effectiveCruiseY>=150,'full gas permits continuing ascent')
+assert(g.travel and not g.balloonFill and g.y==180 and V.goal(s,g)>0,'regulated ascent toward cruise height')
 s.y=C.guardY-1;s.time=s.time+.1;gas.time=s.time;H.refresh(s)
-local blocked=V.protect(s,g);assert(blocked.balloonFillBlocked and blocked.radarClimbBlocked and blocked.climbLimit==0,'ceiling still prevents further fill')
+local blocked=V.protect(s,fill);assert(blocked.balloonFillBlocked and blocked.radarClimbBlocked and blocked.climbLimit==0,'ceiling still prevents further fill')
 local _,ceilingPlan=Z.plan(gas,s,blocked,nil,nil,.75);assert(not ceilingPlan.fullBalloon,'blocked fill cannot produce full-capacity command')
 M.hold(m,s);assert(not m.balloonCruise)
 print('PASS: full measured chamber capacity releases ordinary cruise, ceiling guard and HOLD retained')
@@ -31,7 +32,7 @@ s=H.pose({x=1000,z=500,y=175.54,time=63.35,heading=90,poseValid=true,hasPoseInte
 H.scan(s,70);gas.time=s.time
 local ret=M.new();assert(M.start(ret,{x=433,z=63,heading=0,clearance=1},s))
 local rolling=M.step(ret,s,gas,{collective=48,saturated=false},s.time)
-assert(ret.balloonCruise=='CRUISE' and ret.departCurve and rolling.departureCurve and rolling.travel and rolling.balloonFill and rolling.radarAdvisory and not rolling.emergencyBrake,'full chambers and off-course bow select a moving departure curve')
+assert(ret.balloonCruise=='CRUISE' and ret.departCurve and rolling.departureCurve and rolling.travel and not rolling.balloonFill and rolling.y==180 and rolling.radarAdvisory and not rolling.emergencyBrake,'full chambers and off-course bow select a moving departure curve')
 s.time=s.time+.1;gas.time=s.time;H.refresh(s);s.brakeUnavailable=true;s.braking={main=0,side=0,quality='UNAVAILABLE'}
 rolling=M.step(ret,s,gas,{collective=48,saturated=false},s.time)
 assert(rolling.travel and rolling.departureCurve and not rolling.emergencyBrake,'prediction gap does not interrupt full-balloon rolling join')
@@ -46,7 +47,7 @@ s=H.pose({x=1000,z=1000,y=175.54,time=939.8,heading=31.197,poseValid=true,hasPos
 H.scan(s,70);gas.time=s.time
 local reverse=M.new();assert(M.start(reverse,{x=433,z=63,heading=0,clearance=1},s))
 local g=M.step(reverse,s,gas,{collective=48,saturated=false},s.time)
-assert(g.approachStatus=='ROLLING_JOIN' and g.travel and g.balloonFill and not reverse.departCurve and not g.emergencyBrake,'180 degree return starts direct rolling turn without geometric restart')
+assert(g.approachStatus=='ROLLING_JOIN' and g.travel and not g.balloonFill and g.y==180 and not reverse.departCurve and not g.emergencyBrake,'180 degree return starts direct rolling turn without geometric restart')
 local A=require('domination_math')
 local original=math.abs(A.angle(g.heading,s.heading));assert(original>0 and original<=22.001)
 for i=1,16 do

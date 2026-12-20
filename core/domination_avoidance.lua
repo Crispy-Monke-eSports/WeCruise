@@ -108,7 +108,8 @@ function D.step(m,s,normal)
    if not found then return fail(m,s,a,'No verified lateral passage') end
    state(a,'TURN_OUT',s)
   end
-  return hold(s,a)
+  local g=hold(s,a);g.terrainBrake=a.stage=='BRAKE' and warning(s,r) or nil
+  return g
  elseif a.stage=='TURN_OUT' or a.stage=='TURN_BACK' then
   local g=turnGoal(s,a)
   local checked=R.protect(s,g)

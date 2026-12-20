@@ -7,8 +7,11 @@ local d={x=0,z=90,heading=0,clearance=1}
 local alt=G.dynamicAltitude(s,d)
 assert(alt and alt<C.cruiseY,'observed short route selects lower altitude')
 assert(not G.dynamicAltitude(s,{x=0,z=1000}), 'incomplete destination cannot select a route')
+assert(not G.dynamicAltitude(s,{x=0,z=1000,clearance=1,heading=0}))
+C.dynamicCruiseRolling=true
 assert(G.dynamicAltitude(s,{x=0,z=1000,clearance=1,heading=0})<C.cruiseY,
  'a long route can use a verified rolling corridor')
+C.dynamicCruiseRolling=false
 local old=s.radar.groups.aft.ready;s.radar.groups.aft.ready=false
 assert(not G.dynamicAltitude(s,d),'missing direction forbids low route')
 s.radar.groups.aft.ready=old

@@ -16,10 +16,10 @@ local function apply(target,lease,write)
  local stale=not permitted(lease)
  return {ok=ok,attempted=true,stale=stale,target=target,started=started,finished=os.clock(),error=not ok and tostring(why) or nil}
 end
-function G.motor(name,target,lease,experiment)
+function G.motor(name,target,lease,experiment,boost)
  local id=C.motors[name]
  if not id or not integer(target) then return rejected('Invalid motor or RPM') end
- local limit=name=='T1' and C.sideMax or (C.liftSign[name] and C.liftMax or C.mainMax)
+ local limit=name=='T1' and C.sideMax or (C.liftSign[name] and (boost and lease and C.collisionLiftMax or C.liftMax) or C.mainMax)
  if math.abs(target)>256 then return rejected('Motor target outside controller range') end
  if math.abs(target)>limit or (C.liftSign[name] and target*C.liftSign[name]<0) then
   local expected=experiment and type(lease)=='function' and require('domination_test_flight').motorOverride(experiment)

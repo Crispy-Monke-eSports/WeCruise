@@ -128,7 +128,7 @@ function M.rotorObservation(b,history,revisions,now)
   local kind=C.liftSign[n] and 'lift' or n=='T1' and 'side' or 'main'
   local gain=C.rotorForcePerDegree[kind];local sg=C.liftSign[n] or (kind=='main' and C.forwardSign or C.sideSign)
   local per=sg*C.bearingRotationPerRPM*gain
-  local cap=C.liftSign[n] and C.liftMax or limitOf(n)
+  local cap=C.liftSign[n] and C.collisionLiftMax or limitOf(n)
   local function valid(v)return A.finite(v) and math.abs(v)<=cap and (not C.liftSign[n] or v*sg>=0) end
   local startRev,rev=b.revisions[n] or 0,revisions[n] or 0
   local command=b.commands[n]
@@ -190,7 +190,7 @@ function M.rotorForecast(rows,commands,ticks,pose,sourceAt,now)
    local target=commands and commands[n]
    if not row or not A.finite(row.rotation) or not A.finite(row.thrust) or not A.finite(target)
     or math.abs(math.abs(row.thrust)-math.abs(row.rotation)*gain)>math.max(.25,math.abs(row.thrust)*.02)
-    or math.abs(target)>(kind=='lift' and C.liftMax or kind=='main' and C.mainMax or C.sideMax)
+    or math.abs(target)>(kind=='lift' and C.collisionLiftMax or kind=='main' and C.mainMax or C.sideMax)
     or (kind=='lift' and target*motorSign<0) then
     result.missing[#result.missing+1]=suffix
    else
@@ -212,7 +212,7 @@ local function copy(t) local o={};for k,v in pairs(t or {}) do o[k]=v end;return
 local function available(n,op)return not op.available or op.available[n]~=false end
 local function limit(n,op)
  if not available(n,op) then return 0 end
- if C.liftSign[n] then return math.floor(math.max(0,math.min(C.liftMax,op.liftCap or C.liftMax))) end
+ if C.liftSign[n] then return math.floor(math.max(0,math.min(op.liftFloor and C.collisionLiftMax or C.liftMax,op.liftCap or math.huge))) end
  if op.driveDisabled then return 0 end
  return math.floor(math.max(0,math.min(limitOf(n),n=='T1' and (op.sideCap or C.sideMax) or (op.mainCap or C.mainMax))))
 end
@@ -236,7 +236,7 @@ end
 local function liftProjection(d,op,held)
  local out=copy(held);local delta,lo,hi={},{},{}
  for i,n in ipairs(lift) do
-  local max=limit(n,op);lo[i]=M.force(math.min(C.liftMin,max));hi[i]=M.force(max)
+  local max=limit(n,op);lo[i]=M.force(math.min(op.liftFloor or C.liftMin,max));hi[i]=M.force(max)
   delta[i]=4*(d.pitch*liftAxes[i][1]+d.roll*liftAxes[i][2])
   if op.override[n]~=nil then lo[i]=M.force(math.abs(op.override[n]));hi[i]=lo[i] end
  end
@@ -264,8 +264,16 @@ local function liftProjection(d,op,held)
   return out,scale,false
  end
  local seed=copy(out)
+ local floor=op.liftFloor or 0
  local function project(factor)
-  for _,n in ipairs(lift) do out[n]=op.override[n] or round(seed[n]*factor) end
+  for _,n in ipairs(lift) do
+   local base=C.liftSign[n]*math.min(floor,limit(n,op))
+   out[n]=op.override[n] or round(base+(seed[n]-base)*factor)
+  end
+ end
+ if floor>0 then
+  project(0)
+  if not feasible(out,op) then floor=0;seed=copy(out) end
  end
  if limited then
   local low,high=0,1;project(0)
@@ -284,7 +292,7 @@ local function liftProjection(d,op,held)
     if v~=0 then
      active=true
      local rpm=prior[n]*C.liftSign[n];local cap=limit(n,op)
-     local x,y=(0-rpm)/v,(cap-rpm)/v
+     local x,y=(math.min(floor,cap)-rpm)/v,(cap-rpm)/v
      minStep=math.max(minStep,math.ceil(math.min(x,y)));maxStep=math.min(maxStep,math.floor(math.max(x,y)))
      dc=dc+v*.25;dp=dp+v*liftAxes[i][1];dr=dr+v*liftAxes[i][2]
     end

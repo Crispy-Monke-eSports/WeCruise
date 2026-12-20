@@ -35,23 +35,41 @@ function M.clearance(m,id,s)
  m.pending=nil
  return true,'Departure cleared'
 end
+local function resetRoute(m,resuming)
+ for k in ([[
+departCruising departCurve departCurveStatus departCurveStarted departCurvePausedAt departCurveRetryAt
+departCurveComplete departCurveLevel departConcurrentSince departTurnSince departTurnInterrupted
+approachPrebrake turnDescent turnTransitY approachCurve approachCurveFailed approachCurveCommitted
+approachExecution approachCurveRecoveryPending realignEscape realignEscapeAttempts realignBlockedSince
+approachCurveComplete approachPauseHard approachCapture approachCaptureY approachCaptureSince
+approachHeightTime approachCurvePause approachPauseY approachCurveReadySince approachCurveAttempts
+approachCurveAbortReason approachRejectedAt approachRejectedDistance arrivalRecoveryY arrivalReposition
+arrivalRepositionY approachHeading arrivalCommandY arrivalCommandTime reserveSince reservePauseAt
+reserveLastAt reserveReady savedElapsed routeMode reverseHeading etaSeconds etaTime departTurnHeading approachTransitY approachTransitSettled
+approachTransitSettleSince dwell arrivalAlignSince
+]]):gmatch('%S+') do m[k]=nil end
+ m.arrivalAligned=false
+ if resuming then return end
+ for k in ([[
+routeV2 arrivalBlocker parkedStatus arrivalCorrectionY arrivalNotSettled balloonCruise cruiseRiseTarget liftHold
+plateauSince savedArrived returning dynamicCruise departBraking arrivedAt arrivalY siteSearch
+]]):gmatch('%S+') do m[k]=nil end
+ D.reset(m,true)
+end
 function M.start(m,d,s)
  local dest,err=M.validate(d);if not dest then return false,err end
  local dx,dz=dest.x-s.x,dest.z-s.z
- D.reset(m,true)
- m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
- m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.arrivalNotSettled=nil;m.departCruising=nil;m.departCurve=nil;m.departCurveStatus=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveRetryAt=nil;m.departCurveComplete=nil;m.departCurveLevel=nil;m.departConcurrentSince=nil;m.departTurnSince=nil;m.departTurnInterrupted=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachCurveCommitted=nil;m.approachExecution=nil;m.approachCurveRecoveryPending=nil;m.realignEscape=nil;m.realignEscapeAttempts=nil;m.realignBlockedSince=nil;m.approachCurveComplete=nil;m.approachPauseHard=nil;m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil;m.approachHeightTime=nil;m.approachCurvePause=nil;m.approachPauseY=nil;m.approachCurveReadySince=nil;m.approachCurveAttempts=nil;m.approachCurveAbortReason=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil
- m.effectiveCruiseY=C.cruiseY;m.balloonCruise=nil;m.cruiseRiseTarget=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil
- m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
+
+ resetRoute(m)
+ m.effectiveCruiseY=C.cruiseY
+ m.originalTarget=m.originalTarget or M.validate(dest);m.dest=dest;m.hold=nil;m.distanceTotal=A.norm(dx,dz);m.started=s.time
  m.arrivalHeading=dest.heading or (m.distanceTotal>1 and math.deg(math.atan2(dx,dz)) or s.heading)
  local localY=Guidance.localAltitude(s,dest,m.arrivalHeading)
- m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
- m.localManeuver=localY~=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.departBraking=nil
+ m.localManeuver=localY~=nil
  if localY then m.effectiveCruiseY=localY
  else local dynamic=Guidance.dynamicAltitude(s,dest);if dynamic then m.effectiveCruiseY=dynamic;m.dynamicCruise=true end end
- m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.arrivedAt=nil;m.arrivalY,m.dwell,m.holdY=nil,nil,nil;m.alignSince=nil;m.aligned=false;m.arrivalAlignSince=nil;m.arrivalAligned=false
- m.siteSearch=nil;m.recordingStarted=false;m.routeV2=nil;Path.route(m,s)
+ m.depart={x=s.x,z=s.z,y=s.y,heading=s.heading};m.departY=math.min(C.guardY,math.max(P.cruise(m),s.y));m.departSettled=nil;m.departRadarHold=nil;m.holdY=nil;m.alignSince=nil;m.aligned=false
+ m.recordingStarted=false;Path.route(m,s)
  if m.distanceTotal<=1 and Guidance.terrain(s) and R.clearances(s).ready and P.physics(s) and not s.brakeUnavailable then
   m.phase,m.message='ALIGN','Direct arrival - assessing local clearance'
   m.effectiveCruiseY=s.y
@@ -59,15 +77,11 @@ function M.start(m,d,s)
  return true
 end
 function M.hold(m,s,reason)
- m.routeV2=nil
- m.testFlight=nil;m.arrivalNotSettled=nil;m.departCruising=nil;m.departCurve=nil;m.departCurveStatus=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveRetryAt=nil;m.departCurveComplete=nil;m.departCurveLevel=nil;m.reserveAvailable=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachCurveCommitted=nil;m.approachExecution=nil;m.approachCurveRecoveryPending=nil;m.realignEscape=nil;m.realignEscapeAttempts=nil;m.realignBlockedSince=nil;m.approachCurveComplete=nil;m.approachPauseHard=nil;m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil;m.approachHeightTime=nil;m.approachCurvePause=nil;m.approachPauseY=nil;m.approachCurveReadySince=nil;m.approachCurveAttempts=nil;m.approachCurveAbortReason=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil
- D.reset(m,true)
- m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalBlocker=nil
- m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil;m.parkedStatus=nil;m.arrivalCorrectionY=nil
- m.effectiveCruiseY=nil;m.balloonCruise=nil;m.cruiseRiseTarget=nil;m.localManeuver=nil;m.dynamicCruise=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil;m.departBraking=nil;m.liftHold=nil;m.plateauSince=nil;m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil;m.performance=nil
- m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
- m.siteSearch=nil;m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
- m.departureMode=nil;m.recordingStarted=nil;m.savedElapsed=nil;m.savedArrived=nil;m.returning=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.arrivedAt=nil;m.distanceTotal=nil;m.arrivalY=nil;m.dwell=nil;m.arrivalAlignSince=nil;m.arrivalAligned=false
+ m.testFlight=nil;resetRoute(m);m.reserveAvailable=nil
+
+ m.effectiveCruiseY=nil;m.localManeuver=nil;m.performance=nil
+ m.arrivalAssessment=nil;m.arrivalDecisionId=nil;m.arrivalDecisionSerial=nil;m.originalTarget=nil;m.waitHoldY=nil;m.arrivalConflictSince=nil
+ m.departureMode=nil;m.recordingStarted=nil;m.dest=nil;m.pending=nil;m.flightId=nil;m.announcements=nil;m.started=nil;m.distanceTotal=nil
  m.hold=s and {x=s.x,z=s.z,y=s.y,heading=s.heading} or nil
  m.phase,m.message='HOLD',reason or 'Håller position (HOLD)'
 end
@@ -95,13 +109,12 @@ function M.resume(m,s)
  if m.savedElapsed then
   m.started=s.time-m.savedElapsed
   if m.savedArrived then m.arrivedAt=s.time end
-  m.savedElapsed=nil
  end
- m.reserveSince=nil;m.reservePauseAt=nil;m.reserveLastAt=nil;m.reserveReady=nil;m.reserveSeconds=nil;m.departSettled=nil;m.departRadarHold=nil;m.departCruising=nil;m.departCurve=nil;m.departCurveStatus=nil;m.departCurveStarted=nil;m.departCurvePausedAt=nil;m.departCurveRetryAt=nil;m.departCurveComplete=nil;m.departCurveLevel=nil;m.departConcurrentSince=nil;m.departTurnSince=nil;m.departTurnInterrupted=nil;m.approachPrebrake=nil;m.turnDescent=nil;m.turnTransitY=nil;m.approachCurve=nil;m.approachCurveFailed=nil;m.approachCurveCommitted=nil;m.approachExecution=nil;m.approachCurveRecoveryPending=nil;m.realignEscape=nil;m.realignEscapeAttempts=nil;m.realignBlockedSince=nil;m.approachCurveComplete=nil;m.approachPauseHard=nil;m.approachCapture=nil;m.approachCaptureY=nil;m.approachCaptureSince=nil;m.approachHeightTime=nil;m.approachCurvePause=nil;m.approachPauseY=nil;m.approachCurveReadySince=nil;m.approachCurveAttempts=nil;m.approachCurveAbortReason=nil;m.approachRejectedAt=nil;m.approachRejectedDistance=nil;m.alignSince=nil;m.aligned=false
- m.arrivalAlignSince=nil;m.arrivalAligned=false;m.dwell=nil;m.holdY=nil;m.arrivalRecoveryY=nil;m.arrivalReposition=nil;m.arrivalRepositionY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
- m.approachHeading=nil;m.arrivalCommandY=nil;m.arrivalCommandTime=nil
- m.routeMode,m.reverseHeading,m.etaSeconds,m.etaTime=nil,nil,nil,nil
- local wasLocal=m.localManeuver;local savedApproach=m.approachTransitY;m.localManeuver=nil;m.departTurnHeading=nil;m.approachTransitY=nil;m.approachTransitSettled=nil;m.approachTransitSettleSince=nil
+ local savedApproach,wasLocal=m.approachTransitY,m.localManeuver
+ resetRoute(m,true)
+ m.reserveSeconds=nil;m.departSettled=nil;m.departRadarHold=nil;m.alignSince=nil;m.aligned=false
+ m.holdY=nil;m.arrivalConflictSince=nil;m.arrivalConflictRadarTime=nil
+ m.localManeuver=nil
  m.savedTestElapsed=nil
  if resumeTest then return end
  if m.siteSearch and m.siteSearch.stage~='COMPLETE' then
@@ -174,7 +187,7 @@ function M.step(m,s,gas,diag,now,searchClock)
  if C.fullBalloonDeparture and m.dest and not m.testFlight and not m.localManeuver and not m.arrivalReposition and m.distanceTotal>C.localManeuverDistance and m.phase=='DEPART' and gas and gas.zones and not m.balloonCruise then
   m.balloonCruise='FILL';m.dynamicCruise=nil;m.effectiveCruiseY=C.guardY;m.departY=C.guardY
  end
- if m.balloonCruise=='CRUISE' and not m.approachTransitY then m.effectiveCruiseY=math.min(C.guardY,math.max(m.effectiveCruiseY,math.ceil((s.y+math.max(0,s.vyWorld)*2)/2)*2)) end
+ if m.balloonCruise=='CRUISE' then m.effectiveCruiseY=C.cruiseY end
  m.balloonReady=P.fullBalloons(gas,now or s.time)
  P.update(m,s,gas,diag,V.floorY(s),now)
  if m.dynamicCruise and not m.approachCurve and not m.approachCurvePause and not m.testFlight and (m.phase=='CRUISE' or m.phase=='ALT_HOLD' or m.phase=='REALIGN') then
@@ -198,11 +211,9 @@ function M.step(m,s,gas,diag,now,searchClock)
  if m.avoid or m.avoidBlocked then m.approachCurve=nil end
  if m.balloonCruise=='CRUISE' and g then
   if m.approachTransitY or g.transitDescent or g.arrivalAligned or g.reverseCorrection or g.localTranslation or g.arrivalPrecision or m.approachCapture or m.phase=='ALIGN' or m.phase=='DESCEND' or m.phase=='ARRIVED' then m.balloonCruise=nil
-  elseif not (g.avoidance or g.searchMovement or g.recovery or g.seaRecovery or g.radarHold) then
-   g.balloonFill=true;g.descentLimit=0
-   if not g.curvedApproach and (g.travel or g.alignTurn) then g.y=math.min(C.guardY,s.y+math.max(0,s.vyWorld)*2) end
   end
  end
+ if g and g.fullCruise and not (m.testFlight or g.avoidance or m.dynamicCruise or m.approachTransitY or g.transitDescent or g.climbTransit) then g.cruiseClearance=true end
  if m.liftHold and g and (g.travel or g.alignTurn or m.phase=='DEPART') and not (m.testFlight and not Test.measuring(m.testFlight) and (Test.experimental(m.testFlight.stage) or m.testFlight.stage=='UP' or m.testFlight.stage=='DOWN')) then
   g.x,g.z,g.heading=s.x,s.z,s.heading;g.travel=false;g.fullCruise=false;g.alignTurn=false;g.brakeOnly=true;g.rotationBlocked=true
   m.message=m.performance or 'Lift reserve unavailable'
